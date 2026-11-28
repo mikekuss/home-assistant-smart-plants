@@ -13,6 +13,8 @@ from unittest.mock import patch
 import pytest
 from custom_components.smart_plants import storage as storage_module
 from custom_components.smart_plants.const import (
+    DOMAIN,
+    SINGLETON_UNIQUE_ID,
     STORAGE_KEY,
     STORAGE_MAJOR_VERSION,
     STORAGE_MINOR_VERSION,
@@ -34,8 +36,11 @@ from custom_components.smart_plants.storage import (
     SmartPlantsUnsupportedStorageError,
     _snapshot_from_payload,
 )
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import CoreState, HomeAssistant
+from homeassistant.setup import async_setup_component
 from homeassistant.util.file import WriteError
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 
 def _seed(
@@ -987,26 +992,14 @@ def _stored_size(hass_storage: dict[str, Any]) -> int:
     )
 
 
-def _without_event(snapshot: InventorySnapshot, plant_id: str) -> InventorySnapshot:
-    plant = snapshot.plants[plant_id]
-    trimmed = replace(
-        plant, revision=plant.revision + 1, care_events=plant.care_events[1:]
-    )
-    return replace(
-        snapshot,
-        revision=snapshot.revision + 1,
-        plants={**snapshot.plants, plant_id: trimmed},
-    )
-
-
 async def test_migration_may_grow_storage_past_the_save_limit(
     hass: HomeAssistant,
     hass_storage: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Storage saved right at the limit grows by a few bytes when a migration
-    # adds a field. It still loads, now and on the next start. A save that
-    # keeps the file at its size goes through; one that grows it does not.
+    # adds a field. It still loads, now and on the next start. While it is
+    # over the limit, a save may grow it up to the size the loader accepts.
     _minor_19_store_at_the_size_limit(hass_storage, monkeypatch)
     store = SmartPlantsStore(hass)
 
@@ -1019,21 +1012,38 @@ async def test_migration_may_grow_storage_past_the_save_limit(
     assert reloaded.plants["plant-1"].name == "Aloe 1"
     await store.async_save(snapshot)
     assert _stored_size(hass_storage) == migrated_size
+
     plant = snapshot.plants["plant-1"]
-    renamed = replace(plant, revision=plant.revision + 1, name="Aloe 1 grown")
+    grown = replace(plant, revision=plant.revision + 1, name="Aloe 1 grown")
+    grown_snapshot = replace(snapshot, plants={"plant-1": grown})
+    await store.async_save(grown_snapshot)
+    grown_size = _stored_size(hass_storage)
+    assert grown_size > migrated_size
+
+    # The reserve ends where the loader stops accepting the file.
+    monkeypatch.setattr(
+        storage_module,
+        "_INVENTORY_LOAD_HEADROOM_BYTES",
+        grown_size - storage_module._INVENTORY_MAX_BYTES,
+    )
+    further = replace(grown, revision=grown.revision + 1, name="Aloe 1 grown more")
     with pytest.raises(SmartPlantsStorageFullError):
-        await store.async_save(replace(snapshot, plants={"plant-1": renamed}))
-    assert _stored_size(hass_storage) == migrated_size
+        await store.async_save(replace(snapshot, plants={"plant-1": further}))
+    assert _stored_size(hass_storage) == grown_size
+    assert (await SmartPlantsStore(hass).async_load()).plants["plant-1"].name == (
+        "Aloe 1 grown"
+    )
 
 
-async def test_deleting_entries_recovers_storage_over_the_limit_after_migration(
+async def test_saves_keep_the_strict_limit_once_storage_is_back_under_it(
     hass: HomeAssistant,
     hass_storage: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # With many plants the migration adds more than one note takes, so a
-    # single deletion leaves the file over the limit. Each deletion must
-    # still save, while anything that grows the file stays refused.
+    # single deletion leaves the file over the limit. Changes still work
+    # there, and deleting notes brings the file back under the limit, after
+    # which the strict limit applies again.
     plants = [_minor_19_plant(1, notes=12)]
     plants += [_minor_19_plant(index) for index in range(2, 13)]
     _seed_minor_19_at_the_size_limit(hass_storage, monkeypatch, plants)
@@ -1071,21 +1081,20 @@ async def test_deleting_entries_recovers_storage_over_the_limit_after_migration(
 
     await delete_note()
     assert limit < _stored_size(hass_storage) < size
-    size = _stored_size(hass_storage)
-
-    with pytest.raises(SmartPlantsStorageFullError):
-        await add_note()
-    assert _stored_size(hass_storage) == size
+    await add_note()
+    assert _stored_size(hass_storage) > limit
 
     while _stored_size(hass_storage) > limit:
         await delete_note()
     under_limit_events = len(manager.get_plant("plant-1").care_events)
     assert under_limit_events > 0
+    under_limit_size = _stored_size(hass_storage)
 
-    # Back under the limit, the strict limit applies again: a note that
-    # takes the file over it is refused although the file was larger before.
+    # A note that takes the file over the limit is refused, although the
+    # file was larger before.
     with pytest.raises(SmartPlantsStorageFullError):
         await add_note()
+    assert _stored_size(hass_storage) == under_limit_size
     monkeypatch.setattr(storage_module, "_INVENTORY_MAX_BYTES", limit + note_size)
     await add_note()
     assert len(manager.get_plant("plant-1").care_events) == under_limit_events + 1
@@ -1096,15 +1105,26 @@ async def test_failed_write_keeps_the_remembered_size_on_disk(
     hass_storage: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # A smaller save that fails leaves the larger file on disk, so a save
-    # back to that size must still be allowed afterwards.
-    plants = [_minor_19_plant(1, notes=3)]
+    # A save that would bring the file under the limit but fails leaves the
+    # larger file on disk, so saves keep the reserve afterwards.
+    plants = [_minor_19_plant(1, notes=12)]
     plants += [_minor_19_plant(index) for index in range(2, 13)]
     _seed_minor_19_at_the_size_limit(hass_storage, monkeypatch, plants)
     store = SmartPlantsStore(hass)
     snapshot = await store.async_load()
     migrated_size = _stored_size(hass_storage)
     assert migrated_size > storage_module._INVENTORY_MAX_BYTES
+    plant = snapshot.plants["plant-1"]
+    trimmed = replace(
+        snapshot,
+        plants={
+            **snapshot.plants,
+            plant.id: replace(plant, revision=plant.revision + 1, care_events=()),
+        },
+    )
+    assert storage_module._encoded_inventory_size(trimmed.as_storage()) <= (
+        storage_module._INVENTORY_MAX_BYTES
+    )
 
     async def failing_write(self: Any, data: Any) -> None:
         raise WriteError("simulated disk failure")
@@ -1116,11 +1136,102 @@ async def test_failed_write_keeps_the_remembered_size_on_disk(
         ),
         pytest.raises(SmartPlantsStorageError),
     ):
-        await store.async_save(_without_event(snapshot, "plant-1"))
+        await store.async_save(trimmed)
     assert _stored_size(hass_storage) == migrated_size
 
     await store.async_save(snapshot)
     assert _stored_size(hass_storage) == migrated_size
+
+
+async def test_removing_storage_forgets_the_size_on_disk(
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _minor_19_store_at_the_size_limit(hass_storage, monkeypatch)
+    store = SmartPlantsStore(hass)
+    snapshot = await store.async_load()
+    assert _stored_size(hass_storage) > storage_module._INVENTORY_MAX_BYTES
+
+    await store.async_remove()
+
+    with pytest.raises(SmartPlantsStorageFullError):
+        await store.async_save(snapshot)
+
+
+async def _setup_over_the_limit(
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[MockConfigEntry, SmartPlantsManager]:
+    """Set up the integration on minor-19 storage the migration takes over the limit."""
+    plants = [_minor_19_plant(index) for index in range(1, 81)]
+    _seed_minor_19_at_the_size_limit(hass_storage, monkeypatch, plants)
+    assert await async_setup_component(hass, DOMAIN, {})
+    entry = MockConfigEntry(domain=DOMAIN, data={}, unique_id=SINGLETON_UNIQUE_ID)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.LOADED
+    assert _stored_size(hass_storage) > storage_module._INVENTORY_MAX_BYTES
+    manager: SmartPlantsManager = entry.runtime_data.manager
+    return entry, manager
+
+
+async def _assert_reloads(
+    hass: HomeAssistant, entry: MockConfigEntry, hass_storage: dict[str, Any]
+) -> None:
+    assert hass_storage[STORAGE_KEY]["data"]["tombstones"] == []
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.LOADED
+
+
+async def test_deleting_a_plant_over_the_limit_finishes_and_reloads(
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The deletion shrinks the file but leaves it over the limit. Finishing
+    # the removal then saves the tombstone again, a few bytes larger; that
+    # save must go through, or the next start replays it and fails.
+    entry, manager = await _setup_over_the_limit(hass, hass_storage, monkeypatch)
+    plant = manager.get_plant("plant-2")
+
+    await manager.async_delete_plant(plant.id, expected_revision=plant.revision)
+    await hass.async_block_till_done()
+
+    assert _stored_size(hass_storage) > storage_module._INVENTORY_MAX_BYTES
+    assert manager.snapshot.tombstones == ()
+    await _assert_reloads(hass, entry, hass_storage)
+    assert "plant-2" not in entry.runtime_data.manager.snapshot.plants
+
+
+async def test_retiring_and_deleting_a_retired_plant_over_the_limit_reloads(
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    entry, manager = await _setup_over_the_limit(hass, hass_storage, monkeypatch)
+    plant = manager.get_plant("plant-2")
+
+    record = await manager.async_archive_plant(
+        plant.id, expected_revision=plant.revision
+    )
+    await hass.async_block_till_done()
+
+    assert _stored_size(hass_storage) > storage_module._INVENTORY_MAX_BYTES
+    assert manager.snapshot.tombstones == ()
+    await _assert_reloads(hass, entry, hass_storage)
+
+    manager = entry.runtime_data.manager
+    await manager.async_delete_archived(record.id, expected_revision=record.revision)
+    await hass.async_block_till_done()
+
+    assert _stored_size(hass_storage) > storage_module._INVENTORY_MAX_BYTES
+    assert manager.snapshot.tombstones == ()
+    assert manager.snapshot.archived_plants == {}
+    await _assert_reloads(hass, entry, hass_storage)
 
 
 async def test_load_refuses_storage_beyond_the_headroom(

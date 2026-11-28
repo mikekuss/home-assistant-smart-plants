@@ -90,11 +90,12 @@ _LEGACY_CARE_EVENT_SCHEMA: Final = 1
 _LEGACY_SPECIES_TEXT_MAX: Final = 500
 _INVENTORY_MAX_BYTES: Final = 8 * 1024 * 1024
 # Loading accepts a little more than the limit, because a migration can grow
-# storage that was saved just under it. The largest growth so far is from
-# minor 19 to 22: 96 bytes for each of up to 1000 plants and 27 bytes for each
-# of up to 1000 retired plants, about 123,000 bytes in all. A save may
-# keep a file that is already over the limit at its size or shrink it, so
-# deleting entries works, but it can never grow the file past the limit.
+# storage that was saved just under it. The largest growth is from the latest
+# release (minor 19) to minor 22: 96 bytes for each of up to 1000 plants and
+# 27 bytes for each of up to 1000 retired plants, about 123,000 bytes in all.
+# While the file is over the limit, saves may use the same reserve, so every
+# change, including the bookkeeping that finishes a deletion, still works and
+# the user can delete entries to bring the file back under the limit.
 _INVENTORY_LOAD_HEADROOM_BYTES: Final = 128 * 1024
 # The inventory as it was before the last migration, in its original version.
 STORAGE_BACKUP_KEY: Final = f"{STORAGE_KEY}.backup"
@@ -847,12 +848,17 @@ class SmartPlantsStore:
         """
         Return the largest payload a save may write.
 
-        A migration can leave the file over the limit. A save that keeps it
-        at that size or shrinks it is allowed, so deleting entries brings
-        the file back under the limit; growing it past the limit is not.
+        A migration can leave the file over the limit. Until a save brings
+        it back to the limit or below, saves may use the reserve the loader
+        accepts, so they never write a file that fails to load. A deletion
+        and the bookkeeping that follows it always fit. Once the file is
+        back under the limit, saves keep the strict limit again.
         """
-        on_disk = self._size_on_disk or 0
-        return max(_INVENTORY_MAX_BYTES, min(on_disk, _load_size_limit()))
+        if self._size_on_disk is not None and (
+            self._size_on_disk > _INVENTORY_MAX_BYTES
+        ):
+            return _load_size_limit()
+        return _INVENTORY_MAX_BYTES
 
     async def async_save(self, snapshot: InventorySnapshot) -> None:
         # HA's Store swallows WriteError/SerializationError inside
@@ -902,6 +908,7 @@ class SmartPlantsStore:
 
     async def async_remove(self) -> None:
         await self._store.async_remove()
+        self._size_on_disk = None
 
 
 async def async_remove_storage(hass: HomeAssistant) -> None:

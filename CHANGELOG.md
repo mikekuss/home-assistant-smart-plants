@@ -97,10 +97,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   Assistant 2027.8 to 2027.10.
 - Smart Plants starts after an update even when converting the stored data takes it a little
   over the 8 MiB storage limit. Before, setup failed for a store that was just under the limit.
-- Deleting care entries or plants now works when an update has taken the stored data over the
-  8 MiB limit. Before, every change said the storage was full unless a single deletion freed
-  the whole overage. Changes that make the file larger are still refused until it is back under
-  the limit.
+  Until the file is back under the limit, every change still works within a small reserve, so
+  you can delete entries to bring it back under.
 - `smart_plants.snooze` with *All plants* skips a plant that is paused while the action runs,
   instead of failing for all plants.
 - Restoring a retired plant no longer accepts a name that another plant has, also when that
