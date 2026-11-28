@@ -89,10 +89,13 @@ _SPECIES_CARE_RANGE_KEYS: Final = (
 _LEGACY_CARE_EVENT_SCHEMA: Final = 1
 _LEGACY_SPECIES_TEXT_MAX: Final = 500
 _INVENTORY_MAX_BYTES: Final = 8 * 1024 * 1024
-# Loading accepts a little more than a save may write. A migration can add a
-# few bytes to storage that was saved just under the limit, and that storage
-# must still load; saves keep the strict limit, so it cannot grow further.
-_INVENTORY_LOAD_HEADROOM_BYTES: Final = 64 * 1024
+# Loading accepts a little more than the limit, because a migration can grow
+# storage that was saved just under it. The largest growth so far is from
+# minor 19 to 22: 96 bytes for each of up to 1000 plants and 27 bytes for each
+# of up to 1000 retired plants, about 123,000 bytes in all. A save may
+# keep a file that is already over the limit at its size or shrink it, so
+# deleting entries works, but it can never grow the file past the limit.
+_INVENTORY_LOAD_HEADROOM_BYTES: Final = 128 * 1024
 # The inventory as it was before the last migration, in its original version.
 STORAGE_BACKUP_KEY: Final = f"{STORAGE_KEY}.backup"
 # Home Assistant's Store writes "version" and "minor_version" first, so the
@@ -179,6 +182,10 @@ class _SmartPlantsStorageLimitError(SmartPlantsInvalidStorageError):
 
 class _SmartPlantsPendingLimitError(_SmartPlantsStorageLimitError):
     """The payload holds more pending operations than the loader accepts."""
+
+
+def _load_size_limit() -> int:
+    return _INVENTORY_MAX_BYTES + _INVENTORY_LOAD_HEADROOM_BYTES
 
 
 def _encoded_inventory_size(inventory: object) -> int:
@@ -745,7 +752,7 @@ class _SmartPlantsHAStore(Store[dict[str, Any]]):
         # Home Assistant writes the result back right after this returns.
         # Check it first, so storage that fails to migrate never replaces
         # the backup of the last inventory that converted cleanly.
-        _snapshot_from_payload(data, require_roles=True, loading=True)
+        _snapshot_from_payload(data, require_roles=True, size_limit=_load_size_limit())
         await self._async_write_backup(
             old_major_version, old_minor_version, original_data
         )
@@ -782,6 +789,9 @@ class SmartPlantsStore:
             atomic_writes=True,
             minor_version=STORE_MINOR_VERSION,
         )
+        # Size of the inventory file as last loaded or confirmed written, in
+        # the measure the size limit uses. None until either happened.
+        self._size_on_disk: int | None = None
 
     @property
     def path(self) -> str:
@@ -827,7 +837,22 @@ class SmartPlantsStore:
                     "Smart Plants storage file was previously quarantined as corrupt"
                 )
             return InventorySnapshot.empty()
-        return _snapshot_from_payload(stored, require_roles=True, loading=True)
+        snapshot, size = _snapshot_and_size_from_payload(
+            stored, require_roles=True, size_limit=_load_size_limit()
+        )
+        self._size_on_disk = size
+        return snapshot
+
+    def _save_size_limit(self) -> int:
+        """
+        Return the largest payload a save may write.
+
+        A migration can leave the file over the limit. A save that keeps it
+        at that size or shrinks it is allowed, so deleting entries brings
+        the file back under the limit; growing it past the limit is not.
+        """
+        on_disk = self._size_on_disk or 0
+        return max(_INVENTORY_MAX_BYTES, min(on_disk, _load_size_limit()))
 
     async def async_save(self, snapshot: InventorySnapshot) -> None:
         # HA's Store swallows WriteError/SerializationError inside
@@ -846,8 +871,13 @@ class SmartPlantsStore:
         # inventory takes tens of milliseconds to check, so it runs in the
         # executor; nothing else holds a reference to the fresh payload.
         try:
-            await self._hass.async_add_executor_job(
-                partial(_snapshot_from_payload, payload, require_roles=True)
+            _, size = await self._hass.async_add_executor_job(
+                partial(
+                    _snapshot_and_size_from_payload,
+                    payload,
+                    require_roles=True,
+                    size_limit=self._save_size_limit(),
+                )
             )
         except _SmartPlantsPendingLimitError as err:
             raise SmartPlantsPendingOperationsFullError from err
@@ -868,6 +898,7 @@ class SmartPlantsStore:
             raise SmartPlantsStorageError(
                 f"Smart Plants failed to persist snapshot: {write_error}"
             ) from write_error
+        self._size_on_disk = size
 
     async def async_remove(self) -> None:
         await self._store.async_remove()
@@ -998,9 +1029,23 @@ def _strip_legacy_envelope(data: object) -> dict[str, Any]:
     return dict(data)
 
 
-def _snapshot_from_payload(  # noqa: PLR0912
-    data: object, *, require_roles: bool = False, loading: bool = False
+def _snapshot_from_payload(
+    data: object, *, require_roles: bool = False, size_limit: int | None = None
 ) -> InventorySnapshot:
+    """Return the snapshot ``data`` holds; see ``_snapshot_and_size_from_payload``."""
+    return _snapshot_and_size_from_payload(
+        data, require_roles=require_roles, size_limit=size_limit
+    )[0]
+
+
+def _snapshot_and_size_from_payload(  # noqa: PLR0912
+    data: object, *, require_roles: bool = False, size_limit: int | None = None
+) -> tuple[InventorySnapshot, int]:
+    """
+    Validate ``data`` and return its snapshot and encoded size.
+
+    ``size_limit`` defaults to the strict limit a fresh save may write.
+    """
     inventory = _strip_legacy_envelope(data)
     try:
         encoded_size = _encoded_inventory_size(inventory)
@@ -1008,9 +1053,8 @@ def _snapshot_from_payload(  # noqa: PLR0912
         raise SmartPlantsInvalidStorageError(
             "Smart Plants storage must be JSON serializable"
         ) from err
-    size_limit = _INVENTORY_MAX_BYTES
-    if loading:
-        size_limit += _INVENTORY_LOAD_HEADROOM_BYTES
+    if size_limit is None:
+        size_limit = _INVENTORY_MAX_BYTES
     if encoded_size > size_limit:
         raise _SmartPlantsStorageLimitError(
             "Smart Plants storage exceeds its size limit"
@@ -1082,13 +1126,14 @@ def _snapshot_from_payload(  # noqa: PLR0912
         inventory.get("archived_plants"), live_ids, require_roles=require_roles
     )
 
-    return InventorySnapshot(
+    snapshot = InventorySnapshot(
         revision=revision,
         plants=plant_records,
         pending_operations=tuple(pending_records),
         tombstones=tuple(tombstone_records),
         archived_plants=archived_records,
     )
+    return snapshot, encoded_size
 
 
 def _archived_from_payload(
