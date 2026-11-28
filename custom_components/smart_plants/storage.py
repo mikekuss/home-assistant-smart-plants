@@ -89,13 +89,13 @@ _SPECIES_CARE_RANGE_KEYS: Final = (
 _LEGACY_CARE_EVENT_SCHEMA: Final = 1
 _LEGACY_SPECIES_TEXT_MAX: Final = 500
 _INVENTORY_MAX_BYTES: Final = 8 * 1024 * 1024
-# Loading accepts a little more than the limit, because a migration can grow
-# storage that was saved just under it. The largest growth is from the latest
-# release (minor 19) to minor 22: 96 bytes for each of up to 1000 plants and
-# 27 bytes for each of up to 1000 retired plants, about 123,000 bytes in all.
-# While the file is over the limit, saves may use the same reserve, so every
-# change, including the bookkeeping that finishes a deletion, still works and
-# the user can delete entries to bring the file back under the limit.
+# Loading accepts a little more than the limit. The reserve covers the
+# migration from the latest release (minor 19) to minor 22, which adds 96
+# bytes for each of up to 1000 plants and 27 bytes for each of up to 1000
+# retired plants, about 123,000 bytes in all, plus the bookkeeping saves that
+# finish an accepted change, such as the steps of a plant removal. Changes a
+# user makes never use it: over the limit they may keep or shrink the file,
+# so new data cannot use up the room the next migration needs.
 _INVENTORY_LOAD_HEADROOM_BYTES: Final = 128 * 1024
 # The inventory as it was before the last migration, in its original version.
 STORAGE_BACKUP_KEY: Final = f"{STORAGE_KEY}.backup"
@@ -844,23 +844,25 @@ class SmartPlantsStore:
         self._size_on_disk = size
         return snapshot
 
-    def _save_size_limit(self) -> int:
+    def _save_size_limit(self, *, reserve: bool) -> int:
         """
         Return the largest payload a save may write.
 
-        A migration can leave the file over the limit. Until a save brings
-        it back to the limit or below, saves may use the reserve the loader
-        accepts, so they never write a file that fails to load. A deletion
-        and the bookkeeping that follows it always fit. Once the file is
-        back under the limit, saves keep the strict limit again.
+        A migration can leave the file over the limit. A change the user
+        makes may then keep the file at its size or shrink it, so deleting
+        entries works and brings the file back under the limit; under the
+        limit, the strict limit applies. A bookkeeping save that finishes an
+        accepted change (``reserve``) may use the whole reserve the loader
+        accepts, so a removal or a startup replay can always complete and
+        never writes a file that fails to load.
         """
-        if self._size_on_disk is not None and (
-            self._size_on_disk > _INVENTORY_MAX_BYTES
-        ):
+        if reserve:
             return _load_size_limit()
-        return _INVENTORY_MAX_BYTES
+        return max(_INVENTORY_MAX_BYTES, self._size_on_disk or 0)
 
-    async def async_save(self, snapshot: InventorySnapshot) -> None:
+    async def async_save(
+        self, snapshot: InventorySnapshot, *, reserve: bool = False
+    ) -> None:
         # HA's Store swallows WriteError/SerializationError inside
         # _async_handle_write_data. Our subclass captures the exception on
         # _last_write_error; reset it before the save and re-raise it as
@@ -882,7 +884,7 @@ class SmartPlantsStore:
                     _snapshot_and_size_from_payload,
                     payload,
                     require_roles=True,
-                    size_limit=self._save_size_limit(),
+                    size_limit=self._save_size_limit(reserve=reserve),
                 )
             )
         except _SmartPlantsPendingLimitError as err:

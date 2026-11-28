@@ -726,12 +726,12 @@ async def test_interrupted_create_recovery_uses_original_full_intent(
     save = manager._store.async_save
     calls = 0
 
-    async def fail_final(snapshot: Any) -> None:
+    async def fail_final(snapshot: Any, **kwargs: Any) -> None:
         nonlocal calls
         calls += 1
         if calls == 2:
             raise SmartPlantsStorageError("interrupted")
-        await save(snapshot)
+        await save(snapshot, **kwargs)
 
     target = manager.reconciler if boundary == "side_effect" else manager._store
     method = "async_reconcile_present" if boundary == "side_effect" else "async_save"
@@ -1069,10 +1069,10 @@ async def test_unload_drains_admitted_create_and_replay_after_reload(
     entered, release = asyncio.Event(), asyncio.Event()
     save = manager._store.async_save
 
-    async def blocked_save(snapshot: Any) -> None:
+    async def blocked_save(snapshot: Any, **kwargs: Any) -> None:
         entered.set()
         await release.wait()
-        await save(snapshot)
+        await save(snapshot, **kwargs)
 
     with patch.object(manager._store, "async_save", side_effect=blocked_save):
         create = asyncio.create_task(_create(service, draft))

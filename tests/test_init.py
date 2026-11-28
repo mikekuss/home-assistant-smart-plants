@@ -452,9 +452,9 @@ async def test_unload_drains_in_flight_mutation(
     release = asyncio.Event()
     original_save = manager._store.async_save
 
-    async def slow_save(snapshot: Any) -> None:
+    async def slow_save(snapshot: Any, **kwargs: Any) -> None:
         await release.wait()
-        await original_save(snapshot)
+        await original_save(snapshot, **kwargs)
 
     with patch.object(manager._store, "async_save", side_effect=slow_save):
         mutation = asyncio.create_task(manager.async_create_internal_record("Slow"))
@@ -489,9 +489,9 @@ async def test_unload_drains_in_flight_reenable_without_listener_leak(
     release = asyncio.Event()
     original_save = manager._store.async_save
 
-    async def slow_save(snapshot: Any) -> None:
+    async def slow_save(snapshot: Any, **kwargs: Any) -> None:
         await release.wait()
-        await original_save(snapshot)
+        await original_save(snapshot, **kwargs)
 
     with patch.object(manager._store, "async_save", side_effect=slow_save):
         mutation = asyncio.create_task(
@@ -632,9 +632,9 @@ async def test_removal_waits_for_in_flight_write_then_deletes_storage(
     release = asyncio.Event()
     original_save = manager._store.async_save
 
-    async def slow_save(snapshot: Any) -> None:
+    async def slow_save(snapshot: Any, **kwargs: Any) -> None:
         await release.wait()
-        await original_save(snapshot)
+        await original_save(snapshot, **kwargs)
 
     with patch.object(manager._store, "async_save", side_effect=slow_save):
         mutation = asyncio.create_task(

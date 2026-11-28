@@ -854,12 +854,12 @@ async def test_preview_survives_storage_write_failure(
     original_save = manager._store.async_save
     attempts = 0
 
-    async def _fail_once(snapshot: Any) -> None:
+    async def _fail_once(snapshot: Any, **kwargs: Any) -> None:
         nonlocal attempts
         attempts += 1
         if attempts == 1:
             raise SmartPlantsStorageError("write failed")
-        await original_save(snapshot)
+        await original_save(snapshot, **kwargs)
 
     monkeypatch.setattr(manager._store, "async_save", _fail_once)
     with pytest.raises(SmartPlantsStorageError, match="write failed"):
