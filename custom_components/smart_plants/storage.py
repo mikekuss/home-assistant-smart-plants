@@ -94,8 +94,10 @@ _INVENTORY_MAX_BYTES: Final = 8 * 1024 * 1024
 # bytes for each of up to 1000 plants and 27 bytes for each of up to 1000
 # retired plants, about 123,000 bytes in all, plus the bookkeeping saves that
 # finish an accepted change, such as the steps of a plant removal. Changes a
-# user makes never use it: over the limit they may keep or shrink the file,
-# so new data cannot use up the room the next migration needs.
+# user makes in Smart Plants never use it: over the limit they may keep or
+# shrink the file, so new data cannot use up the room the next migration needs.
+# Following an entity renamed in Home Assistant does use it, because refusing
+# that save at startup would stop setup.
 _INVENTORY_LOAD_HEADROOM_BYTES: Final = 128 * 1024
 # The inventory as it was before the last migration, in its original version.
 STORAGE_BACKUP_KEY: Final = f"{STORAGE_KEY}.backup"
