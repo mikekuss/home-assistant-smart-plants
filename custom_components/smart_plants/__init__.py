@@ -9,8 +9,10 @@ from typing import TYPE_CHECKING
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
+from homeassistant.core import callback
 from homeassistant.exceptions import ConfigEntryError
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.start import async_at_started
 
 from .const import (
     CONF_PRESERVE_INVENTORY_ON_REMOVAL,
@@ -50,6 +52,8 @@ class _MissingLifecycle:
 _MISSING_LIFECYCLE = _MissingLifecycle()
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from homeassistant.core import HomeAssistant
     from homeassistant.helpers.typing import ConfigType
 
@@ -117,6 +121,16 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     await async_register_static(hass)
     await hass.async_add_executor_job(ensure_images_dir, hass)
     return True
+
+
+def _photo_maintenance_starter(
+    manager: SmartPlantsManager,
+) -> Callable[[HomeAssistant], None]:
+    @callback
+    def _start(_hass: HomeAssistant) -> None:
+        manager.start_photo_maintenance()
+
+    return _start
 
 
 def _format_version(version: dict[str, int] | None) -> str:
@@ -273,9 +287,12 @@ async def async_setup_entry(  # noqa: PLR0915
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
         panel_registration_started = True
         await async_register_panel(hass)
-        # Photo placeholders for older photos are computed in the background;
-        # unloading the manager cancels this.
-        manager.start_photo_maintenance()
+        # Photo placeholders for older photos are computed in the background
+        # once Home Assistant has started, so the decoding does not slow down
+        # the start; unloading the manager cancels this.
+        entry.async_on_unload(
+            async_at_started(hass, _photo_maintenance_starter(manager))
+        )
     except SmartPlantsStorageError as err:
         await _rollback()
         # Home Assistant offers no diagnostics download for an entry that

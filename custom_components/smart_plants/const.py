@@ -28,15 +28,17 @@ CONF_OPENPLANTBOOK_CLIENT_SECRET = "openplantbook_client_secret"  # noqa: S105
 
 STORAGE_KEY = f"{DOMAIN}.inventory"
 STORAGE_MAJOR_VERSION = 1
-STORAGE_MINOR_VERSION = 22
+STORAGE_MINOR_VERSION = 23
 # Runtime state of reading care tasks; kept apart from the inventory so
 # sensor-driven changes never bump a plant revision.
 READING_STATE_STORAGE_KEY = f"{DOMAIN}.reading_state"
 READING_STATE_STORAGE_VERSION = 1
-# ThumbHash placeholders of the stored photos; a cache that is rebuilt from
-# the photo files when it is missing.
+# ThumbHash placeholders of the stored photos, plus size and content hash of
+# the photos on care entries; a cache that is rebuilt from the photo files
+# when it is missing. Version 2 added the care photo fields.
 PHOTO_META_STORAGE_KEY = f"{DOMAIN}.photo_meta"
-PHOTO_META_STORAGE_VERSION = 1
+PHOTO_META_STORAGE_VERSION = 2
+PHOTO_META_STORAGE_MINOR_VERSION = 1
 
 OPENPLANTBOOK_PROVIDER = "openplantbook"
 MANUAL_PROVIDER = "manual"
@@ -88,6 +90,34 @@ IMAGE_VARIANT_QUALITY = 75
 # Folder under the cache path; the variants sit in its ``thumbs`` folder.
 IMAGE_CACHE_DIRNAME = "smart_plants"
 IMAGE_VARIANT_DIRNAME = "thumbs"
+
+# --- Photos on care entries -------------------------------------------------
+
+# Most photos one care entry, one plant (live or retired) and the whole
+# integration keep. With at most 100 photo entries per plant, a full care
+# history of 256 entries always has entries without photos to rotate out.
+CARE_PHOTO_MAX_PER_ENTRY = 4
+CARE_PHOTO_MAX_PER_PLANT = 100
+CARE_PHOTO_MAX_TOTAL = 2000
+# The stored copy of a care photo: at most this many pixels on the longer
+# side, WebP at this quality.
+CARE_PHOTO_LARGE_SIZE = 1600
+CARE_PHOTO_LARGE_QUALITY = 80
+# Smaller copies, made from the stored copy on first request and kept under
+# the cache path like those of the plant photo.
+CARE_PHOTO_VARIANT_SIZES: Mapping[str, int] = MappingProxyType(
+    {"thumb": IMAGE_THUMB_SIZE, "thumb2x": IMAGE_THUMB_2X_SIZE}
+)
+CARE_PHOTO_SIZES: frozenset[str] = frozenset({"large", *CARE_PHOTO_VARIANT_SIZES})
+# Folder under the images folder and under the cache folder that holds the
+# care photos, one folder per plant and one per photo inside it.
+CARE_PHOTO_DIRNAME = "care"
+# Below this much free space on the config disk an upload is answered with
+# ``disk_low``; Home Assistant needs room for backups and updates. The client
+# may upload anyway by retrying with ``allow_low_disk=1``.
+CARE_PHOTO_MIN_FREE_BYTES = 1024 * 1024 * 1024
+# Below this much free space an upload is refused even with the override.
+CARE_PHOTO_HARD_MIN_FREE_BYTES = 200 * 1024 * 1024
 
 # Fired on the event bus when a retired plant is deleted for good. That change
 # touches no registry, so open panels listen for this to refresh their count.

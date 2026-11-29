@@ -1,7 +1,8 @@
 """
-HTTP endpoints for the Smart Plants image lifecycle.
+HTTP endpoints for the Smart Plants photos.
 
-Three routes, all under ``/api/smart_plants/plants/{plant_id}/image``:
+Three routes for the plant photo, all under
+``/api/smart_plants/plants/{plant_id}/image``:
 
 * ``GET``    → returns the plant's current WebP bytes. With ``?v=`` set
   to the current image id (the ``photo_id`` attribute of the plant's
@@ -22,6 +23,27 @@ admin-only (``request['hass_user'].is_admin``). Each handler resolves the
 loaded manager per request via the singleton entry lookup, returning
 ``integration_not_loaded`` while unloaded — matching the WebSocket API's
 error codes.
+
+Photos on care entries live under
+``/api/smart_plants/plants/{plant_id}/care/{event_id}/photos``:
+
+* ``POST …/photos?expected_revision=N`` adds the uploaded photo to the entry
+  of a live plant. With ``allow_low_disk=1`` it is accepted even when the
+  config disk has less free space than ``CARE_PHOTO_MIN_FREE_BYTES``; without
+  it such an upload is answered with 507 ``disk_low``, ``free_bytes`` and
+  ``override_allowed``. Below ``CARE_PHOTO_HARD_MIN_FREE_BYTES``
+  ``override_allowed`` is false and the override is refused as well. A full
+  entry, plant or integration is 400 ``photo_limit`` with ``scope``
+  (``entry``, ``plant`` or ``total``) and ``max``.
+* ``DELETE …/photos/{photo_id}?expected_revision=N`` removes one photo. The
+  last photo of a note without text is refused with ``note_needs_text``.
+* ``GET …/photos/{photo_id}?size=thumb|thumb2x|large&v=<v>`` returns the
+  photo, also of a retired plant; ``v`` is the content hash from the
+  ``care_photos`` metadata, which makes the response cacheable for good.
+
+Both changes reply ``{"plant", "event", "care_photos"}``. All three are
+admin-only, like the care log; a retired plant's entries are read-only, so
+POST and DELETE answer 404 for them.
 """
 
 from __future__ import annotations
@@ -42,6 +64,7 @@ from .api_errors import (
     storage_error_reply,
 )
 from .const import (
+    CARE_PHOTO_SIZES,
     DOMAIN,
     IMAGE_MAX_UPLOAD_BYTES,
     IMAGE_OUTPUT_CONTENT_TYPE,
@@ -54,8 +77,13 @@ from .images import (
     read_image_file,
 )
 from .manager import (
+    SmartPlantsCareEventNotFoundError,
+    SmartPlantsCarePhotoLimitError,
+    SmartPlantsCarePhotoNotFoundError,
+    SmartPlantsDiskLowError,
     SmartPlantsManager,
     SmartPlantsManagerUnavailableError,
+    SmartPlantsNoteNeedsTextError,
     SmartPlantsPlantNotFoundError,
     SmartPlantsRevisionConflictError,
     SmartPlantsValidationError,
@@ -64,6 +92,7 @@ from .manager import (
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
+    from .care import CareEvent
     from .models import ArchivedPlant, PlantRecord
 
 _LOGGER = logging.getLogger(__name__)
@@ -407,9 +436,237 @@ class SmartPlantsImageView(HomeAssistantView):
         return web.json_response({"plant": plant.as_view()})
 
 
+ERR_PHOTO_LIMIT = "photo_limit"
+ERR_DISK_LOW = "disk_low"
+ERR_NOTE_NEEDS_TEXT = "note_needs_text"
+
+# ``allow_low_disk=1`` on a retried upload accepts a disk below the floor.
+_ALLOW_LOW_DISK = "allow_low_disk"
+
+
+def _care_photo_reply(
+    manager: SmartPlantsManager, plant: PlantRecord, event: CareEvent
+) -> web.Response:
+    return web.json_response(
+        {
+            "plant": plant.as_view(),
+            "event": event.as_storage(),
+            "care_photos": manager.care_photos_for((event,)),
+        }
+    )
+
+
+def _care_photo_error(err: Exception, action: str) -> web.Response | None:  # noqa: PLR0911
+    """Reply to the errors care photo uploads and removals share, else ``None``."""
+    if isinstance(
+        err,
+        (
+            SmartPlantsPlantNotFoundError,
+            SmartPlantsCareEventNotFoundError,
+            SmartPlantsCarePhotoNotFoundError,
+        ),
+    ):
+        return _error_response(HTTPStatus.NOT_FOUND, ERR_NOT_FOUND, "photo not found")
+    if isinstance(err, SmartPlantsRevisionConflictError):
+        return _error_response(HTTPStatus.CONFLICT, ERR_REVISION_CONFLICT, str(err))
+    if isinstance(err, SmartPlantsCarePhotoLimitError):
+        return web.json_response(
+            {
+                "error": {
+                    "code": ERR_PHOTO_LIMIT,
+                    "message": "care photo limit reached",
+                    "scope": err.scope,
+                    "max": err.maximum,
+                }
+            },
+            status=HTTPStatus.BAD_REQUEST,
+        )
+    if isinstance(err, SmartPlantsNoteNeedsTextError):
+        return _error_response(
+            HTTPStatus.BAD_REQUEST,
+            ERR_NOTE_NEEDS_TEXT,
+            "add a text or delete the note",
+        )
+    if isinstance(err, SmartPlantsDiskLowError):
+        return web.json_response(
+            {
+                "error": {
+                    "code": ERR_DISK_LOW,
+                    "message": "little free space on the disk",
+                    "free_bytes": err.free_bytes,
+                    "override_allowed": err.override_allowed,
+                }
+            },
+            status=HTTPStatus.INSUFFICIENT_STORAGE,
+        )
+    if isinstance(err, (ImageValidationError, SmartPlantsValidationError)):
+        return _error_response(HTTPStatus.BAD_REQUEST, ERR_INVALID_FORMAT, str(err))
+    if isinstance(err, SmartPlantsManagerUnavailableError):
+        return _not_loaded_response()
+    stored = _storage_error_response(err, action)
+    if stored is not None:
+        return stored
+    return None
+
+
+def _unknown_error() -> web.Response:
+    return _error_response(
+        HTTPStatus.INTERNAL_SERVER_ERROR, ERR_UNKNOWN, _UNKNOWN_ERROR_MESSAGE
+    )
+
+
+def _upload_too_large() -> web.Response:
+    return _error_response(
+        HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+        ERR_INVALID_FORMAT,
+        f"upload exceeds {IMAGE_MAX_UPLOAD_BYTES} bytes",
+    )
+
+
+class SmartPlantsCarePhotosView(HomeAssistantView):
+    """POST a photo to a care entry of a live plant."""
+
+    url = "/api/smart_plants/plants/{plant_id}/care/{event_id}/photos"
+    name = "api:smart_plants:care_photos"
+    requires_auth = True
+
+    async def post(  # noqa: PLR0911
+        self, request: web.Request, plant_id: str, event_id: str
+    ) -> web.Response:
+        auth_error = _require_admin(request)
+        if auth_error is not None:
+            return auth_error
+        hass: HomeAssistant = request.app["hass"]
+        manager = _current_manager(hass)
+        if manager is None:
+            return _not_loaded_response()
+        declared_length = request.content_length
+        if declared_length is not None and declared_length > IMAGE_MAX_UPLOAD_BYTES:
+            return _upload_too_large()
+        try:
+            expected_revision = _parse_expected_revision(request)
+        except SmartPlantsValidationError as err:
+            return _error_response(HTTPStatus.BAD_REQUEST, ERR_INVALID_FORMAT, str(err))
+        allow_low_disk = request.query.get(_ALLOW_LOW_DISK) == "1"
+        content_type = request.content_type or ""
+        try:
+            raw = await _read_bounded_body(request, IMAGE_MAX_UPLOAD_BYTES)
+        except _UploadTooLargeError, web.HTTPRequestEntityTooLarge:
+            return _upload_too_large()
+        except Exception:
+            _LOGGER.exception("Unhandled error reading care photo upload body")
+            return _unknown_error()
+        try:
+            plant, event = await manager.async_add_care_photo(
+                plant_id,
+                event_id=event_id,
+                expected_revision=expected_revision,
+                raw_bytes=raw,
+                declared_content_type=content_type,
+                allow_low_disk=allow_low_disk,
+            )
+        except Exception as err:
+            reply = _care_photo_error(err, "care photo upload")
+            if reply is not None:
+                return reply
+            _LOGGER.exception("Unhandled error in care photo upload")
+            return _unknown_error()
+        return _care_photo_reply(manager, plant, event)
+
+
+class SmartPlantsCarePhotoView(HomeAssistantView):
+    """GET or DELETE one photo of a care entry."""
+
+    url = "/api/smart_plants/plants/{plant_id}/care/{event_id}/photos/{photo_id}"
+    name = "api:smart_plants:care_photo"
+    # Care photos are part of the care log, which only admins see; the
+    # check is in each handler so reading can open up later on its own.
+    requires_auth = True
+
+    async def get(  # noqa: PLR0911
+        self, request: web.Request, plant_id: str, event_id: str, photo_id: str
+    ) -> web.Response:
+        auth_error = _require_admin(request)
+        if auth_error is not None:
+            return auth_error
+        hass: HomeAssistant = request.app["hass"]
+        manager = _current_manager(hass)
+        if manager is None:
+            return _not_loaded_response()
+        size = request.query.get("size", "large")
+        if size not in CARE_PHOTO_SIZES:
+            return _error_response(
+                HTTPStatus.BAD_REQUEST,
+                ERR_INVALID_FORMAT,
+                f"size must be one of {', '.join(sorted(CARE_PHOTO_SIZES))}",
+            )
+        try:
+            data = await manager.async_care_photo(plant_id, event_id, photo_id, size)
+        except (
+            SmartPlantsPlantNotFoundError,
+            SmartPlantsCareEventNotFoundError,
+            SmartPlantsCarePhotoNotFoundError,
+            ImageNotFoundError,
+        ):
+            return _error_response(
+                HTTPStatus.NOT_FOUND, ERR_NOT_FOUND, "photo not found"
+            )
+        except SmartPlantsValidationError as err:
+            return _error_response(HTTPStatus.BAD_REQUEST, ERR_INVALID_FORMAT, str(err))
+        except Exception:
+            _LOGGER.exception("Unhandled error reading a care photo")
+            return _unknown_error()
+        version = manager.care_photo_version(photo_id)
+        return web.Response(
+            body=data,
+            content_type=IMAGE_OUTPUT_CONTENT_TYPE,
+            headers={
+                # Only a URL naming the current content hash may be kept:
+                # without it the client cannot tell a changed photo apart.
+                "Cache-Control": (
+                    _CACHE_CURRENT_IMAGE
+                    if version is not None and request.query.get("v") == version
+                    else _CACHE_NONE
+                ),
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
+
+    async def delete(
+        self, request: web.Request, plant_id: str, event_id: str, photo_id: str
+    ) -> web.Response:
+        auth_error = _require_admin(request)
+        if auth_error is not None:
+            return auth_error
+        hass: HomeAssistant = request.app["hass"]
+        manager = _current_manager(hass)
+        if manager is None:
+            return _not_loaded_response()
+        try:
+            expected_revision = _parse_expected_revision(request)
+        except SmartPlantsValidationError as err:
+            return _error_response(HTTPStatus.BAD_REQUEST, ERR_INVALID_FORMAT, str(err))
+        try:
+            plant, event = await manager.async_delete_care_photo(
+                plant_id,
+                event_id=event_id,
+                photo_id=photo_id,
+                expected_revision=expected_revision,
+            )
+        except Exception as err:
+            reply = _care_photo_error(err, "care photo removal")
+            if reply is not None:
+                return reply
+            _LOGGER.exception("Unhandled error in care photo removal")
+            return _unknown_error()
+        return _care_photo_reply(manager, plant, event)
+
+
 def async_register(hass: HomeAssistant) -> None:
-    """Register the image HTTP view exactly once per process."""
+    """Register the photo HTTP views exactly once per process."""
     if hass.data.get(_REGISTRATION_FLAG):
         return
     hass.http.register_view(SmartPlantsImageView())
+    hass.http.register_view(SmartPlantsCarePhotosView())
+    hass.http.register_view(SmartPlantsCarePhotoView())
     hass.data[_REGISTRATION_FLAG] = True

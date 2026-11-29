@@ -12,6 +12,11 @@ made on first request and kept under ``<config>/.cache/smart_plants/thumbs/``
 as ``<image_id>-<size>.webp``. They can always be made again from the stored
 photo, so losing them costs only the time to regenerate them.
 
+Photos on care entries are scaled to at most 1600 px on upload and kept one
+folder per photo, ``<config>/smart_plants/images/care/<plant>/<photo_id>/
+large.webp``; their smaller copies sit in the same layout under
+``<config>/.cache/smart_plants/care/``.
+
 Nothing here mutates the manager or its published snapshot; the manager
 brackets the filesystem side effects with a typed ``PendingOperation``
 following the same two-phase pattern as the device reconciler.
@@ -20,6 +25,7 @@ following the same two-phase pattern as the device reconciler.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import logging
 import os
@@ -34,6 +40,10 @@ from uuid import uuid4
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from .const import (
+    CARE_PHOTO_DIRNAME,
+    CARE_PHOTO_LARGE_QUALITY,
+    CARE_PHOTO_LARGE_SIZE,
+    CARE_PHOTO_VARIANT_SIZES,
     IMAGE_ALLOWED_INPUT_TYPES,
     IMAGE_CACHE_DIRNAME,
     IMAGE_MAX_DECODE_PIXELS,
@@ -587,6 +597,8 @@ def get_variants_dir(hass: HomeAssistant) -> Path:
 def _variant_file_name(image_id: str, size: str) -> str:
     # Only a server-generated id and a known size name ever reach the
     # filesystem, so a request cannot point outside the cache folder.
+    # The cache key is the size name, not its pixel size: a changed pixel
+    # size needs a new name (or a cleared cache), or old copies are served.
     if not _is_safe_image_id(image_id):
         raise ImageValidationError("image id is malformed")
     if size not in IMAGE_VARIANT_SIZES:
@@ -638,10 +650,16 @@ def write_variant_file(
 
 
 def delete_variant_files(variants_dir: Path, image_id: str) -> int:
-    """Remove every cached variant of ``image_id``; return how many went."""
+    """
+    Remove every cached variant of ``image_id``; return how many went.
+
+    A file that cannot be removed does not stop the others from going; the
+    first such error is raised once every file was tried.
+    """
     if not _is_safe_image_id(image_id):
         return 0
     removed = 0
+    first_error: OSError | None = None
     for size in IMAGE_VARIANT_SIZES:
         name = _variant_file_name(image_id, size)
         for path in (variants_dir / name, variants_dir / f".{name}.tmp"):
@@ -649,7 +667,13 @@ def delete_variant_files(variants_dir: Path, image_id: str) -> int:
                 path.unlink()
             except FileNotFoundError:
                 continue
+            except OSError as err:
+                if first_error is None:
+                    first_error = err
+                continue
             removed += 1
+    if first_error is not None:
+        raise first_error
     return removed
 
 
@@ -712,3 +736,291 @@ def remove_cache_dir(hass: HomeAssistant) -> bool:
         )
         return False
     return True
+
+
+# --- Photos on care entries --------------------------------------------------
+
+_CARE_LARGE_NAME: Final = f"large{IMAGE_OUTPUT_EXTENSION}"
+# A plant id is chosen by the server but stored as free text; only a plain
+# token is used as a folder name, anything else by its hash.
+_SAFE_PLANT_DIR_RE: Final = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+_CONTENT_HASH_LENGTH: Final = 16
+
+
+@dataclass(frozen=True, slots=True)
+class ProcessedCarePhoto:
+    """Result of ``process_care_photo``: the stored copy and its metadata."""
+
+    photo_id: str
+    width: int
+    height: int
+    data: bytes
+    thumbhash: str
+    # First 16 hex characters of the SHA-256 of ``data``; the cache key.
+    v: str
+
+
+def content_hash(data: bytes) -> str:
+    """Return the cache key of a stored care photo."""
+    return hashlib.sha256(data).hexdigest()[:_CONTENT_HASH_LENGTH]
+
+
+def process_care_photo(raw: bytes, declared_content_type: str) -> ProcessedCarePhoto:
+    """
+    Validate an uploaded care photo and return its stored copy.
+
+    Blocking; run it in an executor. The checks are those of the plant photo
+    (``validate_and_reencode``): size cap, declared type, header probe and a
+    full decode that applies the EXIF orientation and drops all metadata.
+    The photo is then scaled to at most ``CARE_PHOTO_LARGE_SIZE`` px on the
+    longer side (never enlarged) and encoded once. The ThumbHash and the
+    size are computed now, so a list can draw a placeholder of the right
+    shape before any smaller copy exists.
+    """
+    payload = _check_upload_envelope(raw, declared_content_type)
+    _probe_header(payload, declared_content_type)
+    image = _decode_and_sanitize(payload)
+    image.thumbnail(
+        (CARE_PHOTO_LARGE_SIZE, CARE_PHOTO_LARGE_SIZE), Image.Resampling.LANCZOS
+    )
+    thumbhash = image_thumbhash(image)
+    buffer = io.BytesIO()
+    # ``method=4`` is about twice as fast as 6 on small devices and about
+    # 1 % larger.
+    image.save(
+        buffer,
+        format="WEBP",
+        quality=CARE_PHOTO_LARGE_QUALITY,
+        method=4,
+        exact=False,
+    )
+    data = buffer.getvalue()
+    return ProcessedCarePhoto(
+        photo_id=uuid4().hex,
+        width=image.width,
+        height=image.height,
+        data=data,
+        thumbhash=thumbhash,
+        v=content_hash(data),
+    )
+
+
+def describe_care_photo(data: bytes) -> tuple[int, int, str]:
+    """
+    Return width, height and ThumbHash of a stored care photo.
+
+    Blocking. Used to rebuild a lost cache entry from the stored file.
+    Raises ``ImageValidationError`` for a file that cannot be decoded.
+    """
+    image = _decode_stored(data)
+    return image.width, image.height, image_thumbhash(image)
+
+
+def care_plant_dirname(plant_id: str) -> str:
+    """Return the folder name that holds the care photos of ``plant_id``."""
+    if _SAFE_PLANT_DIR_RE.fullmatch(plant_id):
+        return plant_id
+    # ``~`` never occurs in a plain token, so a hashed name cannot collide
+    # with the folder of another plant.
+    return "~" + hashlib.sha256(plant_id.encode()).hexdigest()[:32]
+
+
+def get_care_photos_dir(hass: HomeAssistant) -> Path:
+    """Absolute path to ``<config>/smart_plants/images/care/``."""
+    return get_images_dir(hass) / CARE_PHOTO_DIRNAME
+
+
+def get_care_cache_dir(hass: HomeAssistant) -> Path:
+    """Absolute path to the smaller copies of care photos under the cache path."""
+    return Path(hass.config.cache_path(IMAGE_CACHE_DIRNAME, CARE_PHOTO_DIRNAME))
+
+
+def _care_photo_dir(root: Path, plant_id: str, photo_id: str) -> Path:
+    if not _is_safe_image_id(photo_id):
+        raise ImageValidationError("photo id is malformed")
+    return root / care_plant_dirname(plant_id) / photo_id
+
+
+def _atomic_write(path: Path, data: bytes) -> None:
+    tmp = path.with_name(f".{path.name}.tmp")
+    try:
+        with tmp.open("wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        tmp.replace(path)
+    except BaseException:
+        # A full disk fails the write or the fsync; the partial temp file
+        # must not take up space until the next start.
+        with contextlib.suppress(OSError):
+            tmp.unlink(missing_ok=True)
+        raise
+
+
+def write_care_photo(
+    photos_dir: Path, plant_id: str, photo_id: str, data: bytes
+) -> None:
+    """
+    Atomically write the stored copy of a care photo.
+
+    Blocking. A failed write leaves neither a temp file nor an empty photo
+    folder behind.
+    """
+    directory = _care_photo_dir(photos_dir, plant_id, photo_id)
+    created = not directory.exists()
+    directory.mkdir(parents=True, exist_ok=True)
+    try:
+        _atomic_write(directory / _CARE_LARGE_NAME, data)
+    except BaseException:
+        if created:
+            with contextlib.suppress(OSError):
+                directory.rmdir()
+        raise
+
+
+def read_care_photo(photos_dir: Path, plant_id: str, photo_id: str) -> bytes:
+    """Return the stored copy of a care photo. Raises ``ImageNotFoundError``."""
+    path = _care_photo_dir(photos_dir, plant_id, photo_id) / _CARE_LARGE_NAME
+    try:
+        return path.read_bytes()
+    except FileNotFoundError as err:
+        raise ImageNotFoundError(photo_id) from err
+
+
+def _care_variant_path(
+    cache_dir: Path, plant_id: str, photo_id: str, size: str
+) -> Path:
+    # The cache key is the size name, not its pixel size: a changed pixel
+    # size needs a new name (or a cleared cache), or old copies are served.
+    if size not in CARE_PHOTO_VARIANT_SIZES:
+        raise ImageValidationError("image size is not supported")
+    return _care_photo_dir(cache_dir, plant_id, photo_id) / (
+        f"{size}{IMAGE_OUTPUT_EXTENSION}"
+    )
+
+
+def read_care_variant(
+    cache_dir: Path, plant_id: str, photo_id: str, size: str
+) -> bytes | None:
+    """Return a cached smaller copy, or ``None`` when it was not made yet."""
+    path = _care_variant_path(cache_dir, plant_id, photo_id, size)
+    try:
+        data = path.read_bytes()
+    except FileNotFoundError:
+        return None
+    if data[:4] != b"RIFF" or data[8:12] != b"WEBP":
+        return None
+    return data
+
+
+def write_care_variant(
+    cache_dir: Path, plant_id: str, photo_id: str, size: str, data: bytes
+) -> None:
+    """Atomically cache a smaller copy of a care photo. Blocking."""
+    path = _care_variant_path(cache_dir, plant_id, photo_id, size)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _atomic_write(path, data)
+
+
+def _remove_tree(path: Path) -> bool:
+    """Remove ``path`` and everything in it; return whether it is gone."""
+    try:
+        shutil.rmtree(path)
+    except FileNotFoundError:
+        return True
+    except OSError:
+        _LOGGER.warning("Smart Plants could not remove the photo folder %s", path)
+        return False
+    return True
+
+
+def delete_care_photo(
+    photos_dir: Path, cache_dir: Path, plant_id: str, photo_id: str
+) -> bool:
+    """
+    Remove a care photo with its smaller copies. Blocking.
+
+    Returns whether the stored copy is gone. The copies are only a cache,
+    so failing to remove them never fails the caller.
+    """
+    try:
+        stored = _care_photo_dir(photos_dir, plant_id, photo_id)
+        cached = _care_photo_dir(cache_dir, plant_id, photo_id)
+    except ImageValidationError:
+        return False
+    removed = _remove_tree(stored)
+    _remove_tree(cached)
+    return removed
+
+
+def delete_care_photos_of_plant(
+    photos_dir: Path, cache_dir: Path, plant_id: str
+) -> bool:
+    """Remove every care photo of a plant with its copies. Blocking."""
+    name = care_plant_dirname(plant_id)
+    removed = _remove_tree(photos_dir / name)
+    _remove_tree(cache_dir / name)
+    return removed
+
+
+def sweep_care_photos(
+    photos_dir: Path,
+    cache_dir: Path,
+    referenced: frozenset[str],
+    *,
+    older_than_seconds: float,
+) -> int:
+    """
+    Remove care photo folders no care entry names. Blocking.
+
+    A crash between writing a photo and saving the entry that names it, or
+    between saving a removal and deleting the files, leaves such a folder.
+    Only folders older than ``older_than_seconds`` go, so an upload that is
+    still running keeps its file. Cached copies of photos no entry names go
+    at once, and so do empty plant folders. Returns how many stored photos
+    were removed. Names of any other shape are left alone.
+    """
+    cutoff = time.time() - older_than_seconds
+    removed = 0
+    for plant_dir in _subdirs(photos_dir):
+        for photo_dir in _subdirs(plant_dir):
+            if not _is_safe_image_id(photo_dir.name) or photo_dir.name in referenced:
+                continue
+            try:
+                mtime = photo_dir.stat().st_mtime
+            except OSError:
+                continue
+            if mtime < cutoff and _remove_tree(photo_dir):
+                removed += 1
+        with contextlib.suppress(OSError):
+            plant_dir.rmdir()  # only succeeds when the folder is empty
+    for plant_dir in _subdirs(cache_dir):
+        for photo_dir in _subdirs(plant_dir):
+            if _is_safe_image_id(photo_dir.name) and photo_dir.name not in referenced:
+                _remove_tree(photo_dir)
+        with contextlib.suppress(OSError):
+            plant_dir.rmdir()
+    return removed
+
+
+def _subdirs(directory: Path) -> list[Path]:
+    try:
+        return [entry for entry in directory.iterdir() if entry.is_dir()]
+    except FileNotFoundError, NotADirectoryError:
+        return []
+    except OSError:
+        _LOGGER.debug("Smart Plants could not list the photo folder %s", directory)
+        return []
+
+
+def free_disk_bytes(path: Path) -> int:
+    """
+    Return the free bytes on the disk that holds ``path``. Blocking.
+
+    The nearest folder that exists is measured, so this works before the
+    first photo created the photo folders.
+    """
+    probe = path
+    while not probe.exists() and probe.parent != probe:
+        probe = probe.parent
+    return shutil.disk_usage(probe).free

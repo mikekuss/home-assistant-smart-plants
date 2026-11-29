@@ -58,6 +58,7 @@ async def async_get_config_entry_diagnostics(
             # Only how many photos have a placeholder; the ids and hashes
             # identify photos and say nothing about a malfunction.
             "photo_meta_count": runtime.manager.photo_meta_count,
+            "care_photo_meta_count": runtime.manager.care_photo_meta_count,
         },
         "reading_care_tasks": _reading_task_summary(runtime.manager),
     }
@@ -153,6 +154,25 @@ def _inventory_summary(snapshot: Any) -> dict[str, Any]:
         "tombstone_count": len(snapshot.tombstones),
         # Retired plants hold names, areas and care notes, so only how many.
         "archived_count": len(snapshot.archived_plants),
+        # Photos on care entries: only how many, never their ids.
+        "care_photo_count": sum(
+            len(event.photos)
+            for plant in snapshot.plants.values()
+            for event in plant.care_events
+        ),
+        "archived_care_photo_count": sum(
+            len(event.photos)
+            for archived in snapshot.archived_plants.values()
+            for event in archived.care_events
+        ),
+        "care_entries_with_photos": sum(
+            bool(event.photos)
+            for record in (
+                *snapshot.plants.values(),
+                *snapshot.archived_plants.values(),
+            )
+            for event in record.care_events
+        ),
     }
 
 

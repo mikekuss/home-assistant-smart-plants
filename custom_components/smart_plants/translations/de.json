@@ -907,6 +907,12 @@
     "archive_limit": {
       "message": "Smart Plants behält höchstens {max} archivierte Pflanzen. Lösche zuerst einige archivierte Pflanzen endgültig, bevor du eine weitere archivierst."
     },
+    "care_photo_limit": {
+      "message": "Dieses Foto kann nicht hinzugefügt werden: Hier passen höchstens {max} Fotos. Entferne zuerst ein Foto."
+    },
+    "note_needs_text": {
+      "message": "Füge einen Text hinzu oder lösche die Notiz."
+    },
     "plant_limit": {
       "message": "Smart Plants verwaltet höchstens {max} Pflanzen. Lösche eine Pflanze, bevor du eine weitere hinzufügst."
     },

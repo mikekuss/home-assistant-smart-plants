@@ -849,6 +849,7 @@ async def test_info_is_explicit_v1_and_never_uses_provider_diagnostics(
             {"provider": "synthetic", "available": True, "search_supported": True},
         ],
         "bundle_version": PANEL_BUNDLE_VERSION,
+        "care_photo_limits": {"per_entry": 4, "per_plant": 100, "total": 2000},
     }
 
 

@@ -17,6 +17,8 @@ from homeassistant.util import dt as dt_util
 
 from .care import parse_utc_timestamp, validate_task_id
 from .const import (
+    CARE_PHOTO_MAX_PER_PLANT,
+    CARE_PHOTO_MAX_TOTAL,
     DOMAIN,
     READING_STATE_STORAGE_KEY,
     READING_STATE_STORAGE_VERSION,
@@ -44,6 +46,7 @@ from .models import (
     TemperatureConfig,
     Tombstone,
     _is_pure_int,
+    check_care_photo_invariants,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -75,6 +78,7 @@ _MINOR_STALE_AFTER_DEFAULTS: Final = 19
 _MINOR_STRESS_THRESHOLD_DEFAULTS: Final = 20
 _MINOR_DETECTED_WATERING: Final = 21
 _MINOR_WINTER_THRESHOLDS: Final = 22
+_MINOR_CARE_PHOTOS: Final = 23
 
 # The staleness window every reading was stored with by default before minor
 # 19. It was always written out, so it cannot be told apart from a value a user
@@ -752,6 +756,24 @@ class _SmartPlantsHAStore(Store[dict[str, Any]]):
                     )
                 plant["winter_thresholds"] = None
 
+        if old_major_version == 1 and old_minor_version < _MINOR_CARE_PHOTOS:
+            # Minor 23 lets a care entry name its photos. Older storage has
+            # none, and a photo list cannot come from an older minor, so the
+            # load fails closed instead of guessing which files belong to it.
+            archived = data.get("archived_plants")
+            records = [
+                *data["plants"],
+                *(archived if isinstance(archived, list) else []),
+            ]
+            for record in records:
+                events = record.get("care_events") if isinstance(record, dict) else None
+                if isinstance(events, list) and any(
+                    isinstance(event, dict) and "photos" in event for event in events
+                ):
+                    raise SmartPlantsInvalidStorageError(
+                        "older storage cannot contain care photos"
+                    )
+
         # Home Assistant writes the result back right after this returns.
         # Check it first, so storage that fails to migrate never replaces
         # the backup of the last inventory that converted cleanly.
@@ -1144,7 +1166,18 @@ def _snapshot_and_size_from_payload(  # noqa: PLR0912
         tombstones=tuple(tombstone_records),
         archived_plants=archived_records,
     )
-    return snapshot, encoded_size
+    return _with_checked_care_photos(snapshot), encoded_size
+
+
+def _with_checked_care_photos(snapshot: InventorySnapshot) -> InventorySnapshot:
+    """Return ``snapshot`` once its care photos hold every invariant."""
+    try:
+        check_care_photo_invariants(
+            snapshot, per_plant=CARE_PHOTO_MAX_PER_PLANT, total=CARE_PHOTO_MAX_TOTAL
+        )
+    except ValueError as err:
+        raise SmartPlantsInvalidStorageError(str(err)) from err
+    return snapshot
 
 
 def _archived_from_payload(
