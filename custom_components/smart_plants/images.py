@@ -868,7 +868,7 @@ def write_care_photo(
     """
     directory = _care_photo_dir(photos_dir, plant_id, photo_id)
     created = not directory.exists()
-    directory.mkdir(parents=True, exist_ok=True)
+    _make_dirs(directory)
     try:
         _atomic_write(directory / _CARE_LARGE_NAME, data)
     except BaseException:
@@ -918,8 +918,29 @@ def write_care_variant(
 ) -> None:
     """Atomically cache a smaller copy of a care photo. Blocking."""
     path = _care_variant_path(cache_dir, plant_id, photo_id, size)
-    path.parent.mkdir(parents=True, exist_ok=True)
+    _make_dirs(path.parent)
     _atomic_write(path, data)
+
+
+_MKDIR_ATTEMPTS: Final = 3
+
+
+def _make_dirs(directory: Path) -> None:
+    """
+    Create ``directory`` and its parents.
+
+    The startup sweep removes empty plant folders. When it does so between
+    this call creating the plant folder and the photo folder inside it, the
+    second step fails with ``FileNotFoundError``; trying again creates both.
+    """
+    for attempt in range(_MKDIR_ATTEMPTS):
+        try:
+            directory.mkdir(parents=True, exist_ok=True)
+        except FileNotFoundError:
+            if attempt == _MKDIR_ATTEMPTS - 1:
+                raise
+        else:
+            return
 
 
 def _remove_tree(path: Path) -> bool:
@@ -929,7 +950,8 @@ def _remove_tree(path: Path) -> bool:
     except FileNotFoundError:
         return True
     except OSError:
-        _LOGGER.warning("Smart Plants could not remove the photo folder %s", path)
+        # The path names the plant and the photo, so it stays out of the log.
+        _LOGGER.warning("Smart Plants could not remove the folder of a care photo")
         return False
     return True
 
@@ -977,8 +999,9 @@ def sweep_care_photos(
     between saving a removal and deleting the files, leaves such a folder.
     Only folders older than ``older_than_seconds`` go, so an upload that is
     still running keeps its file. Cached copies of photos no entry names go
-    at once, and so do empty plant folders. Returns how many stored photos
-    were removed. Names of any other shape are left alone.
+    at once, and so do empty plant folders older than the grace period.
+    Returns how many stored photos were removed. Names of any other shape
+    are left alone.
     """
     cutoff = time.time() - older_than_seconds
     removed = 0
@@ -992,15 +1015,25 @@ def sweep_care_photos(
                 continue
             if mtime < cutoff and _remove_tree(photo_dir):
                 removed += 1
-        with contextlib.suppress(OSError):
-            plant_dir.rmdir()  # only succeeds when the folder is empty
+        _remove_if_empty_and_old(plant_dir, cutoff)
     for plant_dir in _subdirs(cache_dir):
         for photo_dir in _subdirs(plant_dir):
             if _is_safe_image_id(photo_dir.name) and photo_dir.name not in referenced:
                 _remove_tree(photo_dir)
-        with contextlib.suppress(OSError):
-            plant_dir.rmdir()
+        _remove_if_empty_and_old(plant_dir, cutoff)
     return removed
+
+
+def _remove_if_empty_and_old(directory: Path, cutoff: float) -> None:
+    """
+    Remove an empty plant folder that nothing changed since ``cutoff``.
+
+    An upload creates the plant folder and then its photo folder; a folder
+    changed within the grace period may be one an upload just created.
+    """
+    with contextlib.suppress(OSError):
+        if directory.stat().st_mtime < cutoff:
+            directory.rmdir()  # only succeeds when the folder is empty
 
 
 def _subdirs(directory: Path) -> list[Path]:

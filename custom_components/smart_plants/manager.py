@@ -289,29 +289,25 @@ class SmartPlantsCarePhotoNotFoundError(LookupError):
     """Raised when a photo id is not one of the care entry's photos."""
 
 
-class SmartPlantsCarePhotoLimitError(HomeAssistantError, SmartPlantsValidationError):
-    """Raised when one more photo would exceed a care photo limit."""
+class SmartPlantsCarePhotoLimitError(SmartPlantsValidationError):
+    """
+    Raised when one more photo would exceed a care photo limit.
+
+    Only the HTTP API raises it; it answers with the scope and the limit,
+    and the panel shows its own text.
+    """
 
     def __init__(self, scope: str, maximum: int) -> None:
-        super().__init__(
-            f"care photo limit reached ({scope}: at most {maximum})",
-            translation_domain=DOMAIN,
-            translation_key="care_photo_limit",
-            translation_placeholders={"max": str(maximum)},
-        )
+        super().__init__(f"care photo limit reached ({scope}: at most {maximum})")
         self.scope = scope
         self.maximum = maximum
 
 
-class SmartPlantsNoteNeedsTextError(HomeAssistantError, SmartPlantsValidationError):
+class SmartPlantsNoteNeedsTextError(SmartPlantsValidationError):
     """Raised when removing the last photo would leave a note without text."""
 
     def __init__(self) -> None:
-        super().__init__(
-            "add a text or delete the note",
-            translation_domain=DOMAIN,
-            translation_key="note_needs_text",
-        )
+        super().__init__("add a text or delete the note")
 
 
 class SmartPlantsDiskLowError(RuntimeError):
@@ -4059,26 +4055,27 @@ class SmartPlantsManager:
         """
         self._raise_if_unavailable()
         # Refuse what is known to fail before the decode, which is the slow
-        # part on a small device. Checked again under the lock.
-        current, event = self._require_live_care_event(plant_id, event_id)
-        self._require_expected_revision(current, expected_revision)
-        self._check_care_photo_room(current, event)
+        # part on a small device: a low-disk answer must not cost a decode
+        # that the retry with the override repeats. Waiting for the slot can
+        # take a while, so the entry is checked again once it is taken, and
+        # everything once more under the lock.
+        self._check_care_photo_target(plant_id, event_id, expected_revision)
+        await self._async_check_free_disk(allow_low_disk=allow_low_disk)
         async with self._decode_slot:
+            self._raise_if_unavailable()
+            self._check_care_photo_target(plant_id, event_id, expected_revision)
             processed = await self._hass.async_add_executor_job(
                 process_care_photo, raw_bytes, declared_content_type
             )
 
         async with self._mutation_lock:
             self._raise_if_unavailable()
-            current, event = self._require_live_care_event(plant_id, event_id)
-            self._require_expected_revision(current, expected_revision)
-            self._check_care_photo_room(current, event)
-            photos_dir = get_care_photos_dir(self._hass)
-            free = await self._hass.async_add_executor_job(free_disk_bytes, photos_dir)
-            if free < CARE_PHOTO_HARD_MIN_FREE_BYTES:
-                raise SmartPlantsDiskLowError(free, override_allowed=False)
-            if free < CARE_PHOTO_MIN_FREE_BYTES and not allow_low_disk:
-                raise SmartPlantsDiskLowError(free, override_allowed=True)
+            current, event = self._check_care_photo_target(
+                plant_id, event_id, expected_revision
+            )
+            photos_dir = await self._async_check_free_disk(
+                allow_low_disk=allow_low_disk
+            )
             try:
                 await self._hass.async_add_executor_job(
                     write_care_photo,
@@ -4125,6 +4122,25 @@ class SmartPlantsManager:
             self._prepare_event(change)
         await self._dispatch_event(change)
         return updated, edited
+
+    def _check_care_photo_target(
+        self, plant_id: str, event_id: str, expected_revision: int
+    ) -> tuple[PlantRecord, CareEvent]:
+        """Return the live plant and entry a photo goes to, if it has room."""
+        current, event = self._require_live_care_event(plant_id, event_id)
+        self._require_expected_revision(current, expected_revision)
+        self._check_care_photo_room(current, event)
+        return current, event
+
+    async def _async_check_free_disk(self, *, allow_low_disk: bool) -> Any:
+        """Raise ``SmartPlantsDiskLowError`` unless a photo may be written."""
+        photos_dir = get_care_photos_dir(self._hass)
+        free = await self._hass.async_add_executor_job(free_disk_bytes, photos_dir)
+        if free < CARE_PHOTO_HARD_MIN_FREE_BYTES:
+            raise SmartPlantsDiskLowError(free, override_allowed=False)
+        if free < CARE_PHOTO_MIN_FREE_BYTES and not allow_low_disk:
+            raise SmartPlantsDiskLowError(free, override_allowed=True)
+        return photos_dir
 
     async def async_delete_care_photo(
         self,

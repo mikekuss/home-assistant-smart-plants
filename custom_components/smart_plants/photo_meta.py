@@ -23,7 +23,6 @@ from __future__ import annotations
 import base64
 import binascii
 import contextlib
-import json
 import logging
 import re
 import sys
@@ -32,6 +31,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, TypeGuard
 
 from homeassistant.helpers.storage import Store
+from homeassistant.util.json import json_loads
 
 from .const import (
     IMAGE_MAX_DIMENSION,
@@ -137,23 +137,34 @@ def _parse_entry(entry: object) -> str | CarePhotoMeta | None:
     return thumbhash if is_valid_thumbhash(thumbhash) else None
 
 
-def _check_file(path: str) -> bool:
-    """
-    Return whether the file is missing or holds valid JSON.
+_FILE_OK: Final = "ok"
+_FILE_CORRUPT: Final = "corrupt"
+_FILE_UNREADABLE: Final = "unreadable"
 
-    Blocking. A file that cannot be read or parsed is deleted, so Home
-    Assistant's loader never sees it; the caller rebuilds the cache.
+
+def _check_file(path: str) -> str:
+    """
+    Return whether the file is missing or parses, is corrupt, or unreadable.
+
+    Blocking. The file is parsed with Home Assistant's own JSON loader, so
+    whatever that loader would reject (such as ``NaN`` or a lone surrogate)
+    counts as corrupt. A corrupt file is deleted, so the loader never sees
+    it and the caller rebuilds the cache. A file that cannot be read at all
+    (a disk or permission error) is left as it is.
     """
     try:
-        with Path(path).open(encoding="utf-8") as handle:
-            json.loads(handle.read())
+        raw = Path(path).read_bytes()
     except FileNotFoundError:
-        return True
-    except OSError, ValueError:
+        return _FILE_OK
+    except OSError:
+        return _FILE_UNREADABLE
+    try:
+        json_loads(raw)
+    except ValueError:
         with contextlib.suppress(OSError):
             Path(path).unlink()
-        return False
-    return True
+        return _FILE_CORRUPT
+    return _FILE_OK
 
 
 class _PhotoMetaHAStore(Store[dict[str, Any]]):
@@ -177,7 +188,9 @@ class _PhotoMetaHAStore(Store[dict[str, Any]]):
             # Let every major version reach the migration below.
             max_readable_version=sys.maxsize,
         )
-        self.newer = False
+        # Set when the file must stay as it is on disk: it was written by a
+        # newer version, or it could not be read.
+        self.keep_file = False
 
     async def _async_migrate_func(
         self, old_major_version: int, old_minor_version: int, old_data: Any
@@ -186,18 +199,18 @@ class _PhotoMetaHAStore(Store[dict[str, Any]]):
             PHOTO_META_STORAGE_VERSION,
             PHOTO_META_STORAGE_MINOR_VERSION,
         ):
-            self.newer = True
+            self.keep_file = True
         # Version 1 kept only ``thumbhash`` per photo, which version 2 reads
         # unchanged, so older data needs no conversion.
         return old_data
 
     async def async_save(self, data: dict[str, Any]) -> None:
-        if self.newer:
+        if self.keep_file:
             return
         await super().async_save(data)
 
     def async_delay_save(self, data_func: Any, delay: float = 0) -> None:
-        if self.newer:
+        if self.keep_file:
             return
         super().async_delay_save(data_func, delay)
 
@@ -217,8 +230,8 @@ class PhotoMetaStore:
 
     @property
     def read_only(self) -> bool:
-        """Whether changes stay in memory because the file is newer."""
-        return self._store.newer
+        """Whether changes stay in memory because the file must be kept."""
+        return self._store.keep_file
 
     async def async_load(self) -> None:
         """
@@ -230,14 +243,23 @@ class PhotoMetaStore:
         loader runs.
         """
         self._photos = {}
-        self._store.newer = False
+        self._store.keep_file = False
         try:
-            valid = await self._hass.async_add_executor_job(
+            state = await self._hass.async_add_executor_job(
                 _check_file, self._store.path
             )
         except Exception:  # noqa: BLE001 - any failure falls back to empty
-            valid = False
-        if not valid:
+            state = _FILE_UNREADABLE
+        if state == _FILE_UNREADABLE:
+            # The file may be fine, for example one a newer version wrote, and
+            # only this read failed. Work without it and leave it alone.
+            self._store.keep_file = True
+            _LOGGER.warning(
+                "Smart Plants could not read its photo placeholders; they are "
+                "computed again for this session and not saved"
+            )
+            return
+        if state == _FILE_CORRUPT:
             self._rebuild("could not be read")
             return
         try:
@@ -245,7 +267,7 @@ class PhotoMetaStore:
         except Exception:  # noqa: BLE001 - any failure falls back to empty
             self._rebuild("could not be read")
             return
-        if self._store.newer:
+        if self._store.keep_file:
             _LOGGER.warning(
                 "Smart Plants photo placeholders were saved by a newer version; "
                 "they are used but not saved until that version runs again"
@@ -335,14 +357,14 @@ class PhotoMetaStore:
         return len(gone)
 
     def _schedule_save(self) -> None:
-        if self._closed or self._store.newer:
+        if self._closed or self._store.keep_file:
             return
         self._dirty = True
         self._store.async_delay_save(self._payload, PHOTO_META_SAVE_DELAY)
 
     async def async_flush(self) -> None:
         """Write pending changes now instead of after the save delay."""
-        if not self._dirty or self._closed or self._store.newer:
+        if not self._dirty or self._closed or self._store.keep_file:
             return
         try:
             await self._store.async_save(self._payload())

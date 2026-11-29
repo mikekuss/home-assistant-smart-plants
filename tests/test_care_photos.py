@@ -37,6 +37,7 @@ from custom_components.smart_plants.const import (
     CARE_PHOTO_MAX_PER_PLANT,
     CARE_PHOTO_MAX_TOTAL,
     DOMAIN,
+    IMAGE_MAX_UPLOAD_BYTES,
     IMAGE_ORPHAN_GRACE_SECONDS,
     IMAGE_VARIANT_SIZES,
     PHOTO_META_STORAGE_KEY,
@@ -56,6 +57,7 @@ from custom_components.smart_plants.images import (
     stored_image_thumbhash,
     sweep_care_photos,
     validate_and_reencode,
+    write_care_photo,
 )
 from custom_components.smart_plants.manager import SmartPlantsManager
 from custom_components.smart_plants.models import PlantRecord
@@ -937,6 +939,9 @@ def test_sweep_removes_old_unreferenced_folders_only(tmp_path: Path) -> None:
             os.utime(folder, (old, old))
     (photos / "plant" / "not-a-photo").mkdir()
     (photos / "empty").mkdir()
+    os.utime(photos / "empty", (old, old))
+    # An empty plant folder an upload may just have created stays.
+    (photos / "fresh").mkdir()
 
     removed = sweep_care_photos(
         photos,
@@ -949,6 +954,7 @@ def test_sweep_removes_old_unreferenced_folders_only(tmp_path: Path) -> None:
         [names["kept"], names["young"], "not-a-photo"]
     )
     assert not (photos / "empty").exists()
+    assert (photos / "fresh").is_dir()
     assert [path.name for path in (cache / "plant").iterdir()] == [names["kept"]]
 
 
@@ -1245,3 +1251,249 @@ def test_variant_removal_continues_after_an_error(tmp_path: Path) -> None:
     assert f"{image_id}-thumb2x.webp" in tried
     assert not (tmp_path / f"{image_id}-thumb2x.webp").exists()
     assert (tmp_path / f"{image_id}-thumb.webp").exists()
+
+
+# --- Review follow-ups --------------------------------------------------------
+
+
+async def test_a_photo_through_another_entry_of_the_plant_is_not_found(
+    hass: HomeAssistant, hass_client: ClientSessionGenerator
+) -> None:
+    _entry, manager = await _setup(hass)
+    plant, first = await _plant_with_entry(manager)
+    plant, second = await manager.async_add_care_event(
+        plant.id,
+        expected_revision=plant.revision,
+        kind="watering",
+        occurred_at=_WHEN,
+        payload={"note": None},
+    )
+    client = await hass_client()
+    body = await _upload(client, plant.id, first.id, plant.revision)
+    photo_id = body["event"]["photos"][0]
+    revision = body["plant"]["revision"]
+
+    get = await client.get(_photo_url(plant.id, second.id, photo_id))
+    delete = await client.delete(
+        _photo_url(plant.id, second.id, photo_id, f"?expected_revision={revision}")
+    )
+    assert [get.status, delete.status] == [404, 404]
+    assert manager.get_plant(plant.id).revision == revision
+    assert _large_path(hass, plant.id, photo_id).is_file()
+
+
+async def test_care_upload_over_the_cap_is_refused(
+    hass: HomeAssistant, hass_client: ClientSessionGenerator
+) -> None:
+    _entry, manager = await _setup(hass)
+    plant, event = await _plant_with_entry(manager)
+    client = await hass_client()
+
+    async def _stream() -> Any:
+        chunk = b"\x00" * (64 * 1024)
+        for _ in range(IMAGE_MAX_UPLOAD_BYTES // len(chunk) + 2):
+            yield chunk
+
+    declared = await _post(
+        client,
+        plant.id,
+        event.id,
+        plant.revision,
+        data=b"\x00" * (IMAGE_MAX_UPLOAD_BYTES + 1),
+    )
+    chunked = await client.post(
+        _photos_url(plant.id, event.id, f"?expected_revision={plant.revision}"),
+        data=_stream(),
+        headers={"Content-Type": "image/jpeg"},
+    )
+    for response in (declared, chunked):
+        assert response.status == 413
+        assert (await response.json())["error"]["code"] == "invalid_format"
+    assert manager.get_plant(plant.id).revision == plant.revision
+
+
+@pytest.mark.parametrize(
+    "bad_id",
+    ["..%2F..%2Fsecrets.yaml", "A" * 32, "a" * 32 + "%0A", "%2E%2E"],
+    ids=["encoded_parent", "uppercase", "trailing_newline", "encoded_dots"],
+)
+async def test_care_photo_ids_cannot_reach_other_files(
+    hass: HomeAssistant, hass_client: ClientSessionGenerator, bad_id: str
+) -> None:
+    _entry, manager = await _setup(hass)
+    plant, event = await _plant_with_entry(manager)
+    client = await hass_client()
+    body = await _upload(client, plant.id, event.id, plant.revision)
+    revision = body["plant"]["revision"]
+    secret = Path(hass.config.path("secrets.yaml"))
+    secret.write_text("not for the client", encoding="utf-8")
+
+    get = await client.get(_photo_url(plant.id, event.id, bad_id, "?size=large"))
+    assert get.status in (400, 404, 405)
+    assert b"not for the client" not in await get.read()
+    delete = await client.delete(
+        _photo_url(plant.id, event.id, bad_id, f"?expected_revision={revision}")
+    )
+    assert delete.status in (400, 404, 405)
+    assert secret.is_file()
+    assert manager.get_plant(plant.id).revision == revision
+
+
+async def test_a_delete_during_a_thumbnail_request_leaves_no_files(
+    hass: HomeAssistant, hass_client: ClientSessionGenerator
+) -> None:
+    _entry, manager = await _setup(hass)
+    plant, event = await _plant_with_entry(manager)
+    client = await hass_client()
+    body = await _upload(client, plant.id, event.id, plant.revision)
+    photo_id = body["event"]["photos"][0]
+    entered = threading.Event()
+    release = threading.Event()
+    real_make_variant = make_variant
+
+    def _slow_variant(data: bytes, longest: int) -> bytes:
+        entered.set()
+        assert release.wait(timeout=10)
+        return real_make_variant(data, longest)
+
+    with patch.object(manager_module, "make_variant", _slow_variant):
+        request = asyncio.ensure_future(
+            client.get(_photo_url(plant.id, event.id, photo_id, "?size=thumb"))
+        )
+        assert await hass.async_add_executor_job(entered.wait, 10)
+        await manager.async_delete_care_photo(
+            plant.id,
+            event_id=event.id,
+            photo_id=photo_id,
+            expected_revision=body["plant"]["revision"],
+        )
+        release.set()
+        response = await request
+    assert response.status == 200
+    await hass.async_block_till_done()
+    assert not _large_path(hass, plant.id, photo_id).parent.exists()
+    assert not _cache_dir(hass, plant.id, photo_id).exists()
+
+
+async def test_low_disk_is_answered_before_the_decode(
+    hass: HomeAssistant, hass_client: ClientSessionGenerator, free_disk: Any
+) -> None:
+    _entry, manager = await _setup(hass)
+    plant, event = await _plant_with_entry(manager)
+    client = await hass_client()
+    free_disk["bytes"] = 500 * _MB
+    decodes: list[int] = []
+
+    def _counting(raw: bytes, content_type: str) -> Any:
+        decodes.append(1)
+        return process_care_photo(raw, content_type)
+
+    with patch.object(manager_module, "process_care_photo", _counting):
+        response = await _post(client, plant.id, event.id, plant.revision)
+        assert response.status == 507
+        assert decodes == []
+        await _upload(
+            client, plant.id, event.id, plant.revision, extra="&allow_low_disk=1"
+        )
+    assert decodes == [1]
+
+
+async def test_a_change_while_waiting_for_the_decode_slot_skips_the_decode(
+    hass: HomeAssistant, hass_client: ClientSessionGenerator
+) -> None:
+    _entry, manager = await _setup(hass)
+    plant, event = await _plant_with_entry(manager)
+    client = await hass_client()
+    decodes: list[int] = []
+
+    def _counting(raw: bytes, content_type: str) -> Any:
+        decodes.append(1)
+        return process_care_photo(raw, content_type)
+
+    with patch.object(manager_module, "process_care_photo", _counting):
+        await manager._decode_slot.acquire()
+        try:
+            request = asyncio.ensure_future(
+                _post(client, plant.id, event.id, plant.revision)
+            )
+            for _ in range(100):
+                if manager._decode_slot._waiters:
+                    break
+                await asyncio.sleep(0.01)
+            assert manager._decode_slot._waiters
+            await manager.async_add_care_event(
+                plant.id,
+                expected_revision=plant.revision,
+                kind="watering",
+                occurred_at=_WHEN,
+                payload={"note": None},
+            )
+        finally:
+            manager._decode_slot.release()
+        response = await request
+    assert response.status == 409
+    assert decodes == []
+
+
+def test_an_upload_survives_the_sweep_removing_its_new_plant_folder(
+    tmp_path: Path,
+) -> None:
+    real_mkdir = Path.mkdir
+    failures = [1]
+
+    def _mkdir(self: Path, *args: Any, **kwargs: Any) -> None:
+        if failures and self.name == "b" * 32:
+            failures.pop()
+            # The sweep removed the empty plant folder just made.
+            raise FileNotFoundError(errno.ENOENT, "gone")
+        real_mkdir(self, *args, **kwargs)
+
+    with patch.object(Path, "mkdir", _mkdir):
+        write_care_photo(tmp_path, "plant", "b" * 32, b"data")
+    assert (tmp_path / "plant" / ("b" * 32) / "large.webp").read_bytes() == b"data"
+
+
+@pytest.mark.parametrize(
+    "content",
+    [b'{"version": 2, "data": {"photos": {}}, "x": NaN}', b'{"v": "\\ud800"}'],
+    ids=["nan", "lone_surrogate"],
+)
+async def test_meta_store_treats_what_home_assistant_rejects_as_corrupt(
+    hass: HomeAssistant, hass_storage: dict[str, Any], content: bytes
+) -> None:
+    from homeassistant.helpers import issue_registry as ir  # noqa: PLC0415
+
+    path = Path(hass.config.path(".storage", PHOTO_META_STORAGE_KEY))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(content)
+    store = PhotoMetaStore(hass)
+    await store.async_load()
+    assert not path.exists()
+    assert not store.read_only
+    assert ir.async_get(hass).issues == {}
+
+
+async def test_meta_store_keeps_a_file_it_cannot_read(
+    hass: HomeAssistant, hass_storage: dict[str, Any]
+) -> None:
+    path = Path(hass.config.path(".storage", PHOTO_META_STORAGE_KEY))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('{"version": 9, "data": {}}', encoding="utf-8")
+    real_read_bytes = Path.read_bytes
+
+    def _read_bytes(self: Path) -> bytes:
+        if self == path:
+            raise PermissionError(errno.EACCES, "denied")
+        return real_read_bytes(self)
+
+    store = PhotoMetaStore(hass)
+    with patch.object(Path, "read_bytes", _read_bytes):
+        await store.async_load()
+    assert store.read_only
+    assert len(store) == 0
+    store.set("a" * 32, _HASH)
+    assert store.get("a" * 32) == _HASH
+    await store.async_close()
+    await hass.async_block_till_done()
+    assert path.read_text(encoding="utf-8") == '{"version": 9, "data": {}}'
+    assert PHOTO_META_STORAGE_KEY not in hass_storage

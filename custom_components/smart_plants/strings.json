@@ -907,12 +907,6 @@
     "archive_limit": {
       "message": "Smart Plants keeps at most {max} retired plants. Delete some retired plants for good before you retire another one."
     },
-    "care_photo_limit": {
-      "message": "This photo can't be added: at most {max} photos fit here. Remove a photo first."
-    },
-    "note_needs_text": {
-      "message": "Add a text or delete the note."
-    },
     "plant_limit": {
       "message": "Smart Plants manages at most {max} plants. Delete a plant before you add another one."
     },
