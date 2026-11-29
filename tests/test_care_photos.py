@@ -60,7 +60,12 @@ from custom_components.smart_plants.images import (
     write_care_photo,
 )
 from custom_components.smart_plants.manager import SmartPlantsManager
-from custom_components.smart_plants.models import PlantRecord
+from custom_components.smart_plants.models import (
+    InventorySnapshot,
+    PlantRecord,
+    care_photo_ids,
+    check_care_photo_invariants,
+)
 from custom_components.smart_plants.photo_meta import (
     CarePhotoMeta,
     PhotoMetaStore,
@@ -777,19 +782,174 @@ def test_rotation_never_drops_an_entry_with_photos() -> None:
     assert sum(1 for event in remaining if event.photos) == 100
 
 
-def test_a_detected_watering_with_photos_is_not_replaced() -> None:
-    detected = CareEvent.from_storage(
-        {**_event(1, photos=("a" * 32,)).as_storage(), "provenance": "sensor"}
+def _detected(index: int, minute: int, photos: tuple[str, ...] = ()) -> CareEvent:
+    """Return a detected watering on 2025-01-02 at 10:``minute``."""
+    stored = _event(index, photos=photos).as_storage()
+    stored.update(
+        provenance="sensor",
+        occurred_at=f"2025-01-02T10:{minute:02d}:00+00:00",
+        local_date="2025-01-02",
     )
-    plant = PlantRecord(
+    return CareEvent.from_storage(stored)
+
+
+def _plant_of(*events: CareEvent) -> PlantRecord:
+    return PlantRecord(
         id="p",
         revision=1,
         name="Aloe",
         created_at="2026-01-01T00:00:00Z",
-        care_events=(detected,),
+        care_events=events,
     )
-    kept = manager_module._without_detected_watering(plant, detected.occurred_at)
-    assert kept.care_events == (detected,)
+
+
+def _log_watering(
+    plant: PlantRecord, occurred_at: str
+) -> tuple[PlantRecord, CareEvent]:
+    return manager_module._with_care_event(
+        plant,
+        kind="watering",
+        occurred_at=occurred_at,
+        payload={"note": "Rain water"},
+        provenance="manual",
+        task_id=None,
+    )
+
+
+def _photo(index: int) -> str:
+    return f"{index:032x}"
+
+
+def test_photos_of_a_replaced_detected_watering_move_to_the_logged_one() -> None:
+    other = _event(10, photos=(_photo(9),))
+    detected = _detected(2, 0, (_photo(1), _photo(2)))
+    plain = _detected(3, 10)
+    later = _detected(4, 20, (_photo(3),))
+    plant = _plant_of(other, detected, plain, later)
+
+    updated, event = _log_watering(plant, "2025-01-02T10:30:00+00:00")
+
+    # One watering is left: the logged one, with every detected photo in
+    # stored order. The other entry keeps its photo.
+    assert updated.care_events == (other, event)
+    assert event.provenance == "manual"
+    assert event.payload["note"] == "Rain water"
+    assert event.photos == (_photo(1), _photo(2), _photo(3))
+    assert updated.revision == plant.revision + 1
+    assert sorted(care_photo_ids(updated.care_events)) == sorted(
+        care_photo_ids(plant.care_events)
+    )
+    check_care_photo_invariants(
+        InventorySnapshot(revision=1, plants={"p": updated}),
+        per_plant=CARE_PHOTO_MAX_PER_PLANT,
+        total=CARE_PHOTO_MAX_TOTAL,
+    )
+    # The stored event round-trips with the moved photos.
+    assert CareEvent.from_storage(event.as_storage()) == event
+
+
+def test_a_detected_watering_whose_photos_do_not_fit_stays() -> None:
+    first = _detected(1, 0, (_photo(1), _photo(2), _photo(3)))
+    too_many = _detected(2, 10, (_photo(4), _photo(5)))
+    fits = _detected(3, 20, (_photo(6),))
+    plant = _plant_of(first, too_many, fits)
+
+    updated, event = _log_watering(plant, "2025-01-02T10:30:00+00:00")
+
+    assert event.photos == (_photo(1), _photo(2), _photo(3), _photo(6))
+    assert len(event.photos) == CARE_PHOTO_MAX_PER_ENTRY
+    # The entry that did not fit is kept whole, not split.
+    assert updated.care_events == (too_many, event)
+    assert sorted(care_photo_ids(updated.care_events)) == sorted(
+        care_photo_ids(plant.care_events)
+    )
+
+
+def test_photos_of_the_new_entry_count_toward_the_limit() -> None:
+    detected = _detected(1, 0, (_photo(1), _photo(2), _photo(3)))
+    plant = _plant_of(detected)
+    logged = CareEvent.from_storage(
+        {
+            **_detected(2, 30, (_photo(4), _photo(5))).as_storage(),
+            "provenance": "manual",
+        }
+    )
+
+    kept, event = manager_module._without_detected_watering(plant, logged)
+
+    assert kept is plant
+    assert event is logged
+
+
+def test_a_detected_watering_outside_the_quiet_time_keeps_its_photos() -> None:
+    detected = _detected(1, 0, (_photo(1),))
+    plant = _plant_of(detected)
+
+    updated, event = _log_watering(plant, "2025-01-02T17:00:00+00:00")
+
+    assert updated.care_events == (detected, event)
+    assert event.photos == ()
+
+
+async def test_a_logged_watering_takes_the_photos_of_the_detected_one(
+    hass: HomeAssistant,
+    hass_client: ClientSessionGenerator,
+    hass_ws_client: WebSocketGenerator,
+) -> None:
+    entry, manager = await _setup(hass)
+    plant = await manager.async_create_plant(name="Aloe")
+    plant, detected = await manager.async_add_care_event(
+        plant.id,
+        expected_revision=plant.revision,
+        kind="watering",
+        occurred_at=_WHEN,
+        payload={"note": None},
+        provenance="sensor",
+    )
+    client = await hass_client()
+    body = await _upload(client, plant.id, detected.id, plant.revision)
+    photo_id = body["event"]["photos"][0]
+    meta = body["care_photos"][photo_id]
+
+    call = await _ws(hass, hass_ws_client)
+    result = await call(
+        {
+            "type": "smart_plants/care/add_watering",
+            "plant_id": plant.id,
+            "expected_revision": body["plant"]["revision"],
+            "occurred_at": "2026-01-02T10:30:00+00:00",
+            "note": None,
+        }
+    )
+    event_id = result["event"]["id"]
+    assert result["event"]["provenance"] == "manual"
+    assert result["event"]["photos"] == [photo_id]
+    assert result["care_photos"] == {photo_id: meta}
+    listed = await call({"type": "smart_plants/care/list", "plant_id": plant.id})
+    assert [item["id"] for item in listed["events"]] == [event_id]
+    assert listed["care_photos"] == {photo_id: meta}
+
+    moved = await client.get(_photo_url(plant.id, event_id, photo_id))
+    assert moved.status == 200
+    gone = await client.get(_photo_url(plant.id, detected.id, photo_id))
+    assert gone.status == 404
+    assert _large_path(hass, plant.id, photo_id).is_file()
+
+    # A restart runs the sweep, which must not take the moved photo for an
+    # orphan, and keeps its metadata.
+    old = time.time() - IMAGE_ORPHAN_GRACE_SECONDS - 60
+    folder = _large_path(hass, plant.id, photo_id).parent
+    os.utime(folder, (old, old))
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    manager = entry.runtime_data.manager
+    (stored,) = manager.get_plant(plant.id).care_events
+    assert stored.id == event_id
+    assert stored.photos == (photo_id,)
+    assert _large_path(hass, plant.id, photo_id).is_file()
+    assert manager.care_photos_for((stored,)) == {photo_id: meta}
+    served = await client.get(_photo_url(plant.id, event_id, photo_id))
+    assert served.status == 200
 
 
 # --- Storage ------------------------------------------------------------------

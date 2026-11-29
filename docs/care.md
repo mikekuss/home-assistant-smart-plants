@@ -42,9 +42,11 @@ of the rise:
   never logged twice. The soil settling after a watering doesn't log another one either.
 - A watering you log within 6 hours of one Smart Plants detected takes its place with your time
   and note instead of adding a second one. This holds for **Watered** in the panel and on the
-  card, the **Watered** button entity and the `smart_plants.log_care` action. **Undo** after
-  such a replacement removes your entry and doesn't bring the detected one back, so the plant
-  has no watering logged for that time.
+  card, the **Watered** button entity and the `smart_plants.log_care` action. Photos added to
+  the detected watering move to your entry; one whose photos would take your entry past 4
+  photos stays as it is. **Undo** after such a replacement removes your entry, with the photos
+  it took over, and doesn't bring the detected one back, so the plant has no watering logged
+  for that time.
 - The care history marks the entry *logged from the soil moisture sensor*. It has no note, and
   its `provenance` is `sensor` in the WebSocket API. Edit or delete it like any other entry.
 - With several sensors, the value can jump without any water when a sensor drops out, comes

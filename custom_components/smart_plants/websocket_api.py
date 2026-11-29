@@ -47,6 +47,11 @@ Commands (all admin-only):
   identifies the panel bundle this process serves, so an open panel can tell
   that it is outdated. ``care_photo_limits`` is ``{"per_entry", "per_plant",
   "total"}``, the most photos a care entry, a plant and all plants keep.
+* ``smart_plants/care/add_watering``, ``smart_plants/care/add`` and
+  ``smart_plants/care/edit`` -> ``{"plant": PlantView, "event", "summary",
+  "care_photos"}``; ``care_photos`` as for ``smart_plants/care/list``, for
+  the photos of ``event``. A logged watering can carry photos at once: it
+  takes over those of the detected watering it replaces.
 * ``smart_plants/care/list`` -> ``{"revision", "events", "summary",
   "care_photos"}``; an event with photos names them in ``photos`` (photo
   ids in upload order). ``care_photos`` is ``{photo_id: {"w", "h",
@@ -720,6 +725,7 @@ async def _handle_care_add_watering(
                 "plant": _plant_view(plant),
                 "event": event.as_storage(),
                 "summary": plant.care_summary(),
+                "care_photos": manager.care_photos_for((event,)),
             },
         )
 
@@ -769,6 +775,7 @@ async def _handle_care_add(
                 "plant": _plant_view(plant),
                 "event": event.as_storage(),
                 "summary": plant.care_summary(),
+                "care_photos": manager.care_photos_for((event,)),
             },
         )
 
@@ -821,6 +828,7 @@ async def _handle_care_edit(
                 "plant": _plant_view(plant),
                 "event": event.as_storage(),
                 "summary": plant.care_summary(),
+                "care_photos": manager.care_photos_for((event,)),
             },
         )
 

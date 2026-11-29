@@ -4820,7 +4820,7 @@ def _with_care_event(  # noqa: PLR0913
     # detected watering the same way.
     base = current
     if event.kind == "watering" and event.provenance != "sensor":
-        base = _without_detected_watering(current, event.occurred_at)
+        base, event = _without_detected_watering(current, event)
     updated = base.with_next_revision(**_care_append_changes(base, event))
     return updated, event
 
@@ -5025,32 +5025,44 @@ def _validate_watering_detection(value: object) -> bool | None:
     return value
 
 
-def _without_detected_watering(current: PlantRecord, occurred_at: str) -> PlantRecord:
+def _without_detected_watering(
+    current: PlantRecord, event: CareEvent
+) -> tuple[PlantRecord, CareEvent]:
     """
     Return the plant without the detected waterings a logged one replaces.
 
     A watering logged within the detector's quiet time of one Smart Plants
-    detected is the same watering, so the logged entry, with its time and
-    note, takes the detected one's place instead of adding a second.
+    detected is the same watering, so the logged ``event``, with its time
+    and note, takes the detected one's place instead of adding a second.
+    The photos of a replaced detected watering move to ``event``, in their
+    order, and the event is returned with them. Photo files and metadata
+    belong to the plant and the photo id, not to the entry, so they stay
+    where they are. A detected watering whose photos no longer fit within
+    ``CARE_PHOTO_MAX_PER_ENTRY`` stays as it is instead of being split.
     """
-    when = dt_util.parse_datetime(occurred_at)
+    when = dt_util.parse_datetime(event.occurred_at)
     if when is None:
-        return current
-    kept = tuple(
-        event
-        for event in current.care_events
-        if not (
-            event.kind == "watering"
-            and event.provenance == "sensor"
-            # Photos added to a detected watering keep it.
-            and not event.photos
-            and (detected := dt_util.parse_datetime(event.occurred_at)) is not None
+        return current, event
+    photos = list(event.photos)
+    kept: list[CareEvent] = []
+    for existing in current.care_events:
+        if (
+            existing.kind == "watering"
+            and existing.provenance == "sensor"
+            and (detected := dt_util.parse_datetime(existing.occurred_at)) is not None
             and abs(when - detected) < DETECTION_QUIET
-        )
-    )
+            # Photos added to a detected watering move to the logged one;
+            # an entry whose photos do not all fit there keeps them.
+            and len(photos) + len(existing.photos) <= CARE_PHOTO_MAX_PER_ENTRY
+        ):
+            photos.extend(existing.photos)
+            continue
+        kept.append(existing)
     if len(kept) == len(current.care_events):
-        return current
-    return replace(current, care_events=kept)
+        return current, event
+    if len(photos) != len(event.photos):
+        event = _care_event_with_photos(event, tuple(photos))
+    return replace(current, care_events=tuple(kept)), event
 
 
 def _care_append_changes(current: PlantRecord, event: CareEvent) -> dict[str, Any]:
