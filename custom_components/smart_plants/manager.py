@@ -1192,7 +1192,7 @@ class SmartPlantsManager:
         snapshot = self._snapshot
         for _previous, plant in touched.values():
             snapshot = snapshot.with_plant(plant)
-        await self._async_publish(snapshot)
+        await self._async_publish(snapshot, reserve=True)
         events = tuple(
             PlantUpdatedEvent(kind="plant_updated", plant=updated, previous=previous)
             for previous, updated in touched.values()
@@ -1213,7 +1213,7 @@ class SmartPlantsManager:
                 snapshot = snapshot.with_plant(updated)
                 changed = True
         if changed:
-            await self._async_publish(snapshot)
+            await self._async_publish(snapshot, reserve=True)
 
     def list_plants(self) -> tuple[PlantRecord, ...]:
         return tuple(self._snapshot.plants.values())
@@ -1644,7 +1644,7 @@ class SmartPlantsManager:
                     plant.with_next_revision(snoozed_until=None)
                 )
         if snapshot is not self._snapshot:
-            await self._async_publish(snapshot)
+            await self._async_publish(snapshot, reserve=True)
 
     def _sync_snooze_timers(self) -> None:
         """Arm one end timer per snoozed plant and cancel stale ones."""
@@ -1714,7 +1714,9 @@ class SmartPlantsManager:
                     self._sync_snooze_timers()
                     return
                 updated = current.with_next_revision(snoozed_until=None)
-                change = await self._async_publish_plant_change(current, updated)
+                change = await self._async_publish_plant_change(
+                    current, updated, reserve=True
+                )
         except SmartPlantsManagerUnavailableError:
             return
         except SmartPlantsStorageError as err:
@@ -1819,10 +1821,10 @@ class SmartPlantsManager:
             await self._dispatch_event(event)
 
     async def _async_publish_plant_change(
-        self, current: PlantRecord, updated: PlantRecord
+        self, current: PlantRecord, updated: PlantRecord, *, reserve: bool = False
     ) -> PlantUpdatedEvent:
         """Persist ``updated`` and queue its change event; call under the lock."""
-        await self._async_publish(self._snapshot.with_plant(updated))
+        await self._async_publish(self._snapshot.with_plant(updated), reserve=reserve)
         change = PlantUpdatedEvent(
             kind="plant_updated", plant=updated, previous=current
         )
@@ -2052,7 +2054,7 @@ class SmartPlantsManager:
                 if op.op_id != pending_op.op_id
             )
             cleared_snapshot = replace(self._snapshot, pending_operations=cleared)
-            await self._async_publish(cleared_snapshot)
+            await self._async_publish(cleared_snapshot, reserve=True)
             event = PlantUpdatedEvent(
                 kind="plant_updated", plant=updated, previous=current
             )
@@ -2889,7 +2891,7 @@ class SmartPlantsManager:
                         for item in self._snapshot.tombstones
                     ),
                 )
-                await self._async_publish(phase_snapshot)
+                await self._async_publish(phase_snapshot, reserve=True)
                 await self._reconciler.async_reconcile_absent(
                     plant_id, known_plant_ids=known_plant_ids
                 )
@@ -2919,7 +2921,7 @@ class SmartPlantsManager:
                     t for t in self._snapshot.tombstones if t.plant_id != plant_id
                 )
                 cleared = replace(self._snapshot, tombstones=remaining)
-                await self._async_publish(cleared)
+                await self._async_publish(cleared, reserve=True)
 
     # --- Retired plants --------------------------------------------------
 
@@ -3366,7 +3368,7 @@ class SmartPlantsManager:
                 revision=self._snapshot.revision + 1,
                 pending_operations=remaining,
             )
-            await self._async_publish(snapshot)
+            await self._async_publish(snapshot, reserve=True)
             return snapshot
 
     async def async_replay_pending(self) -> None:
@@ -3451,7 +3453,7 @@ class SmartPlantsManager:
                     pending_operations=remaining_ops,
                     tombstones=remaining_tombstones,
                 )
-                await self._async_publish(progressed)
+                await self._async_publish(progressed, reserve=True)
             if not plant_updates and not pending_cleanup:
                 return
 
@@ -3548,7 +3550,7 @@ class SmartPlantsManager:
                 self._snapshot.with_plant(updated),
                 pending_operations=cleared_ops,
             )
-            await self._async_publish_photo(target_snapshot)
+            await self._async_publish_photo(target_snapshot, reserve=True)
             try:
                 self._photo_meta.set(processed.image_id, processed.thumbhash)
             except ValueError:
@@ -3569,7 +3571,9 @@ class SmartPlantsManager:
         await self._dispatch_event(event)
         return updated
 
-    async def _async_publish_photo(self, snapshot: InventorySnapshot) -> None:
+    async def _async_publish_photo(
+        self, snapshot: InventorySnapshot, *, reserve: bool = False
+    ) -> None:
         """
         Publish a step of a photo upload, naming a full or read-only disk.
 
@@ -3580,7 +3584,7 @@ class SmartPlantsManager:
         as it was.
         """
         try:
-            await self._async_publish(snapshot)
+            await self._async_publish(snapshot, reserve=reserve)
         except SmartPlantsDiskFullError:
             raise
         except SmartPlantsStorageError as err:
@@ -3613,7 +3617,8 @@ class SmartPlantsManager:
                     self._snapshot,
                     revision=self._snapshot.revision + 1,
                     pending_operations=remaining,
-                )
+                ),
+                reserve=True,
             )
         except SmartPlantsStorageError:
             _LOGGER.warning(
@@ -3673,7 +3678,7 @@ class SmartPlantsManager:
                 self._snapshot.with_plant(updated),
                 pending_operations=cleared_ops,
             )
-            await self._async_publish(target_snapshot)
+            await self._async_publish(target_snapshot, reserve=True)
 
             images_dir = await self._hass.async_add_executor_job(
                 get_images_dir, self._hass
@@ -3997,15 +4002,20 @@ class SmartPlantsManager:
             self._snapshot,
             pending_operations=cleared,
         )
-        await self._async_publish(cleared_snapshot)
+        await self._async_publish(cleared_snapshot, reserve=True)
 
-    async def _async_publish(self, snapshot: InventorySnapshot) -> None:
+    async def _async_publish(
+        self, snapshot: InventorySnapshot, *, reserve: bool = False
+    ) -> None:
         # Only mark the mutation durable if the underlying Store write
         # returned without raising. HA Store.async_save propagates write
         # failures; keeping the assignment on the happy path ensures the
         # in-memory snapshot never advances past what is on disk.
+        # ``reserve`` marks bookkeeping that finishes an accepted change or
+        # keeps storage consistent with Home Assistant; it may use the size
+        # reserve so it cannot get stuck when storage is over its limit.
         try:
-            await self._store.async_save(snapshot)
+            await self._store.async_save(snapshot, reserve=reserve)
         except SmartPlantsStorageError:
             raise
         except Exception as err:

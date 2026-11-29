@@ -119,7 +119,9 @@ backups, then upload the photo again.
 
 All plants share one storage file of at most 8 MiB. Delete old care entries or long notes.
 When an update converts the stored data, the file can end up a little over the limit. Smart
-Plants still starts, but every change says the storage is full until you delete entries.
+Plants still starts. Until the file is back under the limit, changes that would make it larger
+say the storage is full, while deleting care entries, notes or plants works. Delete entries or plants until
+the file is under the limit again.
 
 ## Readings and status
 

@@ -345,12 +345,12 @@ async def test_restart_after_crash_between_device_and_tombstone_clear(
     original_save = manager._store.async_save
     save_calls: list[Any] = []
 
-    async def _fail_last_save(snapshot: Any) -> None:
+    async def _fail_last_save(snapshot: Any, **kwargs: Any) -> None:
         save_calls.append(snapshot)
         has_our_tombstone = any(t.plant_id == plant.id for t in snapshot.tombstones)
         if len(save_calls) >= 2 and not has_our_tombstone:
             raise OSError("crash on tombstone clear")
-        await original_save(snapshot)
+        await original_save(snapshot, **kwargs)
 
     with (
         patch.object(manager._store, "async_save", side_effect=_fail_last_save),

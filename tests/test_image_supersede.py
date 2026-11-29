@@ -92,12 +92,12 @@ def _fail_target_save(manager: SmartPlantsManager) -> Any:
     real_save = manager._store.async_save
     calls = 0
 
-    async def save(snapshot: Any) -> None:
+    async def save(snapshot: Any, **kwargs: Any) -> None:
         nonlocal calls
         calls += 1
         if calls == 2:  # the target save follows the intent
             raise SmartPlantsStorageError("simulated target save failure")
-        await real_save(snapshot)
+        await real_save(snapshot, **kwargs)
 
     return patch.object(manager._store, "async_save", side_effect=save)
 
