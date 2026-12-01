@@ -4170,6 +4170,60 @@ def referenced_image_ids(snapshot: InventorySnapshot) -> frozenset[str]:
     return frozenset(referenced)
 
 
+def care_photo_ids(events: Iterable[CareEvent]) -> tuple[str, ...]:
+    """Return the photo ids of ``events``, in event and upload order."""
+    return tuple(photo_id for event in events for photo_id in event.photos)
+
+
+def referenced_care_photo_ids(snapshot: InventorySnapshot) -> frozenset[str]:
+    """Every care photo id named by a care entry of a live or retired plant."""
+    referenced: set[str] = set()
+    for plant in snapshot.plants.values():
+        referenced.update(care_photo_ids(plant.care_events))
+    for archived in snapshot.archived_plants.values():
+        referenced.update(care_photo_ids(archived.care_events))
+    return frozenset(referenced)
+
+
+def referenced_file_ids(snapshot: InventorySnapshot) -> frozenset[str]:
+    """Every plant photo and care photo id the inventory still needs."""
+    return referenced_image_ids(snapshot) | referenced_care_photo_ids(snapshot)
+
+
+def check_care_photo_invariants(
+    snapshot: InventorySnapshot, *, per_plant: int, total: int
+) -> None:
+    """
+    Raise ``ValueError`` unless the care photos of ``snapshot`` are consistent.
+
+    A photo id is named by at most one care entry of all live and retired
+    plants and never equals a plant photo id, so removing one entry's photo
+    can never remove a file another record still shows. Each plant keeps at
+    most ``per_plant`` photos and the inventory at most ``total``. The shape
+    of each entry's list is checked when the entry is parsed.
+    """
+    seen: set[str] = set()
+    records: list[tuple[str, tuple[CareEvent, ...]]] = [
+        (plant.id, plant.care_events) for plant in snapshot.plants.values()
+    ]
+    records.extend(
+        (archived.id, archived.care_events)
+        for archived in snapshot.archived_plants.values()
+    )
+    for plant_id, events in records:
+        ids = care_photo_ids(events)
+        if len(ids) > per_plant:
+            raise ValueError(f"plant {plant_id!r} has more than {per_plant} photos")
+        for photo_id in ids:
+            if photo_id in seen:
+                raise ValueError("a care photo id is used more than once")
+            seen.add(photo_id)
+    if len(seen) > total:
+        raise ValueError(f"the inventory has more than {total} care photos")
+    if seen & referenced_image_ids(snapshot):
+        raise ValueError("a care photo id equals a plant photo id")
+
+
 # --- Recovery-schema payload dispatch ------------------------------------
 #
 # Kind → payload validator. Kept at module bottom so validators declared

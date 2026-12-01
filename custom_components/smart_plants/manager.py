@@ -13,6 +13,7 @@ from collections import OrderedDict, deque
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
+from functools import partial
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
@@ -40,7 +41,19 @@ from .care import (
     task_matches_event,
     utc_timestamp,
 )
-from .const import DOMAIN, EVENT_ARCHIVE_UPDATED, IMAGE_VARIANT_SIZES
+from .const import (
+    CARE_PHOTO_HARD_MIN_FREE_BYTES,
+    CARE_PHOTO_MAX_PER_ENTRY,
+    CARE_PHOTO_MAX_PER_PLANT,
+    CARE_PHOTO_MAX_TOTAL,
+    CARE_PHOTO_MIN_FREE_BYTES,
+    CARE_PHOTO_SIZES,
+    CARE_PHOTO_VARIANT_SIZES,
+    DOMAIN,
+    EVENT_ARCHIVE_UPDATED,
+    IMAGE_ORPHAN_GRACE_SECONDS,
+    IMAGE_VARIANT_SIZES,
+)
 from .events import (
     EventCallback,
     PlantAddedEvent,
@@ -54,17 +67,31 @@ from .forecast_reader import REFRESH_INTERVAL
 from .images import (
     ImageNotFoundError,
     ImageValidationError,
+    care_plant_dirname,
+    content_hash,
+    delete_care_photo,
+    delete_care_photos_of_plant,
     delete_image_and_variants,
     delete_variant_files,
+    describe_care_photo,
     ensure_images_dir,
+    free_disk_bytes,
+    get_care_cache_dir,
+    get_care_photos_dir,
     get_images_dir,
     get_variants_dir,
     list_variant_image_ids,
     make_variant,
+    process_care_photo,
+    read_care_photo,
+    read_care_variant,
     read_image_file,
     read_variant_file,
     stored_image_thumbhash,
+    sweep_care_photos,
     validate_and_reencode,
+    write_care_photo,
+    write_care_variant,
     write_image_file,
     write_variant_file,
 )
@@ -89,16 +116,19 @@ from .models import (
     Tombstone,
     YearlySchedule,
     archived_image_ids,
+    care_photo_ids,
     normalize_acquired_at,
     parse_care_schedule,
     parse_winter_thresholds,
+    referenced_care_photo_ids,
+    referenced_file_ids,
     referenced_image_ids,
     require_iso_date,
     validate_care_task_instructions,
     validate_care_task_name,
     validate_care_tasks,
 )
-from .photo_meta import PhotoMetaStore
+from .photo_meta import CarePhotoMeta, PhotoMetaStore
 from .reading_tracker import ReadingTracker
 from .roles import (
     keep_species_thresholds,
@@ -251,6 +281,50 @@ class SmartPlantsPlantNotFoundError(LookupError):
     """Raised when a targeted plant id is not present in the inventory."""
 
 
+class SmartPlantsCareEventNotFoundError(LookupError):
+    """Raised when a care entry is not part of the plant's history."""
+
+
+class SmartPlantsCarePhotoNotFoundError(LookupError):
+    """Raised when a photo id is not one of the care entry's photos."""
+
+
+class SmartPlantsCarePhotoLimitError(SmartPlantsValidationError):
+    """
+    Raised when one more photo would exceed a care photo limit.
+
+    Only the HTTP API raises it; it answers with the scope and the limit,
+    and the panel shows its own text.
+    """
+
+    def __init__(self, scope: str, maximum: int) -> None:
+        super().__init__(f"care photo limit reached ({scope}: at most {maximum})")
+        self.scope = scope
+        self.maximum = maximum
+
+
+class SmartPlantsNoteNeedsTextError(SmartPlantsValidationError):
+    """Raised when removing the last photo would leave a note without text."""
+
+    def __init__(self) -> None:
+        super().__init__("add a text or delete the note")
+
+
+class SmartPlantsDiskLowError(RuntimeError):
+    """
+    Raised when the config disk has less free space than a photo upload needs.
+
+    Home Assistant needs free space for backups and updates. Below the floor
+    the client may upload anyway (``override_allowed``) by asking again with
+    the override; below the hard minimum it may not.
+    """
+
+    def __init__(self, free_bytes: int, *, override_allowed: bool) -> None:
+        super().__init__(f"only {free_bytes} bytes are free on the disk")
+        self.free_bytes = free_bytes
+        self.override_allowed = override_allowed
+
+
 class SmartPlantsRevisionConflictError(RuntimeError):
     """
     Raised when a caller's ``expected_revision`` is stale.
@@ -296,11 +370,12 @@ class SmartPlantsManager:
         # pass that fills in missing ones and drops unused ones after setup.
         self._photo_meta = PhotoMetaStore(hass)
         self._photo_task: asyncio.Task[None] | None = None
-        # Making a smaller copy of a photo decodes up to 2048 x 2048 pixels.
-        # One at a time keeps a small device responsive when a list of
-        # plants asks for many copies at once; the per-photo lock makes
-        # concurrent requests for the same photo share one copy.
-        self._variant_slots = asyncio.Semaphore(1)
+        # Uploading a photo, making a smaller copy and computing a missing
+        # placeholder each decode up to 2048 x 2048 pixels. One decode at a
+        # time keeps a small device responsive when a list asks for many
+        # copies at once or two uploads arrive together; the per-photo lock
+        # makes concurrent requests for the same photo share one copy.
+        self._decode_slot = asyncio.Semaphore(1)
         self._variant_locks: dict[str, tuple[asyncio.Lock, int]] = {}
         # Stored photos no smaller copy can be made of. They are served as
         # they are, without decoding them again on every request.
@@ -1234,6 +1309,7 @@ class SmartPlantsManager:
                 event.as_storage() for event in ordered_events(plant.care_events)
             ],
             "summary": plant.care_summary(),
+            "care_photos": self.care_photos_for(plant.care_events),
         }
 
     async def async_add_watering(  # noqa: PLR0913
@@ -1386,6 +1462,8 @@ class SmartPlantsManager:
                 ),
             )
             change = await self._async_publish_plant_change(current, updated)
+        # The entry's photos go with it, once no saved entry names them.
+        await self._async_remove_care_photo_files(current.id, existing.photos)
         await self._dispatch_event(change)
         return updated
 
@@ -2841,11 +2919,16 @@ class SmartPlantsManager:
         await self._dispatch_event(event)
         if self.entities_for_plant(plant_id):
             raise RuntimeError("plant entities remain attached after deletion dispatch")
-        await self._async_finish_removal(
-            plant_id,
-            tombstone,
-            current.image.id if current.image is not None else None,
-        )
+        try:
+            await self._async_finish_removal(
+                plant_id,
+                tombstone,
+                current.image.id if current.image is not None else None,
+            )
+        finally:
+            await self._async_remove_plant_care_photos(
+                plant_id, care_photo_ids(current.care_events)
+            )
 
     async def _async_finish_removal(
         self, plant_id: str, tombstone: Tombstone, image_id: str | None
@@ -3187,7 +3270,12 @@ class SmartPlantsManager:
                 tombstones=(*_tombstones_with_room(snapshot.tombstones), tombstone),
             )
             await self._async_publish(snapshot)
-        await self._async_finish_removal(plant_id, tombstone, image_id)
+        try:
+            await self._async_finish_removal(plant_id, tombstone, image_id)
+        finally:
+            await self._async_remove_plant_care_photos(
+                plant_id, care_photo_ids(record.care_events)
+            )
         self._hass.bus.async_fire(EVENT_ARCHIVE_UPDATED, {"plant_id": plant_id})
 
     def _restore_conflicts(self, record: ArchivedPlant) -> dict[str, Any]:
@@ -3482,9 +3570,10 @@ class SmartPlantsManager:
            record, revision bumps, pending op is cleared.
         5. Delete the previous file (orphan cleanup on crash).
         """
-        processed = await self._hass.async_add_executor_job(
-            validate_and_reencode, raw_bytes, declared_content_type
-        )
+        async with self._decode_slot:
+            processed = await self._hass.async_add_executor_job(
+                validate_and_reencode, raw_bytes, declared_content_type
+            )
 
         self._raise_if_unavailable()
         async with self._mutation_lock:
@@ -3748,7 +3837,9 @@ class SmartPlantsManager:
     async def _async_maintain_photos(self) -> None:
         try:
             await self._async_backfill_placeholders()
+            await self._async_backfill_care_photo_meta()
             await self._async_prune_photo_cache()
+            await self._async_sweep_care_photos()
             await self._photo_meta.async_flush()
         except asyncio.CancelledError:
             raise
@@ -3767,7 +3858,7 @@ class SmartPlantsManager:
                 # Shares the slot of the smaller copies: a decode of a full
                 # photo either way, and one at a time keeps a small device
                 # responsive.
-                async with self._variant_slots:
+                async with self._decode_slot:
                     thumbhash = await self._hass.async_add_executor_job(
                         stored_image_thumbhash, images_dir, image_id
                     )
@@ -3791,7 +3882,7 @@ class SmartPlantsManager:
         This also catches what an interrupted change or the startup cleanup of
         photo files left behind.
         """
-        self._photo_meta.prune(referenced_image_ids(self._snapshot))
+        self._photo_meta.prune(referenced_file_ids(self._snapshot))
         variants_dir = get_variants_dir(self._hass)
         cached = await self._hass.async_add_executor_job(
             list_variant_image_ids, variants_dir
@@ -3832,7 +3923,7 @@ class SmartPlantsManager:
                     return await self._hass.async_add_executor_job(
                         read_image_file, get_images_dir(self._hass), image_id
                     )
-                async with self._variant_slots:
+                async with self._decode_slot:
                     stored = await self._hass.async_add_executor_job(
                         read_image_file, get_images_dir(self._hass), image_id
                     )
@@ -3888,6 +3979,377 @@ class SmartPlantsManager:
                 await self._hass.async_add_executor_job(
                     delete_variant_files, variants_dir, image_id
                 )
+
+    # --- Photos on care entries ------------------------------------------
+
+    def care_photos_for(self, events: Iterable[CareEvent]) -> dict[str, dict[str, Any]]:
+        """Return ``{photo_id: {w, h, thumbhash, added_at, v}}`` for ``events``."""
+        return self._photo_meta.for_care_photos(care_photo_ids(events))
+
+    def care_photo_version(self, photo_id: str) -> str | None:
+        """Return the content hash that names the current copy of a photo."""
+        meta = self._photo_meta.get_care(photo_id)
+        return meta.v if meta is not None else None
+
+    @property
+    def care_photo_meta_count(self) -> int:
+        """How many care photos have stored metadata."""
+        return sum(
+            1
+            for photo_id in referenced_care_photo_ids(self._snapshot)
+            if self._photo_meta.get_care(photo_id) is not None
+        )
+
+    def _care_photo_record(self, plant_id: str) -> PlantRecord | ArchivedPlant:
+        """Return the live plant, else the retired plant, with ``plant_id``."""
+        plant_id = _validate_plant_id(plant_id)
+        record: PlantRecord | ArchivedPlant | None = self._snapshot.plants.get(
+            plant_id
+        ) or self._snapshot.archived_plants.get(plant_id)
+        if record is None:
+            raise SmartPlantsPlantNotFoundError(plant_id)
+        return record
+
+    @staticmethod
+    def _require_care_event(
+        record: PlantRecord | ArchivedPlant, event_id: object
+    ) -> CareEvent:
+        event = next((item for item in record.care_events if item.id == event_id), None)
+        if event is None:
+            raise SmartPlantsCareEventNotFoundError(record.id)
+        return event
+
+    def _check_care_photo_room(self, plant: PlantRecord, event: CareEvent) -> None:
+        if len(event.photos) >= CARE_PHOTO_MAX_PER_ENTRY:
+            raise SmartPlantsCarePhotoLimitError("entry", CARE_PHOTO_MAX_PER_ENTRY)
+        if len(care_photo_ids(plant.care_events)) >= CARE_PHOTO_MAX_PER_PLANT:
+            raise SmartPlantsCarePhotoLimitError("plant", CARE_PHOTO_MAX_PER_PLANT)
+        if len(referenced_care_photo_ids(self._snapshot)) >= CARE_PHOTO_MAX_TOTAL:
+            raise SmartPlantsCarePhotoLimitError("total", CARE_PHOTO_MAX_TOTAL)
+
+    def _require_live_care_event(
+        self, plant_id: str, event_id: str
+    ) -> tuple[PlantRecord, CareEvent]:
+        current = self._require_plant(plant_id)
+        return current, self._require_care_event(current, event_id)
+
+    async def async_add_care_photo(  # noqa: PLR0913
+        self,
+        plant_id: str,
+        *,
+        event_id: str,
+        expected_revision: int,
+        raw_bytes: bytes,
+        declared_content_type: str,
+        allow_low_disk: bool = False,
+    ) -> tuple[PlantRecord, CareEvent]:
+        """
+        Attach an uploaded photo to a care entry of a live plant.
+
+        The photo is decoded, checked and encoded before the mutation lock,
+        in the decode slot every photo upload shares. Under the lock the
+        entry, the revision, the limits and the free disk space are checked;
+        then the file is written and the plant is saved naming it. A failed
+        save removes the file again, and a crash in between leaves a file no
+        entry names, which the startup sweep removes later.
+        """
+        self._raise_if_unavailable()
+        # Refuse what is known to fail before the decode, which is the slow
+        # part on a small device: a low-disk answer must not cost a decode
+        # that the retry with the override repeats. Waiting for the slot can
+        # take a while, so the entry is checked again once it is taken, and
+        # everything once more under the lock.
+        self._check_care_photo_target(plant_id, event_id, expected_revision)
+        await self._async_check_free_disk(allow_low_disk=allow_low_disk)
+        async with self._decode_slot:
+            self._raise_if_unavailable()
+            self._check_care_photo_target(plant_id, event_id, expected_revision)
+            processed = await self._hass.async_add_executor_job(
+                process_care_photo, raw_bytes, declared_content_type
+            )
+
+        async with self._mutation_lock:
+            self._raise_if_unavailable()
+            current, event = self._check_care_photo_target(
+                plant_id, event_id, expected_revision
+            )
+            photos_dir = await self._async_check_free_disk(
+                allow_low_disk=allow_low_disk
+            )
+            try:
+                await self._hass.async_add_executor_job(
+                    write_care_photo,
+                    photos_dir,
+                    current.id,
+                    processed.photo_id,
+                    processed.data,
+                )
+            except Exception as err:
+                if _disk_unwritable(err):
+                    raise SmartPlantsDiskFullError(
+                        "the photo could not be written to disk"
+                    ) from err
+                raise
+            edited = _care_event_with_photos(event, (*event.photos, processed.photo_id))
+            updated = current.with_next_revision(
+                care_events=_replace_event(current.care_events, edited)
+            )
+            try:
+                await self._async_publish_photo(self._snapshot.with_plant(updated))
+            except Exception:
+                # Nothing names the file; a cancelled save leaves it to the
+                # startup sweep.
+                await self._async_remove_care_photo_files(
+                    current.id, (processed.photo_id,)
+                )
+                raise
+            # The metadata is a cache that is rebuilt from the file, so it is
+            # stored once the entry names the photo.
+            with contextlib.suppress(ValueError):
+                self._photo_meta.set_care(
+                    processed.photo_id,
+                    CarePhotoMeta(
+                        w=processed.width,
+                        h=processed.height,
+                        thumbhash=processed.thumbhash,
+                        added_at=_utcnow_iso(),
+                        v=processed.v,
+                    ),
+                )
+            change = PlantUpdatedEvent(
+                kind="plant_updated", plant=updated, previous=current
+            )
+            self._prepare_event(change)
+        await self._dispatch_event(change)
+        return updated, edited
+
+    def _check_care_photo_target(
+        self, plant_id: str, event_id: str, expected_revision: int
+    ) -> tuple[PlantRecord, CareEvent]:
+        """Return the live plant and entry a photo goes to, if it has room."""
+        current, event = self._require_live_care_event(plant_id, event_id)
+        self._require_expected_revision(current, expected_revision)
+        self._check_care_photo_room(current, event)
+        return current, event
+
+    async def _async_check_free_disk(self, *, allow_low_disk: bool) -> Any:
+        """Raise ``SmartPlantsDiskLowError`` unless a photo may be written."""
+        photos_dir = get_care_photos_dir(self._hass)
+        free = await self._hass.async_add_executor_job(free_disk_bytes, photos_dir)
+        if free < CARE_PHOTO_HARD_MIN_FREE_BYTES:
+            raise SmartPlantsDiskLowError(free, override_allowed=False)
+        if free < CARE_PHOTO_MIN_FREE_BYTES and not allow_low_disk:
+            raise SmartPlantsDiskLowError(free, override_allowed=True)
+        return photos_dir
+
+    async def async_delete_care_photo(
+        self,
+        plant_id: str,
+        *,
+        event_id: str,
+        photo_id: str,
+        expected_revision: int,
+    ) -> tuple[PlantRecord, CareEvent]:
+        """
+        Remove one photo from a care entry of a live plant, then its files.
+
+        A note without text consists of its photos, so its last photo can
+        only go with the note itself.
+        """
+        self._raise_if_unavailable()
+        async with self._mutation_lock:
+            self._raise_if_unavailable()
+            current, event = self._require_live_care_event(plant_id, event_id)
+            self._require_expected_revision(current, expected_revision)
+            if photo_id not in event.photos:
+                raise SmartPlantsCarePhotoNotFoundError(photo_id)
+            remaining = tuple(item for item in event.photos if item != photo_id)
+            if (
+                event.kind == "note"
+                and event.payload.get("text") is None
+                and not remaining
+            ):
+                raise SmartPlantsNoteNeedsTextError
+            edited = _care_event_with_photos(event, remaining)
+            updated = current.with_next_revision(
+                care_events=_replace_event(current.care_events, edited)
+            )
+            await self._async_publish(self._snapshot.with_plant(updated))
+            change = PlantUpdatedEvent(
+                kind="plant_updated", plant=updated, previous=current
+            )
+            self._prepare_event(change)
+        await self._async_remove_care_photo_files(current.id, (photo_id,))
+        await self._dispatch_event(change)
+        return updated, edited
+
+    async def async_care_photo(
+        self, plant_id: str, event_id: str, photo_id: str, size: str
+    ) -> bytes:
+        """
+        Return the WebP bytes of a care photo of a live or retired plant.
+
+        ``size`` is ``large`` for the stored copy or the name of a smaller
+        copy, which is made from the stored copy on first request and
+        cached. A photo id under the wrong plant or entry is not found.
+        """
+        if size not in CARE_PHOTO_SIZES:
+            raise SmartPlantsValidationError("image size is not supported")
+        record = self._care_photo_record(plant_id)
+        event = self._require_care_event(record, event_id)
+        if photo_id not in event.photos:
+            raise SmartPlantsCarePhotoNotFoundError(photo_id)
+        photos_dir = get_care_photos_dir(self._hass)
+        if size == "large":
+            return await self._hass.async_add_executor_job(
+                read_care_photo, photos_dir, record.id, photo_id
+            )
+        cache_dir = get_care_cache_dir(self._hass)
+        cached = await self._async_read_care_variant(
+            cache_dir, record.id, photo_id, size
+        )
+        if cached is not None:
+            return cached
+        lock, users = self._variant_locks.get(photo_id, (asyncio.Lock(), 0))
+        self._variant_locks[photo_id] = (lock, users + 1)
+        try:
+            async with lock:
+                # Another request may have made the copy while this one waited.
+                cached = await self._async_read_care_variant(
+                    cache_dir, record.id, photo_id, size
+                )
+                if cached is not None:
+                    return cached
+                if photo_id in self._uncopyable_photos:
+                    return await self._hass.async_add_executor_job(
+                        read_care_photo, photos_dir, record.id, photo_id
+                    )
+                async with self._decode_slot:
+                    stored = await self._hass.async_add_executor_job(
+                        read_care_photo, photos_dir, record.id, photo_id
+                    )
+                    try:
+                        variant = await self._hass.async_add_executor_job(
+                            make_variant, stored, CARE_PHOTO_VARIANT_SIZES[size]
+                        )
+                    except ImageValidationError:
+                        self._uncopyable_photos.add(photo_id)
+                        _LOGGER.warning(
+                            "Smart Plants could not make a smaller copy of a stored "
+                            "care photo and serves the stored photo instead; the "
+                            "file may be damaged"
+                        )
+                        return stored
+                await self._async_cache_care_variant(
+                    cache_dir, record.id, photo_id, size, variant
+                )
+                return variant
+        finally:
+            lock, users = self._variant_locks[photo_id]
+            if users <= 1:
+                del self._variant_locks[photo_id]
+            else:
+                self._variant_locks[photo_id] = (lock, users - 1)
+
+    async def _async_read_care_variant(
+        self, cache_dir: Any, plant_id: str, photo_id: str, size: str
+    ) -> bytes | None:
+        try:
+            return await self._hass.async_add_executor_job(
+                read_care_variant, cache_dir, plant_id, photo_id, size
+            )
+        except OSError:
+            return None
+
+    async def _async_cache_care_variant(
+        self, cache_dir: Any, plant_id: str, photo_id: str, size: str, data: bytes
+    ) -> None:
+        try:
+            await self._hass.async_add_executor_job(
+                write_care_variant, cache_dir, plant_id, photo_id, size, data
+            )
+        except OSError:
+            _LOGGER.debug("Smart Plants could not cache a smaller care photo copy")
+            return
+        # The photo may have been removed while its copy was made.
+        if photo_id not in referenced_care_photo_ids(self._snapshot):
+            await self._async_remove_care_photo_files(plant_id, (photo_id,))
+
+    async def _async_remove_care_photo_files(
+        self, plant_id: str, photo_ids: Iterable[str]
+    ) -> None:
+        """Remove care photos no entry names any more; never raises."""
+        photo_ids = tuple(photo_ids)
+        if not photo_ids:
+            return
+        for photo_id in photo_ids:
+            self._photo_meta.discard(photo_id)
+            self._uncopyable_photos.discard(photo_id)
+        try:
+            photos_dir = get_care_photos_dir(self._hass)
+            cache_dir = get_care_cache_dir(self._hass)
+            for photo_id in photo_ids:
+                await self._hass.async_add_executor_job(
+                    delete_care_photo, photos_dir, cache_dir, plant_id, photo_id
+                )
+        except OSError:
+            # The startup sweep removes what is left.
+            _LOGGER.warning("Smart Plants could not remove the files of a care photo")
+
+    async def _async_remove_plant_care_photos(
+        self, plant_id: str, photo_ids: Iterable[str]
+    ) -> None:
+        """Remove every care photo of a plant that is gone for good; never raises."""
+        for photo_id in photo_ids:
+            self._photo_meta.discard(photo_id)
+            self._uncopyable_photos.discard(photo_id)
+        try:
+            await self._hass.async_add_executor_job(
+                delete_care_photos_of_plant,
+                get_care_photos_dir(self._hass),
+                get_care_cache_dir(self._hass),
+                plant_id,
+            )
+        except OSError:
+            _LOGGER.warning("Smart Plants could not remove the care photos of a plant")
+
+    async def _async_backfill_care_photo_meta(self) -> None:
+        """Rebuild the metadata of each named care photo that has none."""
+        photos_dir = get_care_photos_dir(self._hass)
+        records: list[PlantRecord | ArchivedPlant] = [
+            *self._snapshot.plants.values(),
+            *self._snapshot.archived_plants.values(),
+        ]
+        for record in records:
+            for photo_id in care_photo_ids(record.care_events):
+                if self._closing:
+                    return
+                if self._photo_meta.get_care(photo_id) is not None:
+                    continue
+                try:
+                    async with self._decode_slot:
+                        meta = await self._hass.async_add_executor_job(
+                            _describe_stored_care_photo, photos_dir, record.id, photo_id
+                        )
+                except ImageNotFoundError:
+                    continue
+                except ImageValidationError, OSError, ValueError:
+                    _LOGGER.debug("Smart Plants could not read a care photo")
+                    continue
+                if photo_id in referenced_care_photo_ids(self._snapshot):
+                    self._photo_meta.set_care(photo_id, meta)
+
+    async def _async_sweep_care_photos(self) -> None:
+        """Remove care photo folders no entry names, past the grace period."""
+        await self._hass.async_add_executor_job(
+            partial(
+                sweep_care_photos,
+                get_care_photos_dir(self._hass),
+                get_care_cache_dir(self._hass),
+                referenced_care_photo_ids(self._snapshot),
+                older_than_seconds=IMAGE_ORPHAN_GRACE_SECONDS,
+            )
+        )
 
     async def async_create_internal_record(self, name: str) -> PlantRecord:
         """Back-compat shim for name-only callers; forwards to async_create_plant."""
@@ -4358,7 +4820,7 @@ def _with_care_event(  # noqa: PLR0913
     # detected watering the same way.
     base = current
     if event.kind == "watering" and event.provenance != "sensor":
-        base = _without_detected_watering(current, event.occurred_at)
+        base, event = _without_detected_watering(current, event)
     updated = base.with_next_revision(**_care_append_changes(base, event))
     return updated, event
 
@@ -4489,23 +4951,71 @@ def _build_care_event(  # noqa: PLR0913
         if occurred.astimezone(UTC) > now_at:
             occurred = now_at.astimezone(occurred.tzinfo).replace(microsecond=0)
             occurred_at = occurred.isoformat()
-        event = CareEvent.from_storage(
-            {
-                "schema_version": 2,
-                "id": existing.id if existing is not None else str(uuid4()),
-                "kind": kind,
-                "provenance": provenance,
-                "task_id": task_id,
-                "occurred_at": occurred_at,
-                "local_date": occurred.date().isoformat(),
-                "created_at": existing.created_at if existing is not None else now,
-                "updated_at": now,
-                "payload": dict(payload),
-            }
-        )
+        stored: dict[str, Any] = {
+            "schema_version": 2,
+            "id": existing.id if existing is not None else str(uuid4()),
+            "kind": kind,
+            "provenance": provenance,
+            "task_id": task_id,
+            "occurred_at": occurred_at,
+            "local_date": occurred.date().isoformat(),
+            "created_at": existing.created_at if existing is not None else now,
+            "updated_at": now,
+            "payload": dict(payload),
+        }
+        # An edit keeps the entry's photos, also when its kind changes.
+        if existing is not None and existing.photos:
+            stored["photos"] = list(existing.photos)
+        event = CareEvent.from_storage(stored)
     except (TypeError, ValueError) as err:
         raise SmartPlantsValidationError(str(err)) from err
     return event
+
+
+def _care_event_with_photos(event: CareEvent, photos: tuple[str, ...]) -> CareEvent:
+    """Return ``event`` naming ``photos``, validated as stored."""
+    stored = event.as_storage()
+    stored.pop("photos", None)
+    if photos:
+        stored["photos"] = list(photos)
+    now = _utcnow_iso()
+    # A clock set back must not make the entry look changed before it was.
+    if parse_utc_timestamp(now, "now") > parse_utc_timestamp(
+        event.updated_at, "updated_at"
+    ):
+        stored["updated_at"] = now
+    try:
+        return CareEvent.from_storage(stored)
+    except ValueError as err:
+        raise SmartPlantsValidationError(str(err)) from err
+
+
+def _replace_event(
+    events: tuple[CareEvent, ...], edited: CareEvent
+) -> tuple[CareEvent, ...]:
+    return tuple(edited if event.id == edited.id else event for event in events)
+
+
+def _describe_stored_care_photo(
+    photos_dir: Any, plant_id: str, photo_id: str
+) -> CarePhotoMeta:
+    """
+    Rebuild the metadata of a stored care photo from its file. Blocking.
+
+    The upload time is not in the file; the time the file was written is
+    the closest record of it.
+    """
+    data = read_care_photo(photos_dir, plant_id, photo_id)
+    width, height, thumbhash = describe_care_photo(data)
+    path = photos_dir / care_plant_dirname(plant_id) / photo_id
+    written = datetime.fromtimestamp(path.stat().st_mtime, UTC).replace(microsecond=0)
+    return CarePhotoMeta(
+        w=width,
+        h=height,
+        thumbhash=thumbhash,
+        added_at=utc_timestamp(written),
+        v=content_hash(data),
+    )
 
 
 def _validate_watering_detection(value: object) -> bool | None:
@@ -4515,30 +5025,44 @@ def _validate_watering_detection(value: object) -> bool | None:
     return value
 
 
-def _without_detected_watering(current: PlantRecord, occurred_at: str) -> PlantRecord:
+def _without_detected_watering(
+    current: PlantRecord, event: CareEvent
+) -> tuple[PlantRecord, CareEvent]:
     """
     Return the plant without the detected waterings a logged one replaces.
 
     A watering logged within the detector's quiet time of one Smart Plants
-    detected is the same watering, so the logged entry, with its time and
-    note, takes the detected one's place instead of adding a second.
+    detected is the same watering, so the logged ``event``, with its time
+    and note, takes the detected one's place instead of adding a second.
+    The photos of a replaced detected watering move to ``event``, in their
+    order, and the event is returned with them. Photo files and metadata
+    belong to the plant and the photo id, not to the entry, so they stay
+    where they are. A detected watering whose photos no longer fit within
+    ``CARE_PHOTO_MAX_PER_ENTRY`` stays as it is instead of being split.
     """
-    when = dt_util.parse_datetime(occurred_at)
+    when = dt_util.parse_datetime(event.occurred_at)
     if when is None:
-        return current
-    kept = tuple(
-        event
-        for event in current.care_events
-        if not (
-            event.kind == "watering"
-            and event.provenance == "sensor"
-            and (detected := dt_util.parse_datetime(event.occurred_at)) is not None
+        return current, event
+    photos = list(event.photos)
+    kept: list[CareEvent] = []
+    for existing in current.care_events:
+        if (
+            existing.kind == "watering"
+            and existing.provenance == "sensor"
+            and (detected := dt_util.parse_datetime(existing.occurred_at)) is not None
             and abs(when - detected) < DETECTION_QUIET
-        )
-    )
+            # Photos added to a detected watering move to the logged one;
+            # an entry whose photos do not all fit there keeps them.
+            and len(photos) + len(existing.photos) <= CARE_PHOTO_MAX_PER_ENTRY
+        ):
+            photos.extend(existing.photos)
+            continue
+        kept.append(existing)
     if len(kept) == len(current.care_events):
-        return current
-    return replace(current, care_events=kept)
+        return current, event
+    if len(photos) != len(event.photos):
+        event = _care_event_with_photos(event, tuple(photos))
+    return replace(current, care_events=tuple(kept)), event
 
 
 def _care_append_changes(current: PlantRecord, event: CareEvent) -> dict[str, Any]:

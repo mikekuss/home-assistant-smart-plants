@@ -11,6 +11,8 @@ from types import MappingProxyType
 from typing import Any, Final, Protocol, Self
 from uuid import UUID
 
+from .const import CARE_PHOTO_MAX_PER_ENTRY
+
 MAX_CARE_EVENTS: Final = 256
 CARE_EVENT_SCHEMA_VERSION: Final = 2
 CARE_EVENT_KINDS: Final = (
@@ -52,6 +54,22 @@ _OFFSET_TIME = re.compile(
 )
 _UTC_TIME = re.compile(r"^\d{4}-\d{2}-\d{2}T.*Z$")
 _TASK_ID = re.compile(r"^[0-9a-f]{32}$")
+# Photo ids are server-generated ``uuid4().hex`` values, like image ids.
+_PHOTO_ID = re.compile(r"^[0-9a-f]{32}$")
+_EVENT_FIELDS: Final = frozenset(
+    {
+        "id",
+        "occurred_at",
+        "local_date",
+        "created_at",
+        "updated_at",
+        "kind",
+        "provenance",
+        "schema_version",
+        "task_id",
+        "payload",
+    }
+)
 
 
 def parse_occurred_at(value: object) -> datetime:
@@ -113,6 +131,29 @@ def validate_task_id(value: object) -> str:
     return value
 
 
+def is_photo_id(value: object) -> bool:
+    """Return whether ``value`` has the shape of a care photo id."""
+    return isinstance(value, str) and bool(_PHOTO_ID.fullmatch(value))
+
+
+def validate_photos(value: object) -> tuple[str, ...]:
+    """
+    Return the photo ids of a stored care event.
+
+    A stored event names 1 to ``CARE_PHOTO_MAX_PER_ENTRY`` distinct ids in
+    upload order; an event without photos has no ``photos`` key at all.
+    """
+    if not isinstance(value, list) or not value:
+        raise ValueError("care event photos must be a non-empty list")
+    if len(value) > CARE_PHOTO_MAX_PER_ENTRY:
+        raise ValueError(f"a care event has at most {CARE_PHOTO_MAX_PER_ENTRY} photos")
+    if not all(is_photo_id(item) for item in value):
+        raise ValueError("care event photo ids are malformed")
+    if len(set(value)) != len(value):
+        raise ValueError("care event photo ids must be unique")
+    return tuple(value)
+
+
 def kind_for_task_type(task_type: str) -> str:
     """Return the care event kind that records completion of ``task_type``."""
     try:
@@ -151,25 +192,21 @@ class CareEvent:
     provenance: str = "manual"
     task_id: str | None = None
     schema_version: int = CARE_EVENT_SCHEMA_VERSION
+    # Ids of the photos attached to the entry, in upload order.
+    photos: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "payload", MappingProxyType(dict(self.payload)))
+        object.__setattr__(self, "photos", tuple(self.photos))
 
     @classmethod
     def from_storage(cls, data: object) -> Self:
-        if not isinstance(data, dict) or set(data) != {
-            "id",
-            "occurred_at",
-            "local_date",
-            "created_at",
-            "updated_at",
-            "kind",
-            "provenance",
-            "schema_version",
-            "task_id",
-            "payload",
-        }:
+        if not isinstance(data, dict) or set(data) not in (
+            _EVENT_FIELDS,
+            _EVENT_FIELDS | {"photos"},
+        ):
             raise ValueError("care event has invalid fields")
+        photos = validate_photos(data["photos"]) if "photos" in data else ()
         identifier = data["id"]
         if not isinstance(identifier, str):
             raise ValueError("care event id must be a UUID4")
@@ -197,7 +234,7 @@ class CareEvent:
         if task_id is not None:
             validate_task_id(task_id)
         payload = data["payload"]
-        validate_payload(kind, payload)
+        validate_payload(kind, payload, photo_count=len(photos))
         return cls(
             id=identifier,
             occurred_at=data["occurred_at"],
@@ -209,10 +246,11 @@ class CareEvent:
             provenance=provenance,
             task_id=task_id,
             schema_version=CARE_EVENT_SCHEMA_VERSION,
+            photos=photos,
         )
 
     def as_storage(self) -> dict[str, Any]:
-        return {
+        stored: dict[str, Any] = {
             "schema_version": self.schema_version,
             "id": self.id,
             "kind": self.kind,
@@ -224,6 +262,9 @@ class CareEvent:
             "updated_at": self.updated_at,
             "payload": dict(self.payload),
         }
+        if self.photos:
+            stored["photos"] = list(self.photos)
+        return stored
 
     @property
     def note(self) -> str | None:
@@ -249,7 +290,13 @@ def _text(
     return value
 
 
-def validate_payload(kind: object, payload: object) -> None:
+def validate_payload(kind: object, payload: object, *, photo_count: int = 0) -> None:
+    """
+    Check a care event payload of ``kind``.
+
+    A note needs its text unless the entry has at least one photo; a note
+    may then consist of its photos alone.
+    """
     if not isinstance(payload, dict):
         raise ValueError("care event payload must be an object")
     schemas: dict[str, set[str]] = {
@@ -294,7 +341,7 @@ def validate_payload(kind: object, payload: object) -> None:
         _text(payload["product"], "product", 120)
         clean_note(payload["note"])
     else:
-        _text(payload["text"], "text", 1000, required=True)
+        _text(payload["text"], "text", 1000, required=photo_count == 0)
 
 
 def ordered_events(events: tuple[CareEvent, ...]) -> list[CareEvent]:
@@ -361,10 +408,16 @@ def rotation_candidate(events: tuple[CareEvent, ...]) -> CareEvent | None:
     oldest watering goes first. Notes follow. After that, any event goes,
     oldest first, as long as it is not the newest event of its kind or of its
     care task, so the latest entry of each kind and task always survives.
+
+    An entry with photos is never dropped: the user added the photos on
+    purpose and removes them only by hand. With at most
+    ``CARE_PHOTO_MAX_PER_PLANT`` photos per plant, a full history always
+    has entries without photos.
     """
-    if not events:
+    candidates = tuple(event for event in events if not event.photos)
+    if not candidates:
         return None
-    oldest_first = list(reversed(ordered_events(events)))
+    oldest_first = list(reversed(ordered_events(candidates)))
     waterings = [event for event in oldest_first if event.kind == "watering"]
     if len(waterings) > 1:
         return waterings[0]

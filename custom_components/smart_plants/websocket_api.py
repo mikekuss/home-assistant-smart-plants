@@ -19,9 +19,10 @@ Commands (all admin-only):
 * ``smart_plants/archive/list`` -> ``{"plants": [ArchivedSummary, ...],
   "photo_meta"}``, the most recently retired first; ``photo_meta`` as for
   ``smart_plants/plants/list``.
-* ``smart_plants/archive/get`` -> ``{"plant": ArchivedView}``; the summary
-  plus ``events`` (care log, newest first), ``placement``, ``tags`` and
-  ``sources`` (``{role: [entity_id, ...]}``).
+* ``smart_plants/archive/get`` -> ``{"plant": ArchivedView, "care_photos"}``;
+  the summary plus ``events`` (care log, newest first), ``placement``,
+  ``tags`` and ``sources`` (``{role: [entity_id, ...]}``). ``care_photos``
+  as for ``smart_plants/care/list``.
 * ``smart_plants/archive/restore_check`` -> ``{"name_taken",
   "suggested_name", "sources_in_use": [{"role", "entity_id", "plants"}],
   "sources_missing": [{"role", "entity_id"}], "area_missing", "blocked"}``;
@@ -42,8 +43,21 @@ Commands (all admin-only):
 * ``smart_plants/plants/delete`` -> ``{}``
 * ``smart_plants/plants/overview`` -> ``{"plants": [PlantOverview, ...]}``
 * ``smart_plants/panel/info`` -> ``{"api_version", "schema_version",
-  "providers", "bundle_version"}``; ``bundle_version`` identifies the panel
-  bundle this process serves, so an open panel can tell that it is outdated.
+  "providers", "bundle_version", "care_photo_limits"}``; ``bundle_version``
+  identifies the panel bundle this process serves, so an open panel can tell
+  that it is outdated. ``care_photo_limits`` is ``{"per_entry", "per_plant",
+  "total"}``, the most photos a care entry, a plant and all plants keep.
+* ``smart_plants/care/add_watering``, ``smart_plants/care/add`` and
+  ``smart_plants/care/edit`` -> ``{"plant": PlantView, "event", "summary",
+  "care_photos"}``; ``care_photos`` as for ``smart_plants/care/list``, for
+  the photos of ``event``. A logged watering can carry photos at once: it
+  takes over those of the detected watering it replaces.
+* ``smart_plants/care/list`` -> ``{"revision", "events", "summary",
+  "care_photos"}``; an event with photos names them in ``photos`` (photo
+  ids in upload order). ``care_photos`` is ``{photo_id: {"w", "h",
+  "thumbhash", "added_at", "v"}}`` for the photos whose metadata is known:
+  the size of the stored copy, its placeholder, its upload time and the
+  content hash to pass as ``v`` when the photo is fetched.
 * ``smart_plants/roles/set_sources`` -> ``{"plant": PlantView}``
 * ``smart_plants/roles/set_primary`` -> ``{"plant": PlantView}``
 * ``smart_plants/roles/set_aggregation`` -> ``{"plant": PlantView}``
@@ -189,7 +203,12 @@ from homeassistant.config_entries import ConfigEntryState
 
 from .api_errors import ERR_STORAGE_FAILED, storage_error_reply
 from .care import CARE_TASK_TYPES, care_summary, ordered_events
-from .const import DOMAIN
+from .const import (
+    CARE_PHOTO_MAX_PER_ENTRY,
+    CARE_PHOTO_MAX_PER_PLANT,
+    CARE_PHOTO_MAX_TOTAL,
+    DOMAIN,
+)
 from .manager import (
     PlantChange,
     SmartPlantsArchiveBusyError,
@@ -706,6 +725,7 @@ async def _handle_care_add_watering(
                 "plant": _plant_view(plant),
                 "event": event.as_storage(),
                 "summary": plant.care_summary(),
+                "care_photos": manager.care_photos_for((event,)),
             },
         )
 
@@ -755,6 +775,7 @@ async def _handle_care_add(
                 "plant": _plant_view(plant),
                 "event": event.as_storage(),
                 "summary": plant.care_summary(),
+                "care_photos": manager.care_photos_for((event,)),
             },
         )
 
@@ -807,6 +828,7 @@ async def _handle_care_edit(
                 "plant": _plant_view(plant),
                 "event": event.as_storage(),
                 "summary": plant.care_summary(),
+                "care_photos": manager.care_photos_for((event,)),
             },
         )
 
@@ -1920,7 +1942,15 @@ async def _execute_panel_command(
     if service is None:
         raise SmartPlantsManagerUnavailableError
     if command == "smart_plants/panel/info":
-        return {**service.panel_info(), "bundle_version": PANEL_BUNDLE_VERSION}
+        return {
+            **service.panel_info(),
+            "bundle_version": PANEL_BUNDLE_VERSION,
+            "care_photo_limits": {
+                "per_entry": CARE_PHOTO_MAX_PER_ENTRY,
+                "per_plant": CARE_PHOTO_MAX_PER_PLANT,
+                "total": CARE_PHOTO_MAX_TOTAL,
+            },
+        }
     if command == "smart_plants/wizard/preview":
         preview = await service.async_wizard_preview(
             msg["draft_id"],
@@ -2163,7 +2193,13 @@ async def _handle_archive_get(
     except SmartPlantsPlantNotFoundError:
         connection.send_error(msg["id"], ERR_NOT_FOUND, "plant not found")
         return
-    connection.send_result(msg["id"], {"plant": _archived_view(record)})
+    connection.send_result(
+        msg["id"],
+        {
+            "plant": _archived_view(record),
+            "care_photos": manager.care_photos_for(record.care_events),
+        },
+    )
 
 
 @websocket_command(
