@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SmartPlantsPanel } from "./panel.js";
 import { api } from "./api.js";
 import { ENGLISH, createLocalizer } from "./localize.js";
@@ -294,6 +294,10 @@ describe("winter values on the overview", () => {
 });
 
 describe("winter values on the plant page", () => {
+  // The texts depend on whether the rest period has started, so the clock is
+  // fixed to the day the sample data describes.
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(NOW)); });
+  afterEach(() => { vi.useRealTimers(); });
   it("adds nothing for a plant without winter values but the quiet entry under More targets", async () => {
     const { el } = await mount(plant());
     expect(shadow(el).querySelector(".winter-chip")).toBeNull();
