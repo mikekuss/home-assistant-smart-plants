@@ -16,8 +16,9 @@ import { themeFallbacks } from "./shared-styles.js";
 // for a new photo, never in render(): a new options object would start the
 // photo over. The decoder gets only the two decoding functions of the
 // thumbhash package, so its encoder stays out of the bundle.
-const decoder = thumbhashDecoder({ thumbHashToAverageRGBA, thumbHashToDataURL });
-const lazyEase = createLazyEase({ thumbhash: decoder });
+// Care photos share both (components/sp-care-photo.ts).
+export const decoder = thumbhashDecoder({ thumbHashToAverageRGBA, thumbHashToDataURL });
+export const lazyEase = createLazyEase({ thumbhash: decoder });
 // The photo is asked for a little before it scrolls into view.
 const NEAR = { rootMargin: "400px" };
 // The first display of a photo fades in, as other loaded content does; lazy-ease

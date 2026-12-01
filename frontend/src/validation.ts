@@ -129,6 +129,10 @@ export function validCareEvent(v: unknown): boolean {
     !timestamp(v.occurred_at) || !/(?:Z|[+-]\d\d:\d\d)$/.test(String(v.occurred_at)) ||
     typeof v.local_date !== "string" || !/^\d{4}-\d\d-\d\d$/.test(v.local_date) || v.local_date !== String(v.occurred_at).slice(0, 10) ||
     !timestamp(v.created_at) || !timestamp(v.updated_at) || !object(v.payload)) return false;
+  // Photo ids in upload order; an entry without photos has no list at all.
+  const photos = v.photos;
+  if (photos !== undefined && (!Array.isArray(photos) || !photos.length || photos.length > 100 ||
+    !photos.every(id => typeof id === "string" && PHOTO_ID.test(id)) || new Set(photos).size !== photos.length)) return false;
   const p = v.payload;
   const note = (value: unknown) => value === null || (text(value, 500) && value === value.trim());
   if (v.kind === "watering" || v.kind === "task") return Object.keys(p).length === 1 && Object.hasOwn(p, "note") && note(p.note);
@@ -142,8 +146,11 @@ export function validCareEvent(v: unknown): boolean {
   if (v.kind === "pest_control") return Object.keys(p).length === 3 &&
     (p.pest === null || (text(p.pest, 120) && p.pest === p.pest.trim())) &&
     (p.product === null || (text(p.product, 120) && p.product === p.product.trim())) && note(p.note);
-  return Object.keys(p).length === 1 && text(p.text, 1000) && p.text === p.text.trim();
+  // A note may consist of its photos alone.
+  return Object.keys(p).length === 1 && Object.hasOwn(p, "text") &&
+    ((text(p.text, 1000) && p.text === p.text.trim()) || (p.text === null && Array.isArray(photos)));
 }
+const PHOTO_ID = /^[0-9a-f]{32}$/;
 function compareCareEvents(a: Record<string, unknown>, b: Record<string, unknown>): number {
   const parts = (value: string): [number, number] => {
     const fractional = value.match(/\.(\d{1,6})(?=Z|[+-]\d\d:\d\d$)/)?.[1] ?? "";

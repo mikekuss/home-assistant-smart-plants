@@ -52,6 +52,9 @@ const state = {
   holdNext: {}, pending: {}, roleDefaults: copy(roleDefaults),
   // Retired plants, newest first, in the shape archive/get returns.
   archived: [],
+  // Care photos: limits as panel/info reports them (null: an older backend
+  // without photos) and what is known about each photo, by photo id.
+  carePhotoLimits: null, carePhotos: {}, carePhotoSerial: 0,
 };
 const archivedSummary = r => ({ id: r.id, revision: r.revision, name: r.name, created_at: r.created_at, acquired_at: r.acquired_at, archived_at: r.archived_at, species: r.species, category: r.category, image: r.image, area_name: r.area_name, event_count: r.events.length });
 const lifecycleNote = (id, text, at) => ({ schema_version: 2, id, kind: "note", provenance: "manual", task_id: null, occurred_at: at, local_date: at.slice(0, 10), created_at: at, updated_at: at, payload: { text } });
@@ -307,6 +310,18 @@ state.seedPhotos = () => {
   state.imageDelay = 150;
 };
 if (params.has("photos")) state.seedPhotos();
+// Opt-in care photos: a repotting with two photos on the first plant, and the
+// limits that let the panel offer more.
+const careMeta = n => ({ w: 160, h: 120, thumbhash: PHOTO_THUMBHASH, added_at: now, v: `${n}`.padStart(16, "c") });
+const carePhotoId = n => `${n}`.padStart(32, "f");
+state.seedCarePhotos = () => {
+  state.carePhotoLimits = { per_entry: 4, per_plant: 100, total: 2000 };
+  const at = new Date(Date.now() - 2 * 86400000).toISOString().replace(/\.\d+Z$/, "Z");
+  const photos = [carePhotoId(1), carePhotoId(2)];
+  for (const [i, id] of photos.entries()) state.carePhotos[id] = careMeta(i + 1);
+  state.plants[0].care_events = [...state.plants[0].care_events ?? [], { schema_version: 2, id: uuid(950), kind: "repotting", provenance: "manual", task_id: null, occurred_at: at, local_date: at.slice(0, 10), created_at: at, updated_at: at, payload: { container: "Clay pot", medium: null, note: "Moved to a larger pot" }, photos }];
+};
+if (params.has("carephotos")) state.seedCarePhotos();
 if (params.has("dormant")) state.plants[0].placement = { mode: "dormant_storage", exposure: null, rain_exposure: null, container: true };
 // Opt-in snoozed first plant; tests pin the clock so the end date reads the same.
 if (params.has("snoozed")) state.plants[0].snoozed_until = "2026-10-30T23:59:59Z";
@@ -394,7 +409,7 @@ async function respond(message) {
     if (message.expected_revision !== p.revision) reject("revision_conflict");
   }
   switch (message.type) {
-    case "smart_plants/panel/info": return { api_version: 1, schema_version: 1, providers: [{ provider: "manual", available: true, search_supported: false }, { provider: "openplantbook", available: state.providerAvailable, search_supported: true }] };
+    case "smart_plants/panel/info": return { ...state.carePhotoLimits ? { care_photo_limits: copy(state.carePhotoLimits) } : {}, api_version: 1, schema_version: 1, providers: [{ provider: "manual", available: true, search_supported: false }, { provider: "openplantbook", available: state.providerAvailable, search_supported: true }] };
     // Like the backend, the list leaves the care history to care/list.
     case "smart_plants/plants/list": return { plants: copy(state.plants).map(({ care_events: _history, ...p }) => p), archived_count: state.archived.length, photo_meta: copy(state.photoMeta) };
     case "smart_plants/plants/archive": {
@@ -451,7 +466,8 @@ async function respond(message) {
       if (!p) reject("not_found");
       const events = copy(p.care_events).sort((a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at) || a.id.localeCompare(b.id));
       const waterings = events.filter(e => e.kind === "watering");
-      return { revision: p.revision, events, summary: { watering_count: waterings.length, last_watered_at: waterings[0]?.occurred_at ?? null, last_watered_local_date: waterings[0]?.local_date ?? null } };
+      const care_photos = Object.fromEntries(events.flatMap(e => e.photos ?? []).filter(id => state.carePhotos[id]).map(id => [id, copy(state.carePhotos[id])]));
+      return { revision: p.revision, events, summary: { watering_count: waterings.length, last_watered_at: waterings[0]?.occurred_at ?? null, last_watered_local_date: waterings[0]?.local_date ?? null }, care_photos };
     }
     case "smart_plants/care/add_watering":
     case "smart_plants/care/add": {
@@ -623,8 +639,64 @@ const imageBlob = await new Promise(resolve => canvas.toBlob(resolve, "image/web
 const createURL = URL.createObjectURL.bind(URL), revokeURL = URL.revokeObjectURL.bind(URL);
 URL.createObjectURL = blob => { const url = createURL(blob); state.blobsCreated.push(url); return url; };
 URL.revokeObjectURL = url => { state.blobsRevoked.push(url); revokeURL(url); };
+// Care photos over HTTP: GET answers with the same small picture for every
+// photo and size, DELETE takes the photo off its entry, and uploads come
+// through XMLHttpRequest (below) for their progress.
+const CARE_PHOTO_PATH = /^\/api\/smart_plants\/plants\/([^/]+)\/care\/([^/]+)\/photos(?:\/([0-9a-f]{32}))?$/;
+const carePhotoReply = (p, event) => Response.json({ plant: view(p), event: copy(event), care_photos: Object.fromEntries((event.photos ?? []).map(id => [id, copy(state.carePhotos[id])])) });
+async function carePhotoRequest(url, init, match) {
+  const headers = new Headers(init.headers), method = init.method ?? "GET";
+  state.requests.push({ method, path: `${url.pathname}${url.search}`, authorization: headers.get("Authorization") });
+  if (headers.get("Authorization") !== "Bearer playwright-token") return Response.json({ error: { code: "unauthorized" } }, { status: 401 });
+  const p = find(decodeURIComponent(match[1])) ?? state.archived.find(r => r.id === decodeURIComponent(match[1]));
+  const event = (p?.care_events ?? p?.events ?? []).find(e => e.id === decodeURIComponent(match[2]));
+  if (!event || !match[3] || !(event.photos ?? []).includes(match[3])) return Response.json({ error: { code: "not_found" } }, { status: 404 });
+  if (method === "GET") return new Response(imageBlob, { headers: { "Content-Type": "image/webp" } });
+  if (method !== "DELETE") { state.unexpected.push(method); throw new Error("Unmocked care photo method"); }
+  if (Number(url.searchParams.get("expected_revision")) !== p.revision) return Response.json({ error: { code: "revision_conflict" } }, { status: 409 });
+  event.photos = event.photos.filter(id => id !== match[3]);
+  if (!event.photos.length) delete event.photos;
+  revise(p, {});
+  return carePhotoReply(p, event);
+}
+class CarePhotoUpload {
+  constructor() { this.upload = { onprogress: null }; this.onload = null; this.onerror = null; this.status = 0; this.responseText = ""; this.headers = {}; }
+  open(method, url) { this.method = method; this.url = new URL(url, location.href); }
+  setRequestHeader(name, value) { this.headers[name] = value; }
+  abort() { this.aborted = true; }
+  send(body) {
+    const match = CARE_PHOTO_PATH.exec(this.url.pathname);
+    state.requests.push({ method: this.method, path: `${this.url.pathname}${this.url.search}`, authorization: this.headers.Authorization ?? null, contentType: this.headers["Content-Type"] ?? null, bytes: body?.size ?? 0 });
+    if (this.url.origin !== location.origin || !match || this.method !== "POST") { state.unexpected.push(this.url.href); queueMicrotask(() => this.onerror?.()); return; }
+    const answer = async () => {
+      const p = find(decodeURIComponent(match[1]));
+      const event = p?.care_events?.find(e => e.id === decodeURIComponent(match[2]));
+      let status = 200, reply;
+      if (this.headers.Authorization !== "Bearer playwright-token") { status = 401; reply = { error: { code: "unauthorized" } }; }
+      else if (!event) { status = 404; reply = { error: { code: "not_found" } }; }
+      else if (Number(this.url.searchParams.get("expected_revision")) !== p.revision) { status = 409; reply = { error: { code: "revision_conflict" } }; }
+      else {
+        const id = carePhotoId(100 + ++state.carePhotoSerial);
+        state.carePhotos[id] = careMeta(100 + state.carePhotoSerial);
+        event.photos = [...event.photos ?? [], id];
+        revise(p, {});
+        reply = await carePhotoReply(p, event).json();
+      }
+      const total = body?.size || 1;
+      this.upload.onprogress?.({ lengthComputable: true, loaded: Math.round(total / 2), total });
+      await new Promise(resolve => setTimeout(resolve, 20));
+      this.upload.onprogress?.({ lengthComputable: true, loaded: total, total });
+      if (this.aborted) return;
+      this.status = status; this.responseText = JSON.stringify(reply); this.onload?.();
+    };
+    void answer();
+  }
+}
+window.XMLHttpRequest = CarePhotoUpload;
 window.fetch = async (input, init = {}) => {
   const url = new URL(typeof input === "string" ? input : input.url, location.href);
+  const carePhoto = url.origin === location.origin ? CARE_PHOTO_PATH.exec(url.pathname) : null;
+  if (carePhoto) return carePhotoRequest(url, init, carePhoto);
   if (url.origin !== location.origin || !/^\/api\/smart_plants\/plants\/[^/]+\/image$/.test(url.pathname)) { state.unexpected.push(url.href); throw new Error("Unmocked HTTP blocked"); }
   const headers = new Headers(init.headers), method = init.method ?? "GET";
   state.requests.push({ method, path: `${url.pathname}${url.search}`, authorization: headers.get("Authorization"), contentType: headers.get("Content-Type"), bytes: init.body?.size ?? 0 });

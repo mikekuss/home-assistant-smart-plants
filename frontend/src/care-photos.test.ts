@@ -1,0 +1,405 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { SmartPlantsPanel } from "./panel.js";
+import "./components/sp-care-photo.js";
+import type { SpCarePhoto } from "./components/sp-care-photo.js";
+import { api, ApiError, parseCarePhotos } from "./api.js";
+import { allowsMultiplePick, announcedProgress, carePhotoError, freeMegabytes, parseCarePhotoLimits } from "./care-photos.js";
+import { ENGLISH, createLocalizer } from "./localize.js";
+import { validCareEvent } from "./validation.js";
+import { capabilities, click, harness, manualVisibility, sample, settle } from "./test-helpers.js";
+import type { CareEvent, PlantRecord } from "./types.js";
+
+// Photos are prepared by the browser's image decoder, which the test DOM
+// lacks; the picked file goes up as it is.
+vi.mock("./image.js", async original => ({ ...await original<typeof import("./image.js")>(), prepareImage: vi.fn(async (file: File) => file) }));
+
+const hex = (n: number) => n.toString(16).padStart(32, "0");
+const THUMBHASH = "b9gVDYT4V2eGeXd7hXeIeQd5hG+4";
+const EVENT_ID = "e6e6553a-f34c-4d88-864c-c94a74f97dfa";
+const LIMITS = { per_entry: 4, per_plant: 100, total: 2000 };
+const meta = (n: number) => ({ w: 1600, h: 1200, thumbhash: THUMBHASH, added_at: "2026-11-12T10:00:00Z", v: `${n}`.padStart(16, "a") });
+const careEvent = (patch: Partial<CareEvent> = {}): CareEvent => ({ schema_version: 2, id: EVENT_ID, kind: "repotting", provenance: "manual", task_id: null, occurred_at: "2026-11-12T10:00:00+01:00",
+  local_date: "2026-11-12", created_at: "2026-11-12T09:00:00Z", updated_at: "2026-11-12T09:00:00Z", payload: { container: null, medium: null, note: "Fresh soil" }, ...patch });
+const webp = () => new File([new Uint8Array([82, 73, 70, 70, 0, 0, 0, 0, 87, 69, 66, 80])], "leaf.webp", { type: "image/webp" });
+const flush = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); await new Promise(resolve => setTimeout(resolve, 0)); };
+
+// XMLHttpRequest as the upload uses it: the test answers each request.
+class FakeXhr {
+  static sent: FakeXhr[] = [];
+  static onSend: ((xhr: FakeXhr) => void) | null = null;
+  upload: { onprogress: ((event: ProgressEvent) => void) | null } = { onprogress: null };
+  onload: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  status = 0; responseText = ""; method = ""; url = ""; body: unknown = null; aborted = false;
+  headers: Record<string, string> = {};
+  open(method: string, url: string): void { this.method = method; this.url = url; }
+  setRequestHeader(name: string, value: string): void { this.headers[name] = value; }
+  send(body: unknown): void { this.body = body; FakeXhr.sent.push(this); const handler = FakeXhr.onSend; if (handler) queueMicrotask(() => handler(this)); }
+  abort(): void { this.aborted = true; }
+  progress(loaded: number, total: number): void { this.upload.onprogress?.({ lengthComputable: true, loaded, total } as ProgressEvent); }
+  respond(status: number, body: unknown): void { this.status = status; this.responseText = typeof body === "string" ? body : JSON.stringify(body); this.onload?.(); }
+}
+function fakeXhr() { FakeXhr.sent = []; FakeXhr.onSend = null; vi.stubGlobal("XMLHttpRequest", FakeXhr); }
+
+afterEach(async () => {
+  vi.useRealTimers();
+  document.body.replaceChildren();
+  await flush();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe("care photo data", () => {
+  it("reads the limits from panel/info and never assumes them", () => {
+    expect(parseCarePhotoLimits(LIMITS)).toEqual(LIMITS);
+    expect(parseCarePhotoLimits({ per_entry: 6, per_plant: 50, total: 900 })).toEqual({ per_entry: 6, per_plant: 50, total: 900 });
+    for (const value of [undefined, null, {}, { per_entry: 0, per_plant: 1, total: 1 }, { per_entry: "4", per_plant: 100, total: 2000 }]) expect(parseCarePhotoLimits(value)).toBeNull();
+  });
+
+  it("keeps well-formed photo metadata only", () => {
+    expect(parseCarePhotos({ [hex(1)]: meta(1), [hex(2)]: { ...meta(2), w: 0 }, "bad-id": meta(3), [hex(4)]: { ...meta(4), thumbhash: "not base64!" } }))
+      .toEqual({ [hex(1)]: meta(1), [hex(4)]: { ...meta(4), thumbhash: null } });
+    expect(parseCarePhotos(undefined)).toEqual({});
+  });
+
+  it("accepts a note with photos and without text, and checks photo ids", () => {
+    const note = careEvent({ kind: "note", payload: { text: null }, photos: [hex(1)] });
+    expect(validCareEvent(note)).toBe(true);
+    expect(validCareEvent({ ...note, photos: undefined })).toBe(false);
+    expect(validCareEvent({ ...note, payload: { text: "" } })).toBe(false);
+    expect(validCareEvent(careEvent({ photos: [hex(1), hex(2)] }))).toBe(true);
+    expect(validCareEvent(careEvent({ photos: [] }))).toBe(false);
+    expect(validCareEvent(careEvent({ photos: [hex(1), hex(1)] }))).toBe(false);
+    expect(validCareEvent(careEvent({ photos: ["IMG_1"] }))).toBe(false);
+  });
+
+  it("asks for one photo at a time only in the old Android Companion app", () => {
+    const app = (version: string) => `Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP2A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/130.0 Mobile Safari/537.36 Home Assistant/${version}-full (Android 14; Pixel 8)`;
+    expect(allowsMultiplePick(app("2026.10.4"))).toBe(false);
+    expect(allowsMultiplePick(app("2025.12.0"))).toBe(false);
+    expect(allowsMultiplePick(app("2026.11.1"))).toBe(true);
+    expect(allowsMultiplePick(app("2027.1.0"))).toBe(true);
+    expect(allowsMultiplePick("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36")).toBe(true);
+    expect(allowsMultiplePick("Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 Home Assistant/2026.10 (io.robbie.HomeAssistant; build:2026.1000; iOS 18.1.0)")).toBe(true);
+    expect(allowsMultiplePick("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36")).toBe(true);
+  });
+
+  it("announces progress in steps of 25 % and names the free space in MB", () => {
+    expect([0, 0.1, 0.24, 0.25, 0.49, 0.6, 0.99, 1].map(announcedProgress)).toEqual([0, 0, 0, 0.25, 0.25, 0.5, 0.75, 1]);
+    expect(freeMegabytes(ENGLISH, 640 * 1024 * 1024 + 5)).toBe("640");
+    expect(freeMegabytes(createLocalizer({ language: "de" }), 0.5 * 1024 * 1024)).toBe("0");
+  });
+
+  it("explains limits by their scope and the proxy refusal", () => {
+    const text = (code: string, details: Record<string, unknown> = {}) => carePhotoError(ENGLISH, new ApiError(code, "x", details), () => "fallback");
+    expect(text("photo_limit", { scope: "entry", max: 6 })).toBe("This entry already has 6 photos, the most it can hold.");
+    expect(text("photo_limit", { scope: "plant", max: 100 })).toContain("This plant already has 100 photos");
+    expect(text("photo_limit", { scope: "total", max: 2000 })).toMatch(/^Smart Plants already stores 2,?000 photos/);
+    expect(text("upload_too_large")).toBe("The photo is larger than your proxy allows (NGINX add-on: 1 MB by default).");
+    expect(text("photo_too_large")).toBe("The photo is larger than Home Assistant accepts.");
+    expect(text("upload_timeout")).toBe("Upload timed out.");
+    expect(text("disk_low", { override_allowed: false, free_bytes: 1 })).toContain("too little free disk space");
+    expect(text("revision_conflict")).toBe("fallback");
+  });
+});
+
+describe("uploading a care photo", () => {
+  const plant = (): PlantRecord => ({ ...structuredClone(sample), revision: 3, care_events: [careEvent({ photos: [hex(1)] })] });
+  const reply = () => ({ plant: plant(), event: careEvent({ photos: [hex(1)] }), care_photos: { [hex(1)]: meta(1) } });
+
+  it("posts the photo with its revision and reports the progress", async () => {
+    fakeXhr();
+    const progress: number[] = [];
+    const upload = api.uploadCarePhoto(harness().hass, "plant-1", EVENT_ID, 2, webp(), { onProgress: fraction => progress.push(fraction), allowLowDisk: true });
+    const xhr = FakeXhr.sent[0]!;
+    expect(xhr.method).toBe("POST");
+    expect(xhr.url).toBe(`/api/smart_plants/plants/plant-1/care/${EVENT_ID}/photos?expected_revision=2&allow_low_disk=1`);
+    expect(xhr.headers).toEqual({ Authorization: "Bearer test-token", "Content-Type": "image/webp" });
+    xhr.progress(40, 100); xhr.progress(100, 100);
+    xhr.respond(200, reply());
+    const result = await upload;
+    expect(progress).toEqual([0.4, 1]);
+    expect(result.plant.revision).toBe(3);
+    expect(result.event.photos).toEqual([hex(1)]);
+    expect(result.carePhotos).toEqual({ [hex(1)]: meta(1) });
+  });
+
+  it("gives up after the timeout without progress, which each progress event restarts", async () => {
+    fakeXhr(); vi.useFakeTimers();
+    const upload = api.uploadCarePhoto(harness().hass, "plant-1", EVENT_ID, 2, webp(), { timeoutMs: 1000 });
+    const failed = expect(upload).rejects.toMatchObject({ code: "upload_timeout" });
+    const xhr = FakeXhr.sent[0]!;
+    await vi.advanceTimersByTimeAsync(900); xhr.progress(10, 100);
+    await vi.advanceTimersByTimeAsync(900);
+    expect(xhr.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(200);
+    await failed;
+    expect(xhr.aborted).toBe(true);
+  });
+
+  it("stops when the page lets go of it", async () => {
+    fakeXhr();
+    const abort = new AbortController();
+    const upload = api.uploadCarePhoto(harness().hass, "plant-1", EVENT_ID, 2, webp(), { signal: abort.signal });
+    abort.abort();
+    await expect(upload).rejects.toMatchObject({ name: "AbortError" });
+    expect(FakeXhr.sent[0]!.aborted).toBe(true);
+  });
+
+  it("maps a proxy's 413 page, the server's own 413 and the error details", async () => {
+    fakeXhr();
+    const attempt = async (status: number, body: unknown) => {
+      const upload = api.uploadCarePhoto(harness().hass, "plant-1", EVENT_ID, 2, webp());
+      FakeXhr.sent.at(-1)!.respond(status, body);
+      return upload.catch((error: unknown) => error as ApiError);
+    };
+    expect((await attempt(413, "<html><h1>413 Request Entity Too Large</h1></html>") as ApiError).code).toBe("upload_too_large");
+    expect((await attempt(413, { error: { code: "invalid_format", message: "upload exceeds" } }) as ApiError).code).toBe("photo_too_large");
+    const limit = await attempt(400, { error: { code: "photo_limit", message: "care photo limit reached", scope: "plant", max: 100 } }) as ApiError;
+    expect([limit.code, limit.details]).toEqual(["photo_limit", { scope: "plant", max: 100 }]);
+    const disk = await attempt(507, { error: { code: "disk_low", message: "little free space", free_bytes: 671088640, override_allowed: true } }) as ApiError;
+    expect([disk.code, disk.details]).toEqual(["disk_low", { free_bytes: 671088640, override_allowed: true }]);
+    expect((await attempt(400, { error: { code: "invalid_format", message: "bad" } }) as ApiError).code).toBe("invalid_image");
+    expect((await attempt(200, { plant: { ...plant(), id: "other" }, event: careEvent(), care_photos: {} }) as ApiError).code).toBe("invalid_response");
+  });
+});
+
+describe("a care photo thumbnail", () => {
+  it("downloads its photo once near the screen and never again for the same photo", async () => {
+    const visibility = manualVisibility();
+    const fetch = vi.fn(async (url: string, init?: RequestInit) => { void url; void init; return new Response(new Blob(["x"], { type: "image/webp" })); });
+    vi.stubGlobal("fetch", fetch);
+    const revoke = vi.spyOn(URL, "revokeObjectURL");
+    const photo = document.createElement("sp-care-photo") as SpCarePhoto;
+    Object.assign(photo, { hass: harness().hass, plantId: "plant-1", eventId: EVENT_ID, photoId: hex(1), version: meta(1).v, thumbhash: THUMBHASH, variant: "thumb" });
+    document.body.append(photo); await settle(photo);
+    expect(fetch).not.toHaveBeenCalled();
+    // Until the photo is there, its tile shows the ThumbHash colours.
+    expect(photo.shadowRoot!.querySelector<HTMLElement>(".box")!.style.backgroundColor).not.toBe("");
+    visibility.showAll(); await flush();
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([`/api/smart_plants/plants/plant-1/care/${EVENT_ID}/photos/${hex(1)}?size=thumb&v=${meta(1).v}`]);
+    // Lit renders again with the same photo: nothing new is fetched.
+    photo.requestUpdate(); Object.assign(photo, { thumbhash: THUMBHASH, version: meta(1).v }); await settle(photo); await flush();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    // A new copy of the photo (new content hash) is fetched once.
+    photo.version = meta(2).v; await settle(photo); visibility.showAll(); await flush();
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(revoke).toHaveBeenCalledTimes(1);
+    // Leaving the page frees the object URL.
+    photo.remove(); await flush();
+    expect(revoke).toHaveBeenCalledTimes(2);
+  });
+
+  it("aborts a download still running when it leaves the page", async () => {
+    let signal: AbortSignal | undefined;
+    vi.stubGlobal("fetch", vi.fn((_url: string, init?: RequestInit) => { signal = init?.signal ?? undefined; return new Promise<Response>(() => undefined); }));
+    const photo = document.createElement("sp-care-photo") as SpCarePhoto;
+    Object.assign(photo, { hass: harness().hass, plantId: "plant-1", eventId: EVENT_ID, photoId: hex(1), version: meta(1).v, eager: true });
+    document.body.append(photo); await settle(photo); await flush();
+    expect(signal?.aborted).toBe(false);
+    photo.remove(); await flush();
+    expect(signal?.aborted).toBe(true);
+  });
+});
+
+// The plant page with a care history held by the test.
+function photoBackend(events: CareEvent[], photos: Record<string, ReturnType<typeof meta>> = {}) {
+  const plant: PlantRecord = { ...structuredClone(sample), care_events: events };
+  const summary = () => { const waterings = plant.care_events!.filter(e => e.kind === "watering"); return { watering_count: waterings.length, last_watered_at: waterings[0]?.occurred_at ?? null, last_watered_local_date: waterings[0]?.local_date ?? null }; };
+  const h = harness([plant], msg => {
+    switch (msg.type) {
+      case "smart_plants/panel/info": return { ...capabilities, care_photo_limits: LIMITS };
+      case "smart_plants/care/list": return { revision: plant.revision, events: structuredClone(plant.care_events), summary: summary(), care_photos: photos };
+      case "smart_plants/care/add": case "smart_plants/care/add_watering": {
+        const event = careEvent({ kind: msg.type === "smart_plants/care/add" ? msg.kind as CareEvent["kind"] : "watering", occurred_at: msg.occurred_at as string, local_date: String(msg.occurred_at).slice(0, 10),
+          payload: msg.type === "smart_plants/care/add" ? msg.payload as CareEvent["payload"] : { note: msg.note as string | null }, ...msg.type === "smart_plants/care/add_watering" ? { photos: [hex(7), hex(8)] } : {} });
+        plant.care_events = [event, ...plant.care_events!.filter(e => e.id !== event.id)]; plant.revision++;
+        return { plant: structuredClone(plant), event, summary: summary(), care_photos: {} };
+      }
+      case "smart_plants/care/delete": {
+        plant.care_events = plant.care_events!.filter(e => e.id !== msg.event_id); plant.revision++;
+        return { plant: structuredClone(plant), summary: summary() };
+      }
+      default: return undefined;
+    }
+  });
+  // Each upload adds the photo to the entry, one revision later.
+  const uploadReply = (xhr: FakeXhr) => {
+    const revision = Number(new URL(xhr.url, "http://localhost").searchParams.get("expected_revision"));
+    if (revision !== plant.revision) { xhr.respond(409, { error: { code: "revision_conflict" } }); return; }
+    const id = hex(100 + FakeXhr.sent.length);
+    const event = plant.care_events![0]!;
+    event.photos = [...event.photos ?? [], id]; plant.revision++;
+    photos[id] = meta(100 + FakeXhr.sent.length);
+    xhr.progress(50, 100);
+    xhr.respond(200, { plant: structuredClone(plant), event: structuredClone(event), care_photos: { [id]: photos[id] } });
+  };
+  return { h, plant, uploadReply };
+}
+const mount = async (h: ReturnType<typeof harness>) => { const panel = new SmartPlantsPanel(); panel.hass = h.hass; document.body.append(panel); await settle(panel); return panel; };
+const root = (panel: SmartPlantsPanel) => panel.shadowRoot!;
+async function pick(panel: SmartPlantsPanel, files: File[]) {
+  const input = root(panel).querySelector<HTMLInputElement>("#care-form .photo-add input[type=file]")!;
+  Object.defineProperty(input, "files", { configurable: true, value: files });
+  input.dispatchEvent(new Event("change")); await flush(); await settle(panel);
+}
+const status = (panel: SmartPlantsPanel) => root(panel).querySelector("#care-form .photo-status")?.textContent?.trim() ?? "";
+
+describe("photos in the care form", () => {
+  it("uploads picked photos one after another with the revision of the previous reply", async () => {
+    fakeXhr(); vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
+    const { h, plant, uploadReply } = photoBackend([]);
+    FakeXhr.onSend = uploadReply;
+    const panel = await mount(h);
+    await click(panel, "Aloe"); await click(panel, "Care"); await click(panel, "Log care");
+    const input = root(panel).querySelector<HTMLInputElement>("#care-form .photo-add input[type=file]")!;
+    expect(input.multiple).toBe(true);
+    expect(input.hasAttribute("capture")).toBe(false);
+    expect(input.closest("label")?.textContent?.trim()).toBe("Add photo");
+    await pick(panel, [webp(), webp()]);
+    expect([...root(panel).querySelectorAll(".photo-previews [role=img]")].map(item => item.getAttribute("aria-label"))).toEqual(["Photo 1, not uploaded yet", "Photo 2, not uploaded yet"]);
+    expect(status(panel)).toBe("2 photos upload after the entry is saved.");
+    root(panel).querySelector<HTMLButtonElement>("button[aria-label='Remove photo 2']")!.click(); await settle(panel);
+    await pick(panel, [webp()]);
+    await click(panel, "Record care"); await flush(); await settle(panel);
+    const added = h.calls.filter(c => c.type === "smart_plants/care/add");
+    expect(added).toHaveLength(1);
+    expect(FakeXhr.sent.map(xhr => new URL(xhr.url, "http://localhost").searchParams.get("expected_revision"))).toEqual(["2", "3"]);
+    expect(plant.care_events![0]!.photos).toHaveLength(2);
+    expect(status(panel)).toBe("Watering saved with 2 photos.");
+    // The form stays open for the next entry, without the photos.
+    expect(root(panel).querySelector("#care-form")).not.toBeNull();
+    expect(root(panel).querySelector(".photo-previews")).toBeNull();
+  });
+
+  it("names a failed photo and uploads it again on Retry", async () => {
+    fakeXhr(); vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
+    const { h, uploadReply } = photoBackend([]);
+    let failOnce = true;
+    FakeXhr.onSend = xhr => { if (FakeXhr.sent.length === 2 && failOnce) { failOnce = false; xhr.respond(413, "<html>Request Entity Too Large</html>"); } else uploadReply(xhr); };
+    const panel = await mount(h);
+    await click(panel, "Aloe"); await click(panel, "Care"); await click(panel, "Log care");
+    await pick(panel, [webp(), webp()]);
+    await click(panel, "Record care"); await flush(); await settle(panel);
+    const alert = [...root(panel).querySelectorAll("#care-form [role=alert]")].map(item => item.textContent?.trim()).join(" ");
+    expect(alert).toContain("Watering is saved. Photo 2 of 2 couldn't be uploaded: The photo is larger than your proxy allows (NGINX add-on: 1 MB by default).");
+    await click(panel, "Retry upload"); await flush(); await settle(panel);
+    expect(FakeXhr.sent).toHaveLength(3);
+    expect(root(panel).querySelector("#care-form [role=alert]")).toBeNull();
+    expect(status(panel)).toBe("Watering saved with 2 photos.");
+  });
+
+  it("asks before using a low disk and then uploads with the override", async () => {
+    fakeXhr(); vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
+    const { h, uploadReply } = photoBackend([]);
+    FakeXhr.onSend = xhr => { if (!xhr.url.includes("allow_low_disk=1")) xhr.respond(507, { error: { code: "disk_low", message: "little free space", free_bytes: 640 * 1024 * 1024, override_allowed: true } }); else uploadReply(xhr); };
+    const panel = await mount(h);
+    await click(panel, "Aloe"); await click(panel, "Care"); await click(panel, "Log care");
+    await pick(panel, [webp(), webp()]);
+    await click(panel, "Record care"); await flush(); await settle(panel);
+    expect(root(panel).querySelector("#care-form .photo-alert")?.textContent).toContain("Low disk space (640 MB free). Upload anyway?");
+    await click(panel, "Upload"); await flush(); await settle(panel);
+    // "Upload" covers every photo of this entry: the second goes up without asking.
+    expect(FakeXhr.sent.map(xhr => xhr.url.includes("allow_low_disk=1"))).toEqual([false, true, true]);
+    expect(status(panel)).toBe("Watering saved with 2 photos.");
+  });
+
+  it("says when the disk is too full even for an override", async () => {
+    fakeXhr(); vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
+    const { h } = photoBackend([]);
+    FakeXhr.onSend = xhr => xhr.respond(507, { error: { code: "disk_low", message: "little free space", free_bytes: 100, override_allowed: false } });
+    const panel = await mount(h);
+    await click(panel, "Aloe"); await click(panel, "Care"); await click(panel, "Log care");
+    await pick(panel, [webp(), webp()]);
+    await click(panel, "Record care"); await flush(); await settle(panel);
+    expect(root(panel).querySelector("#care-form .photo-alert")?.textContent).toContain("2 of 2 photos couldn't be uploaded: There's too little free disk space");
+    // The rest are not tried once the disk said no.
+    expect(FakeXhr.sent).toHaveLength(1);
+  });
+});
+
+describe("photos in the care history", () => {
+  const withPhotos = careEvent({ photos: [hex(1), hex(2), hex(3)] });
+  const photos = { [hex(1)]: meta(1), [hex(2)]: meta(2), [hex(3)]: meta(3) };
+
+  it("shows thumbnails, the With photos chip and an Add photos item", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
+    const { h } = photoBackend([withPhotos, careEvent({ id: "0a3ad4c1-3a3b-4d1c-9fd3-2f3c7c0f4a11", occurred_at: "2026-11-01T10:00:00+01:00", local_date: "2026-11-01" })], photos);
+    const panel = await mount(h);
+    await click(panel, "Aloe");
+    // Recent care: one thumbnail with "+2".
+    const recent = root(panel).querySelector<HTMLButtonElement>("button.recent-thumb")!;
+    expect(recent.getAttribute("aria-label")).toBe("Open photo 1 of 3: Repotting on Nov 12, 2026");
+    expect(recent.textContent?.trim()).toBe("+2");
+    await click(panel, "Care");
+    expect([...root(panel).querySelectorAll(".care-history button.thumb")].map(b => b.getAttribute("aria-label"))).toEqual([
+      "Open photo 1 of 3: Repotting on Nov 12, 2026", "Open photo 2 of 3: Repotting on Nov 12, 2026", "Open photo 3 of 3: Repotting on Nov 12, 2026"]);
+    // Only one kind, but photos: the chip row shows, with the photo chip last.
+    const chips = [...root(panel).querySelectorAll(".fchip")].map(chip => chip.textContent?.trim());
+    expect(chips.at(-1)).toBe("With photos");
+    await click(panel, "With photos");
+    expect(root(panel).querySelectorAll(".care-history .li")).toHaveLength(1);
+    const item = [...root(panel).querySelectorAll<HTMLElement>("ha-dropdown-item")].find(i => i.getAttribute("value") === "add_photos")!;
+    expect(item.hasAttribute("disabled")).toBe(false);
+    expect([...item.parentElement!.querySelectorAll("ha-dropdown-item")][0]).toBe(item);
+  });
+
+  it("shows nothing new for entries without photos", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
+    const { h } = photoBackend([careEvent()]);
+    const panel = await mount(h);
+    await click(panel, "Aloe");
+    expect(root(panel).querySelector("button.recent-thumb, sp-care-photo")).toBeNull();
+    await click(panel, "Care");
+    expect(root(panel).querySelector(".fchip, .photo-grid")).toBeNull();
+  });
+
+  it("names the photo count before deleting an entry", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
+    const confirm = vi.fn(() => false); vi.stubGlobal("confirm", confirm);
+    const { h } = photoBackend([withPhotos], photos);
+    const panel = await mount(h);
+    await click(panel, "Aloe"); await click(panel, "Care");
+    await click(panel, "Delete repotting");
+    expect(confirm).toHaveBeenCalledWith("Delete this repotting record and its 3 photos? This cannot be undone.");
+    expect(h.calls.some(c => c.type === "smart_plants/care/delete")).toBe(false);
+  });
+
+  it("opens the viewer on a thumbnail and moves between the entry's photos", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
+    const { h } = photoBackend([withPhotos], photos);
+    const panel = await mount(h);
+    await click(panel, "Aloe"); await click(panel, "Care");
+    root(panel).querySelectorAll<HTMLButtonElement>(".care-history button.thumb")[1]!.click(); await settle(panel);
+    const viewer = root(panel).querySelector("sp-photo-viewer")!;
+    await settle(viewer);
+    const shadow = viewer.shadowRoot!;
+    expect(shadow.querySelector("h2")?.textContent).toBe("Repotting · Nov 12, 2026");
+    expect(shadow.querySelector(".position")?.textContent).toBe("Photo 2 of 3");
+    expect(shadow.querySelector(".caption")?.textContent).toBe("Fresh soil");
+    shadow.querySelector("dialog")!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); await settle(viewer);
+    expect(shadow.querySelector(".position")?.textContent).toBe("Photo 3 of 3");
+    expect(shadow.querySelector<HTMLButtonElement>("button[aria-label='Next photo']")!.disabled).toBe(true);
+    expect([...shadow.querySelectorAll("ha-dropdown-item")].map(item => item.textContent?.trim())).toEqual(["Download", "Remove photo"]);
+    shadow.querySelector<HTMLButtonElement>("button[aria-label='Close photo']")!.click(); await settle(panel);
+    expect(root(panel).querySelector("sp-photo-viewer")).toBeNull();
+  });
+});
+
+describe("undo with photos", () => {
+  it("asks first when the watering to undo took over photos", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
+    const { h } = photoBackend([]);
+    const panel = await mount(h);
+    const toasts: { message: string; action?: { action: () => void } }[] = [];
+    panel.addEventListener("hass-notification", e => toasts.push((e as CustomEvent<{ message: string; action?: { action: () => void } }>).detail));
+    await click(panel, "Aloe"); await click(panel, "Watered"); await settle(panel);
+    const undo = toasts.find(toast => toast.message === "Watering logged for Aloe")!.action!;
+    const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true); vi.stubGlobal("confirm", confirm);
+    undo.action(); await settle(panel);
+    expect(confirm).toHaveBeenLastCalledWith("Also removes 2 photos. Continue?");
+    expect(h.calls.some(c => c.type === "smart_plants/care/delete")).toBe(false);
+    undo.action(); await settle(panel); await settle(panel);
+    expect(h.calls.filter(c => c.type === "smart_plants/care/delete")).toHaveLength(1);
+  });
+});

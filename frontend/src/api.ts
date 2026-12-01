@@ -13,8 +13,9 @@ import type {
   HealthEvaluation, PlantPlacement, PlantSpecies, SensorSource,
   CareHistory, CareEvent, CareTaskInput, CareTaskChanges, CareTaskCompletion, RestPeriod,
   ArchivedPlantSummary, ArchivedPlantView, RestoreCheck, PhotoMeta, PhotoSize,
+  CarePhotos, CarePhotoSize,
 } from "./types.js";
-import { validPlant, validPlantList, validResponse, validState } from "./validation.js";
+import { validCareEvent, validPlant, validPlantList, validResponse, validState } from "./validation.js";
 import { parseOverview } from "./overview-model.js";
 import type { PlantOverview } from "./overview-model.js";
 import { parseStatistics } from "./history-model.js";
@@ -22,9 +23,13 @@ import type { HistoryPoint, StatisticsPeriod } from "./history-model.js";
 
 export class ApiError extends Error {
   public readonly code: string;
-  constructor(code: string, message: string) {
+  // Extra fields of the error reply, such as the `scope` and `max` of a
+  // photo limit or the `free_bytes` of a low disk.
+  public readonly details: Record<string, unknown>;
+  constructor(code: string, message: string, details: Record<string, unknown> = {}) {
     super(message);
     this.code = code;
+    this.details = details;
     this.name = "ApiError";
   }
 }
@@ -88,8 +93,9 @@ export interface UpdatePlantInput {
 }
 
 export const api = {
-  careHistory(hass: HomeAssistantLike, plantId: string): Promise<CareHistory> {
-    return send(hass, { type: "smart_plants/care/list", plant_id: plantId });
+  async careHistory(hass: HomeAssistantLike, plantId: string): Promise<CareHistory> {
+    const history = await send<CareHistory>(hass, { type: "smart_plants/care/list", plant_id: plantId });
+    return { ...history, care_photos: parseCarePhotos(history.care_photos) };
   },
   async addWatering(hass: HomeAssistantLike, plantId: string, revision: number, occurredAt: string, note: string | null): Promise<{ plant: PlantRecord; event: CareEvent }> {
     return send(hass, { type: "smart_plants/care/add_watering", plant_id: plantId, expected_revision: revision, occurred_at: occurredAt, note });
@@ -338,7 +344,8 @@ export const api = {
   },
 
   async archiveGet(hass: HomeAssistantLike, plantId: string): Promise<ArchivedPlantView> {
-    return (await send<{ plant: ArchivedPlantView }>(hass, { type: "smart_plants/archive/get", plant_id: plantId })).plant;
+    const result = await send<{ plant: ArchivedPlantView; care_photos?: unknown }>(hass, { type: "smart_plants/archive/get", plant_id: plantId });
+    return { ...result.plant, care_photos: parseCarePhotos(result.care_photos) };
   },
 
   async restoreCheck(hass: HomeAssistantLike, plantId: string): Promise<RestoreCheck> {
@@ -517,6 +524,88 @@ export const api = {
     return blob;
   },
 
+  // One photo of a care entry, as WebP: a thumbnail for the lists or the
+  // large copy for the viewer. `version` is the photo's content hash; with it
+  // the browser may keep the photo for good.
+  async fetchCarePhoto(
+    hass: HomeAssistantLike,
+    plantId: string,
+    eventId: string,
+    photoId: string,
+    version: string,
+    size: CarePhotoSize,
+    signal?: AbortSignal,
+  ): Promise<Blob> {
+    const init: RequestInit = { method: "GET", headers: authHeaders(hass), credentials: "same-origin" };
+    if (signal) init.signal = signal;
+    let response: Response;
+    try { response = await fetch(`${carePhotosPath(plantId, eventId)}/${encodeURIComponent(photoId)}?size=${size}&v=${encodeURIComponent(version)}`, init); }
+    catch (err: unknown) {
+      if (err instanceof DOMException && err.name === "AbortError") throw err;
+      throw new ApiError("unknown_error", "Photo request failed. Retry when connected.");
+    }
+    if (!response.ok) throw new ApiError(response.status === 404 ? "not_found" : "unknown_error", `HTTP ${response.status}`);
+    const blob = await response.blob();
+    if (blob.type !== "image/webp" || blob.size === 0) throw new ApiError("invalid_response", "The photo response is incompatible. Refresh and retry.");
+    return blob;
+  },
+
+  // Adds a photo to a care entry. Reports the upload's progress as a fraction,
+  // gives up after `timeoutMs` without progress or answer, and stops when
+  // `signal` aborts. With `allowLowDisk` the photo is saved even though the
+  // disk has little free space left.
+  uploadCarePhoto(
+    hass: HomeAssistantLike,
+    plantId: string,
+    eventId: string,
+    expectedRevision: number,
+    file: Blob,
+    options: CarePhotoUploadOptions = {},
+  ): Promise<CarePhotoResult> {
+    const url = `${carePhotosPath(plantId, eventId)}?expected_revision=${expectedRevision}${options.allowLowDisk ? "&allow_low_disk=1" : ""}`;
+    const timeoutMs = options.timeoutMs ?? CARE_PHOTO_UPLOAD_TIMEOUT_MS;
+    return new Promise<CarePhotoResult>((resolve, reject) => {
+      const XHR = globalThis.XMLHttpRequest;
+      const request = new XHR();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let done = false;
+      const finish = (action: () => void) => {
+        if (done) return;
+        done = true; clearTimeout(timer); options.signal?.removeEventListener("abort", onAbort);
+        action();
+      };
+      const arm = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => finish(() => { request.abort(); reject(new ApiError("upload_timeout", "The upload timed out.")); }), timeoutMs);
+      };
+      const onAbort = () => finish(() => { request.abort(); reject(new DOMException("The upload was cancelled.", "AbortError")); });
+      if (options.signal?.aborted) { reject(new DOMException("The upload was cancelled.", "AbortError")); return; }
+      options.signal?.addEventListener("abort", onAbort, { once: true });
+      request.open("POST", url);
+      for (const [name, value] of Object.entries(authHeaders(hass))) request.setRequestHeader(name, value);
+      if (file.type) request.setRequestHeader("Content-Type", file.type);
+      request.upload.onprogress = (event: ProgressEvent) => {
+        arm();
+        if (event.lengthComputable && event.total > 0) options.onProgress?.(Math.min(1, event.loaded / event.total));
+      };
+      request.onerror = () => finish(() => reject(new ApiError("unknown_error", "Photo upload failed. Retry when connected.")));
+      request.onload = () => finish(() => {
+        try { resolve(carePhotoReply(request.status, request.responseText, plantId, eventId)); }
+        catch (err) { reject(err); }
+      });
+      arm();
+      request.send(file);
+    });
+  },
+
+  async deleteCarePhoto(hass: HomeAssistantLike, plantId: string, eventId: string, photoId: string, expectedRevision: number): Promise<CarePhotoResult> {
+    let response: Response;
+    try {
+      response = await fetch(`${carePhotosPath(plantId, eventId)}/${encodeURIComponent(photoId)}?expected_revision=${expectedRevision}`, { method: "DELETE", headers: authHeaders(hass), credentials: "same-origin" });
+    } catch { throw new ApiError("unknown_error", "Photo request failed. Retry when connected."); }
+    return carePhotoReply(response.status, await response.text(), plantId, eventId);
+  },
+
   async uploadImage(
     hass: HomeAssistantLike,
     plantId: string,
@@ -570,6 +659,70 @@ export function parsePhotoMeta(value: unknown): PhotoMeta {
     if (IMAGE_ID.test(id) && typeof hash === "string" && hash.length <= 64 && THUMBHASH.test(hash)) meta[id] = { thumbhash: hash };
   }
   return meta;
+}
+
+// A care photo upload gives up after this long without progress or answer.
+export const CARE_PHOTO_UPLOAD_TIMEOUT_MS = 60_000;
+
+export interface CarePhotoUploadOptions {
+  signal?: AbortSignal;
+  onProgress?: (fraction: number) => void;
+  allowLowDisk?: boolean;
+  timeoutMs?: number;
+}
+// What adding or removing a care photo returns: the plant one revision later,
+// the changed entry and the metadata of its photos.
+export interface CarePhotoResult { plant: PlantRecord; event: CareEvent; carePhotos: CarePhotos }
+
+const carePhotosPath = (plantId: string, eventId: string) =>
+  `/api/smart_plants/plants/${encodeURIComponent(plantId)}/care/${encodeURIComponent(eventId)}/photos`;
+
+// HA hands the panel an ``auth`` object with ``accessToken``; without one the
+// request falls back to same-origin cookie auth (tests, older shells).
+function authHeaders(hass: HomeAssistantLike): Record<string, string> {
+  return hass.auth?.accessToken ? { Authorization: `Bearer ${hass.auth.accessToken}` } : {};
+}
+
+// Turns the answer to a care photo upload or removal into its result, or
+// throws an ApiError with the code and the details the panel explains.
+function carePhotoReply(status: number, text: string, plantId: string, eventId: string): CarePhotoResult {
+  let parsed: unknown = null;
+  if (text) { try { parsed = JSON.parse(text); } catch { parsed = null; } }
+  if (status < 200 || status >= 300) {
+    const error = typeof parsed === "object" && parsed !== null ? (parsed as { error?: unknown }).error : undefined;
+    const fields = typeof error === "object" && error !== null ? error as Record<string, unknown> : {};
+    const code = typeof fields.code === "string" ? fields.code : "unknown_error";
+    // A reverse proxy in front of Home Assistant (such as the NGINX add-on)
+    // refuses a large body with its own page; Home Assistant's own refusal
+    // carries a JSON error.
+    if (status === 413) throw new ApiError(typeof fields.code === "string" ? "photo_too_large" : "upload_too_large", "The photo is too large.");
+    const { code: _code, message: _message, ...details } = fields;
+    throw new ApiError(code === "invalid_format" ? "invalid_image" : code, "Photo request failed.", details);
+  }
+  const body = typeof parsed === "object" && parsed !== null ? parsed as Record<string, unknown> : {};
+  const plant = body.plant; const event = body.event;
+  if (!validPlant(plant) || (plant as PlantRecord).id !== plantId || !validCareEvent(event) || (event as CareEvent).id !== eventId) {
+    throw new ApiError("invalid_response", "The photo response is incompatible. Refresh before retrying.");
+  }
+  return { plant: plant as PlantRecord, event: event as CareEvent, carePhotos: parseCarePhotos(body.care_photos) };
+}
+
+// The `care_photos` of a reply: what is known about each photo, by photo id.
+// An entry that doesn't look right is left out; its photo then loads without
+// a preview and the viewer without its size.
+const CONTENT_HASH = /^[0-9a-f]{8,64}$/;
+export function parseCarePhotos(value: unknown): CarePhotos {
+  const photos: CarePhotos = {};
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return photos;
+  for (const [id, entry] of Object.entries(value)) {
+    if (!IMAGE_ID.test(id) || typeof entry !== "object" || entry === null) continue;
+    const { w, h, thumbhash, added_at: addedAt, v } = entry as Record<string, unknown>;
+    if (typeof w !== "number" || typeof h !== "number" || !Number.isInteger(w) || !Number.isInteger(h) || w < 1 || h < 1) continue;
+    if (typeof v !== "string" || !CONTENT_HASH.test(v) || typeof addedAt !== "string") continue;
+    const hash = typeof thumbhash === "string" && thumbhash.length <= 64 && THUMBHASH.test(thumbhash) ? thumbhash : null;
+    photos[id] = { w, h, thumbhash: hash, added_at: addedAt, v };
+  }
+  return photos;
 }
 
 // The automation entity IDs of a `search/related` result; other item types are ignored.

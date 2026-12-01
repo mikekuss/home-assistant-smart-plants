@@ -25,6 +25,38 @@ A **watering** keeps *Needs water* and *Too wet* off for 24 hours from the time 
 so the soil sensor can catch up and the fresh water can drain. A fertilizing, pruning or repotting entry also marks the matching care
 task as done.
 
+### Photos
+
+Any care entry can keep up to 4 photos, for example of a repotting or a pest check. A plant
+keeps up to 100 photos and Smart Plants up to 2,000 in all. The panel reads these limits from
+Home Assistant and says when one is reached.
+
+- **Add photos while logging:** select **Add photo** above **Record care**. This works for every
+  care type and for **Mark as done…** on a care task. On a phone, the phone's own chooser offers
+  the camera and the gallery; on a computer you can also drop photos on the form. Picked photos
+  show as previews you can remove before saving. They upload after the entry is saved, one after
+  another, with the progress in the form. The form stays open as before.
+- **Add photos later:** the entry's **⋮** menu has **Add photos**. It opens the entry in the form
+  with its photos.
+- **Remove a photo:** open it and select **⋮** > **Remove photo**, or remove it in the edit form and
+  save. Deleting an entry deletes its photos; the question before deleting says how many.
+  **Undo** after **Watered** or **Done** asks first when the entry has photos.
+- **View photos:** entries with photos show thumbnails in **Care history**, and the newest one in
+  **Recent care** on the **Overview** tab. A thumbnail opens the photos of that entry full screen:
+  previous and next by button, arrow keys or swiping, **Esc** closes. **⋮** > **Download** saves
+  the photo. The chip **With photos** shows only entries with photos.
+- **Notes:** a note you edit may drop its text once it has a photo. A new note needs its text,
+  because the photos upload after it is saved.
+- **Retired plants** keep their photos. Their page shows the thumbnails and the viewer, with
+  **Download** only, and counts the photos.
+
+The browser scales each photo to fit 950 KB before it uploads, so the NGINX add-on's default
+limit of 1 MB is enough. If a proxy still refuses a photo, the form says so and offers
+**Retry upload**; any photo that fails is named there. When Home Assistant has less than 1 GB
+of free disk space, the form asks "Low disk space (… MB free). Upload anyway?" once per entry.
+Below 200 MB no photo is saved. Photos are stored in Home Assistant's config folder, without
+location or camera data. Only administrators can see, add and remove care photos.
+
 ### Waterings from the soil moisture sensor
 
 Smart Plants can log a watering by itself when nobody presses **Watered**. Where it's on, a
