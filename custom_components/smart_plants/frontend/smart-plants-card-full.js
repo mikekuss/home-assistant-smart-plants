@@ -1969,7 +1969,9 @@ var je = {
 	"care_photos.archive_count": "Fotos: {count}",
 	"care_photos.undo_confirm_one": "Entfernt auch {count} Foto. Trotzdem?",
 	"care_photos.undo_confirm_other": "Entfernt auch {count} Fotos. Trotzdem?",
-	"care_photos.saved_as_note": "Das Foto wurde in einer Notiz gespeichert. Bearbeite diese Notiz, um sie zu ändern, und speichere die anderen Fotos dann erneut.",
+	"care_photos.discard": "Verwerfen",
+	"care_photos.note_unknown": "Ob die Notiz gespeichert wurde, ist nicht bekannt. Versuche es erneut, um sie fertigzustellen, oder verwirf sie.",
+	"care_photos.error_key_conflict": "Dieses Foto ist schon bei einem anderen Eintrag gespeichert und wurde deshalb weggelassen.",
 	"care_photos.note_label": "Notiz (optional mit Foto)",
 	"care.confirm_delete_photos_one": "Diesen Eintrag „{kind}“ und sein Foto löschen? Dies kann nicht rückgängig gemacht werden.",
 	"care.confirm_delete_photos_other": "Diesen Eintrag „{kind}“ und seine {count} Fotos löschen? Dies kann nicht rückgängig gemacht werden."
@@ -3361,7 +3363,9 @@ var je = {
 	"care_photos.archive_count": "Photos: {count}",
 	"care_photos.undo_confirm_one": "Also removes {count} photo. Continue?",
 	"care_photos.undo_confirm_other": "Also removes {count} photos. Continue?",
-	"care_photos.saved_as_note": "The photo was saved on a note. Edit that note to change it, then save the other photos again.",
+	"care_photos.discard": "Discard",
+	"care_photos.note_unknown": "It isn't known whether the note was saved. Retry to finish it, or discard it.",
+	"care_photos.error_key_conflict": "This photo is already saved with another entry, so it was left out.",
 	"care_photos.note_label": "Note (optional with a photo)",
 	"care.confirm_delete_photos_one": "Delete this {kind} record and its photo? This cannot be undone.",
 	"care.confirm_delete_photos_other": "Delete this {kind} record and its {count} photos? This cannot be undone."

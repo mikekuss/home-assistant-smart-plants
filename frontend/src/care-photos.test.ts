@@ -625,41 +625,99 @@ describe("uploads that may have been stored", () => {
     expect(status(panel)).toBe("Note saved with 1 photo.");
   });
 
-  it("applies the form's later text to a note stored by a lost try", async () => {
+  async function lostNote(options: { clamp?: boolean } = {}) {
     fakeXhr(); vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
-    const { h, plant, noteReply, uploadReply, lose } = photoBackend([]);
-    FakeXhr.onSend = xhr => { if (FakeXhr.sent.length === 1) lose.add(keyOf(xhr)!); if (isNoteUpload(xhr)) noteReply(xhr); else uploadReply(xhr); };
+    let failEdit = false;
+    const backend = photoBackend([], {}, { "smart_plants/care/edit": () => { if (!failEdit) return undefined; failEdit = false; throw { code: "storage_failed" }; } });
+    const { h, plant, noteReply, uploadReply, lose } = backend;
+    FakeXhr.onSend = xhr => {
+      if (FakeXhr.sent.length === 1) lose.add(keyOf(xhr)!);
+      if (isNoteUpload(xhr)) {
+        noteReply(xhr);
+        // The server moved the time back to its clock.
+        if (options.clamp && FakeXhr.sent.length === 1) plant.care_events![0]!.occurred_at = "2026-01-02T11:10:00+01:00";
+      } else uploadReply(xhr);
+    };
     const panel = await mount(h);
     await click(panel, "Aloe"); await click(panel, "Care"); await click(panel, "Log care");
     const select = root(panel).querySelector<HTMLSelectElement>("#care-form select")!;
     select.value = "note"; select.dispatchEvent(new Event("change")); await settle(panel);
+    const when = root(panel).querySelector<HTMLInputElement>("#care-form input[type=datetime-local]")!;
+    when.value = "2026-01-02T11:15"; when.dispatchEvent(new Event("input")); await settle(panel);
     await pick(panel, [webp(), webp()]);
     await click(panel, "Record care"); await flush(); await settle(panel);
-    const text = root(panel).querySelector<HTMLInputElement>("#care-form input[type=text]")!;
-    text.value = "Later text"; text.dispatchEvent(new Event("input")); await settle(panel);
-    await click(panel, "Record care"); await flush(); await settle(panel); await flush(); await settle(panel);
-    expect(isNoteUpload(FakeXhr.sent[1]!)).toBe(true);
-    expect(h.calls.filter(c => c.type === "smart_plants/care/edit").map(c => c.payload)).toEqual([{ text: "Later text" }]);
+    return { ...backend, panel, failNextEdit: () => { failEdit = true; } };
+  }
+
+  it("locks the form while it isn't known whether the note was saved", async () => {
+    const { panel, plant } = await lostNote();
     expect(plant.care_events).toHaveLength(1);
-    expect(plant.care_events![0]!.payload).toEqual({ text: "Later text" });
+    expect(root(panel).querySelector<HTMLFieldSetElement>("#care-form fieldset")!.disabled).toBe(true);
+    expect(root(panel).querySelector("#care-form .photo-alert")?.textContent).toContain("It isn't known whether the note was saved.");
+    expect([...root(panel).querySelectorAll("#care-form .photo-alert button")].map(b => b.textContent?.trim())).toEqual(["Discard", "Retry upload"]);
+    expect(root(panel).querySelector<HTMLButtonElement>(".care-history .li ha-dropdown button")!.disabled).toBe(true);
+  });
+
+  it("goes on with the same note after Retry when its edit failed", async () => {
+    const { panel, h, plant, failNextEdit } = await lostNote({ clamp: true });
+    failNextEdit();
+    // Retry finds the note with the same key; its moved time is set back,
+    // which fails once.
+    await click(panel, "Retry upload"); await flush(); await settle(panel);
+    expect(h.calls.filter(c => c.type === "smart_plants/care/edit")).toHaveLength(1);
+    expect(plant.care_events).toHaveLength(1);
+    expect(root(panel).querySelector<HTMLFieldSetElement>("#care-form fieldset")!.disabled).toBe(false);
+    // Saving again edits that note and uploads the second photo: no new note.
+    await click(panel, "Record care"); await flush(); await settle(panel); await flush(); await settle(panel);
+    const edits = h.calls.filter(c => c.type === "smart_plants/care/edit");
+    expect(edits).toHaveLength(2);
+    expect(new Set(edits.map(c => c.event_id))).toEqual(new Set([plant.care_events![0]!.id]));
+    expect(h.calls.some(c => c.type === "smart_plants/care/add")).toBe(false);
+    expect(FakeXhr.sent.filter(isNoteUpload)).toHaveLength(2);
+    expect(plant.care_events).toHaveLength(1);
+    expect(plant.care_events![0]!.occurred_at).toBe("2026-01-02T11:15:00+01:00");
     expect(plant.care_events![0]!.photos).toHaveLength(2);
   });
 
-  it("says the photo is on a note when the kind changed after a lost try", async () => {
+  it("deletes a note that was saved after all when the form is discarded", async () => {
+    const { panel, h, plant } = await lostNote();
+    const note = plant.care_events![0]!;
+    const fetch = vi.fn(async (url: string) => {
+      void url;
+      return Response.json({ plant: structuredClone(plant), event: structuredClone(note), care_photos: {} });
+    });
+    vi.stubGlobal("fetch", fetch);
+    const confirm = vi.fn(() => true); vi.stubGlobal("confirm", confirm);
+    await click(panel, "Discard"); await flush(); await settle(panel);
+    expect(String(fetch.mock.calls[0]![0])).toMatch(/\/care\/photos\?photo_key=[0-9a-f]{32}&replay_only=1$/);
+    expect(confirm).toHaveBeenCalledWith("Delete this note record and its photo? This cannot be undone.");
+    expect(h.calls.filter(c => c.type === "smart_plants/care/delete").map(c => c.event_id)).toEqual([note.id]);
+    expect(root(panel).querySelector(".photo-previews")).toBeNull();
+    expect(root(panel).querySelector<HTMLFieldSetElement>("#care-form fieldset")!.disabled).toBe(false);
+  });
+
+  it("starts over when a discarded note was never saved", async () => {
+    const { panel, h } = await lostNote();
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: { code: "not_found" } }, { status: 404 })));
+    const confirm = vi.fn(() => true); vi.stubGlobal("confirm", confirm);
+    await click(panel, "Discard"); await flush(); await settle(panel);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(h.calls.some(c => c.type === "smart_plants/care/delete")).toBe(false);
+    expect(root(panel).querySelector(".photo-previews")).toBeNull();
+  });
+
+  it("leaves out a photo whose key another entry holds", async () => {
     fakeXhr(); vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
-    const { h, plant, noteReply, uploadReply, lose } = photoBackend([]);
-    FakeXhr.onSend = xhr => { if (FakeXhr.sent.length === 1) lose.add(keyOf(xhr)!); if (isNoteUpload(xhr)) noteReply(xhr); else uploadReply(xhr); };
+    const { h, plant, uploadReply } = photoBackend([]);
+    FakeXhr.onSend = xhr => { if (FakeXhr.sent.length === 1) xhr.respond(409, { error: { code: "photo_key_conflict", message: "the photo key is in use" } }); else uploadReply(xhr); };
     const panel = await mount(h);
     await click(panel, "Aloe"); await click(panel, "Care"); await click(panel, "Log care");
-    const select = () => root(panel).querySelector<HTMLSelectElement>("#care-form select")!;
-    select().value = "note"; select().dispatchEvent(new Event("change")); await settle(panel);
-    await pick(panel, [webp()]);
+    await pick(panel, [webp(), webp()]);
     await click(panel, "Record care"); await flush(); await settle(panel);
-    select().value = "watering"; select().dispatchEvent(new Event("change")); await settle(panel);
-    await click(panel, "Record care"); await flush(); await settle(panel);
-    expect(h.calls.some(c => c.type === "smart_plants/care/add")).toBe(false);
-    expect(plant.care_events!.map(e => e.kind)).toEqual(["note"]);
-    expect(status(panel)).toBe("The photo was saved on a note. Edit that note to change it, then save the other photos again.");
+    expect(root(panel).querySelector("#care-form [role=alert]")?.textContent).toContain("already saved with another entry");
+    expect(plant.care_events![0]!.photos).toHaveLength(1);
+    expect(root(panel).querySelector(".photo-previews")).toBeNull();
+    expect(root(panel).querySelector("#care-form .photo-alert")).toBeNull();
   });
 });
 

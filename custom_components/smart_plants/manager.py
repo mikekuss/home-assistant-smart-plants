@@ -1474,8 +1474,10 @@ class SmartPlantsManager:
                 ),
             )
             change = await self._async_publish_plant_change(current, updated)
-        # The entry's photos go with it, once no saved entry names them.
-        await self._async_remove_care_photo_files(current.id, existing.photos)
+            # The entry's photos go with it, once no saved entry names them;
+            # under the lock, so a re-upload with the same key can't come in
+            # between and lose its file.
+            await self._async_remove_care_photo_files(current.id, existing.photos)
         await self._dispatch_event(change)
         return updated
 
@@ -4151,6 +4153,24 @@ class SmartPlantsManager:
             holds=lambda event: event.kind == "note",
         )
 
+    def photo_note_for_key(
+        self, plant_id: str, photo_key: str
+    ) -> tuple[PlantRecord, CareEvent]:
+        """
+        Return the plant and its note that hold the photo with ``photo_key``.
+
+        For a client that lost the answer to a note upload and wants to know
+        whether the note was stored, without storing one. An unknown key is
+        not found; a key held by anything else is a conflict.
+        """
+        self._raise_if_unavailable()
+        stored = self._stored_under_key(
+            plant_id, photo_key, lambda event: event.kind == "note"
+        )
+        if stored is None:
+            raise SmartPlantsCarePhotoNotFoundError(photo_key)
+        return stored
+
     def _care_photo_holder(self, photo_id: str) -> tuple[str, CareEvent] | None:
         """Return the plant id and the entry that name a care photo, if any."""
         records: Iterable[PlantRecord | ArchivedPlant] = (
@@ -4344,7 +4364,9 @@ class SmartPlantsManager:
                 kind="plant_updated", plant=updated, previous=current
             )
             self._prepare_event(change)
-        await self._async_remove_care_photo_files(current.id, (photo_id,))
+            # Under the lock, so a re-upload with the same key can't come in
+            # between and lose its file.
+            await self._async_remove_care_photo_files(current.id, (photo_id,))
         await self._dispatch_event(change)
         return updated, edited
 
@@ -4437,14 +4459,20 @@ class SmartPlantsManager:
             _LOGGER.debug("Smart Plants could not cache a smaller care photo copy")
             return
         # The photo may have been removed while its copy was made.
-        if photo_id not in referenced_care_photo_ids(self._snapshot):
+        async with self._mutation_lock:
             await self._async_remove_care_photo_files(plant_id, (photo_id,))
 
     async def _async_remove_care_photo_files(
         self, plant_id: str, photo_ids: Iterable[str]
     ) -> None:
-        """Remove care photos no entry names any more; never raises."""
-        photo_ids = tuple(photo_ids)
+        """
+        Remove care photos no entry names any more; never raises.
+
+        A photo an entry names again (a re-upload with the same key) is kept.
+        Callers hold the mutation lock, so no upload stores one in between.
+        """
+        referenced = referenced_care_photo_ids(self._snapshot)
+        photo_ids = tuple(item for item in photo_ids if item not in referenced)
         if not photo_ids:
             return
         for photo_id in photo_ids:

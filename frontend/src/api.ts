@@ -595,6 +595,18 @@ export const api = {
     });
   },
 
+  // Asks whether a note holds the photo with `photoKey`, without storing
+  // anything: the note, or not_found.
+  async findPhotoNote(hass: HomeAssistantLike, plantId: string, photoKey: string): Promise<CarePhotoResult> {
+    let response: Response;
+    try {
+      response = await fetch(`/api/smart_plants/plants/${encodeURIComponent(plantId)}/care/photos?photo_key=${photoKey}&replay_only=1`, { method: "POST", headers: authHeaders(hass), credentials: "same-origin" });
+    } catch { throw new ApiError("unknown_error", "Photo request failed. Retry when connected."); }
+    const result = carePhotoReply(response.status, await response.text(), plantId, null);
+    if (result.event.kind !== "note") throw new ApiError("invalid_response", "The photo response is incompatible. Refresh before retrying.");
+    return result;
+  },
+
   async deleteCarePhoto(hass: HomeAssistantLike, plantId: string, eventId: string, photoId: string, expectedRevision: number): Promise<CarePhotoResult> {
     let response: Response;
     try {

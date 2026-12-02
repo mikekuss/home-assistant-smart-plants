@@ -60,7 +60,10 @@ plant) already names a photo with that id, the upload was stored before:
 nothing is decoded or stored, the revision is not checked, and the reply is
 200 with that entry as it is now. An id named by another plant or entry, or
 by a plant photo, is 409 ``photo_key_conflict``; a malformed key is
-``invalid_format``. Two requests with one key store one photo.
+``invalid_format``. Two requests with one key store one photo. With
+``replay_only=1`` and a ``photo_key``, the note endpoint stores nothing and
+reads no body: it answers 200 with the note of the plant that holds the
+photo, or 404 ``not_found`` when no photo has that key.
 
 The changes reply ``{"plant", "event", "care_photos"}``. All of them are
 admin-only, like the care log; a retired plant's entries are read-only, so
@@ -469,6 +472,13 @@ ERR_PHOTO_KEY_CONFLICT = "photo_key_conflict"
 _PHOTO_KEY_RE = re.compile(r"^[0-9a-f]{32}$")
 
 
+def _required_photo_key(request: web.Request) -> str:
+    key = _photo_key(request)
+    if key is None:
+        raise SmartPlantsValidationError("replay_only needs a photo_key")
+    return key
+
+
 def _photo_key(request: web.Request) -> str | None:
     """Return the request's ``photo_key``, checked, or ``None`` without one."""
     key = request.query.get("photo_key")
@@ -820,6 +830,8 @@ class SmartPlantsCarePhotoNoteView(HomeAssistantView):
         manager = _current_manager(hass)
         if manager is None:
             return _not_loaded_response()
+        if request.query.get("replay_only") == "1":
+            return await self._replay(manager, request, plant_id)
         declared_length = request.content_length
         if (
             declared_length is not None
@@ -862,6 +874,22 @@ class SmartPlantsCarePhotoNoteView(HomeAssistantView):
         if created:
             response.set_status(HTTPStatus.CREATED)
         return response
+
+    async def _replay(
+        self, manager: SmartPlantsManager, request: web.Request, plant_id: str
+    ) -> web.Response:
+        """Answer whether a note holds the photo with the key; never store."""
+        try:
+            plant, event = manager.photo_note_for_key(
+                plant_id, _required_photo_key(request)
+            )
+        except Exception as err:
+            reply = _care_photo_error(err, "photo note lookup")
+            if reply is not None:
+                return reply
+            _LOGGER.exception("Unhandled error in photo note lookup")
+            return _unknown_error()
+        return _care_photo_reply(manager, plant, event)
 
 
 def async_register(hass: HomeAssistant) -> None:

@@ -48,8 +48,11 @@ Home Assistant and says when one is reached.
   the photo. The chip **With photos** shows only entries with photos.
 - **Notes:** a note with a photo needs no text. A new note without text is saved together with
   its first photo, so if that photo can't be uploaded, no note is saved and the form keeps
-  everything for **Retry upload**. A note without text keeps at least one photo; to remove the
-  last one, add a text or delete the note.
+  everything for **Retry upload**. If the connection drops while that photo uploads, it isn't
+  known whether the note was saved: the form stays locked and offers **Retry upload**, which
+  finishes the same note, or **Discard**, which offers to delete the note if it was saved. A
+  note without text keeps at least one photo; to remove the last one, add a text or delete the
+  note.
 - **Retired plants** keep their photos. Their page shows the thumbnails and the viewer, with
   **Download** only, and counts the photos.
 

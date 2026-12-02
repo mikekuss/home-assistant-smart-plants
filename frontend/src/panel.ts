@@ -398,9 +398,13 @@ export class SmartPlantsPanel extends LitElement {
   // The entry whose photos may go on a low disk; the next entry asks again.
   private _lowDiskEntry: string | null = null;
   private _uploadAbort: AbortController | undefined;
-  // The key of a photo that may have been stored with a new note although
-  // its answer was lost: the next save sends it to the note endpoint again.
-  private _pendingNote: string | null = null;
+  // The key of a new note's first photo whose upload ended without a clear
+  // answer: the note may or may not exist. The form is locked until Retry
+  // finishes the note or Discard clears it.
+  @state() private _notePending: string | null = null;
+  // The note this save created or found, until the save completes: Retry
+  // goes on with it instead of creating another.
+  private _savedNote: string | null = null;
   // Changes with each new form (closed, reopened, another entry); a save
   // that belongs to an older form stops at its next step.
   private _formGen = 0;
@@ -1180,7 +1184,7 @@ export class SmartPlantsPanel extends LitElement {
   }
   private _clearPicked(): void {
     for (const photo of this._carePicked) URL.revokeObjectURL(photo.url);
-    this._carePicked = []; this._photoDrop = false; this._pendingNote = null;
+    this._carePicked = []; this._photoDrop = false; this._notePending = null; this._savedNote = null;
   }
   private _clearPhotoRetry(): void {
     for (const photo of this._photoRetry?.photos ?? []) URL.revokeObjectURL(photo.url);
@@ -1303,11 +1307,17 @@ export class SmartPlantsPanel extends LitElement {
     const keep = (message: string, uncertain: boolean): UploadRun => {
       if (this._uploadAbort === abort) this._uploadAbort = undefined;
       for (const item of run) this._updatePhoto(item.key, { status: "picked", progress: 0, announced: 0, position: 0 });
-      // The first photo may have been stored with its note although the
-      // answer was lost; the next try sends it to the note endpoint again.
-      if (uncertain && typeof target !== "string") this._pendingNote = run[0]!.photoKey;
+      // The note may have been stored although its answer was lost: the
+      // form waits, locked, for Retry or Discard.
+      if (uncertain && typeof target !== "string") this._notePending = run[0]!.photoKey;
       this._photoStatus = ""; this._photoAlert = message; this._formRetry = true;
       return { plant, event, uploaded: 0, aborted: false };
+    };
+    // A photo whose key another entry holds can't go here; it leaves the form.
+    const dropConflict = (photo: PickedPhoto, message: string) => {
+      URL.revokeObjectURL(photo.url);
+      this._carePicked = this._carePicked.filter(item => item.key !== photo.key);
+      this._photoAlert = message;
     };
     for (const photo of run) {
       if (abort.signal.aborted || gen !== this._formGen) return stopped();
@@ -1322,7 +1332,7 @@ export class SmartPlantsPanel extends LitElement {
           // The note exists now; the rest of its photos go to it, and a low
           // disk accepted for it holds for them.
           if (this._lowDiskEntry === NEW_NOTE) this._lowDiskEntry = result.event.id;
-          this._pendingNote = null;
+          this._notePending = null; this._savedNote = result.event.id;
           target = result.event.id;
         }
         if (this._careHistory) this._careHistory = { ...this._careHistory, care_photos: { ...this._careHistory.care_photos, ...result.carePhotos } };
@@ -1330,7 +1340,13 @@ export class SmartPlantsPanel extends LitElement {
       } catch (e) {
         if (abort.signal.aborted || gen !== this._formGen) return stopped();
         const message = carePhotoError(l, e, error => this._friendly(error));
-        // Nothing was created: the form keeps the note and its photos.
+        if (e instanceof ApiError && e.code === "photo_key_conflict") {
+          dropConflict(photo, message);
+          if (typeof target !== "string") { if (this._uploadAbort === abort) this._uploadAbort = undefined; this._photoStatus = ""; return { plant, event, uploaded: 0, aborted: false }; }
+          continue;
+        }
+        // Nothing was created, or it is not known: the form keeps the note
+        // and its photos.
         if (typeof target !== "string") return keep(message, e instanceof ApiError && (e.code === "upload_timeout" || e.code === "unknown_error"));
         reason ||= message;
         failed.push({ ...photo, status: "failed", error: message });
@@ -1343,6 +1359,7 @@ export class SmartPlantsPanel extends LitElement {
       ? l.t("care_photos.failed", { kind, index: failed[0]!.position, count: total, reason })
       : l.t("care_photos.failed_many", { kind, failed: failed.length, count: total, reason });
     if (failed.length && options.keepOnFailure && !uploaded) return keep(message, false);
+    if (!failed.length && uploaded < run.length && this._photoAlert) { this._photoStatus = ""; return { plant, event, uploaded, aborted: false }; }
     // Failed photos leave the form for the retry line; the others are done.
     const failedKeys = new Set(failed.map(photo => photo.key));
     const previous = this._photoRetry;
@@ -1465,7 +1482,8 @@ export class SmartPlantsPanel extends LitElement {
       waiting && this._careRemoved.size ? l.t("care_photos.removed_on_save") : "",
     ].filter(Boolean).join(" ");
     return html`<p class="small photo-status" role="status">${status}</p>
-      ${this._photoAlert && this._formRetry ? html`<div class="photo-alert" role="alert"><p>${this._photoAlert}</p>
+      ${this._photoAlert && this._formRetry ? html`<div class="photo-alert" role="alert"><p>${this._photoAlert}${this._notePending ? ` ${l.t("care_photos.note_unknown")}` : ""}</p>
+        ${this._notePending ? html`<button type="button" class="btn text sm" ?disabled=${this._formBusy || this._blocked || !!this._conflict} @click=${() => { const plant = this._view.kind === "detail" ? this._plantById(this._view.plantId) : undefined; if (plant) void this._discardPendingNote(plant); }}>${l.t("care_photos.discard")}</button>` : nothing}
         <button type="button" class="btn tonal sm" ?disabled=${this._formBusy || this._blocked || !!this._conflict} @click=${() => { const plant = this._view.kind === "detail" ? this._plantById(this._view.plantId) : undefined; if (plant) void this._saveCare(plant); }}>${l.t("care_photos.retry")}</button></div>`
         : this._photoAlert ? html`<p class="error" role="alert">${this._photoAlert}</p>` : nothing}
       ${question ? html`<div class="photo-alert" role="alert"><p>${l.t("care_photos.low_disk", { free: freeMegabytes(l, question.free) })}</p>
@@ -1491,7 +1509,8 @@ export class SmartPlantsPanel extends LitElement {
     const picked = this._carePicked.filter(photo => photo.status !== "done");
     // A note may consist of its photos alone. A new one is then created
     // together with its first photo.
-    const photoOnly = this._careKind === "note" && !this._careTaskId && (edited ? photoCount(edited) - removed.length : 0) + picked.length > 0;
+    const savedNote = !edited && this._savedNote ? this._careHistory?.events.find(event => event.id === this._savedNote) : undefined;
+    const photoOnly = this._careKind === "note" && !this._careTaskId && (edited ? photoCount(edited) - removed.length : photoCount(savedNote)) + picked.length > 0;
     const payload = this._carePayload(photoOnly);
     const note = typeof payload.note === "string" ? payload.note : null;
     if (this._careKind !== "note" && note && !withinChars(note, 500)) {
@@ -1515,9 +1534,6 @@ export class SmartPlantsPanel extends LitElement {
     if (picked.length) this._clearPhotoRetry();
     const gen = this._formGen;
     const live = () => { if (gen !== this._formGen) throw new DOMException("The form was closed.", "AbortError"); };
-    // A photo that may already be on a new note goes to the note endpoint
-    // again with its key, whatever the form says now.
-    const pending = !edited ? picked.find(photo => photo.photoKey === this._pendingNote) : undefined;
     let complete = true;
     await this._mutate(async () => {
       try {
@@ -1526,28 +1542,30 @@ export class SmartPlantsPanel extends LitElement {
           complete = result.complete;
           return result.plant;
         }
-        if (pending || (kind === "note" && payload.text === null)) {
-          const first = pending ?? picked[0]!;
-          const rest = picked.filter(photo => photo !== first);
-          const text = kind === "note" && typeof payload.text === "string" ? payload.text : "";
-          const created = await this._uploadPhotos(hass, plant.id, { occurredAt, text }, plant.revision, [first], kind === "note" ? title : this._l.t("care_kind.note"), { total: picked.length, gen });
-          if (created.aborted || !created.uploaded || !created.event || !created.plant) { complete = false; return created.plant ?? undefined; }
-          let note = created.event; let current = created.plant;
-          if (kind !== "note") {
-            // The note keeps the photo; the form's other entry is not made
-            // without the user seeing that.
-            this._photoStatus = this._l.t("care_photos.saved_as_note");
-            complete = false;
-            return current;
+        // A note made of photos is created with its first one. A note this
+        // save made already (or may have made: the form is then locked) is
+        // never created again: the same key finds it, and Retry goes on.
+        if (this._savedNote || this._notePending || (kind === "note" && payload.text === null)) {
+          let current = this._plantById(plant.id) ?? plant;
+          let note = this._savedNote ? this._careHistory?.events.find(event => event.id === this._savedNote) ?? null : null;
+          let rest = picked;
+          if (!this._savedNote) {
+            const first = picked.find(photo => photo.photoKey === this._notePending) ?? picked[0]!;
+            rest = picked.filter(photo => photo !== first);
+            const created = await this._uploadPhotos(hass, plant.id, { occurredAt, text: typeof payload.text === "string" ? payload.text : "" }, current.revision, [first], title, { total: picked.length, gen });
+            if (created.aborted || !created.uploaded || !created.event || !created.plant) { complete = false; return created.plant ?? undefined; }
+            note = created.event; current = created.plant;
           }
-          // A note stored by an earlier try keeps what the form had then.
-          if ((note.payload.text ?? null) !== payload.text || note.occurred_at !== occurredAt) {
+          const noteId = this._savedNote!;
+          // A note found again keeps what was sent first; the form's values
+          // win.
+          if (!note || (note.payload.text ?? null) !== (payload.text ?? null) || note.occurred_at !== occurredAt || note.kind !== kind) {
             live();
-            const result = await this._onRevision(hass, plant.id, current.revision, revision => api.editCareEvent(hass, plant.id, revision, note.id, "note", occurredAt, payload));
-            current = result.plant; note = result.event;
+            const result = await this._onRevision(hass, plant.id, current.revision, revision => api.editCareEvent(hass, plant.id, revision, noteId, kind, occurredAt, payload));
+            current = result.plant;
           }
           if (!rest.length) return current;
-          const more = await this._uploadPhotos(hass, plant.id, note.id, current.revision, rest, title, { total: picked.length, gen });
+          const more = await this._uploadPhotos(hass, plant.id, noteId, current.revision, rest, title, { total: picked.length, gen });
           if (more.aborted) complete = false;
           return more.plant ?? current;
         }
@@ -1568,6 +1586,28 @@ export class SmartPlantsPanel extends LitElement {
     }, false, undefined, edited || picked.length ? "care" : false);
     if (!this._error && complete && gen === this._formGen) { this._careEditingId = null; this._careTaskId = null; this._careKind = "watering"; this._careFields = {}; this._careNote = ""; this._careRemoved = new Set(); this._clearPicked(); }
   }
+  // Discard for a note whose upload ended without an answer: asks the server
+  // whether the note was stored (without storing it), offers to delete it,
+  // then starts the form over.
+  private async _discardPendingNote(plant: PlantRecord): Promise<void> {
+    const key = this._notePending; const hass = this.hass;
+    if (!key || !hass || this._formBusy) return;
+    let stored: CarePhotoResult | null = null;
+    try { stored = await api.findPhotoNote(hass, plant.id, key); }
+    catch (e) {
+      if (!(e instanceof ApiError && e.code === "not_found")) { this._photoAlert = this._friendly(e); return; }
+    }
+    if (stored) {
+      const found = stored.event;
+      const kind = this._l.t("care_kind_phrase.note");
+      if (window.confirm(this._l.tn(photoCount(found), "care.confirm_delete_photos_one", "care.confirm_delete_photos_other", { kind }))) {
+        await this._mutate(async () => (await this._onRevision(hass, plant.id, this._plantById(plant.id)?.revision ?? plant.revision, revision => api.deleteCareEvent(hass, plant.id, revision, found.id))).plant, false, undefined, "care");
+        if (this._error) return;
+      }
+    }
+    this._formGen++; this._formRetry = false; this._photoAlert = ""; this._photoStatus = "";
+    this._careEditingId = null; this._careTaskId = null; this._careKind = "watering"; this._careFields = {}; this._careNote = ""; this._careRemoved = new Set(); this._clearPicked();
+  }
   private async _deleteCare(plant: PlantRecord, event: CareEvent): Promise<void> {
     if (!this.hass || !this._careHistory || this._careHistory.revision !== plant.revision) { this._careError = this._l.t("care.error_refresh_delete"); return; }
     const kind = this._l.t(`care_kind_phrase.${event.kind}`); const photos = photoCount(event);
@@ -1576,6 +1616,7 @@ export class SmartPlantsPanel extends LitElement {
     await this._mutate(async () => (await api.deleteCareEvent(hass, plant.id, plant.revision, event.id)).plant);
   }
   private _openCareForm(): void {
+    if (this._formBusy || this._notePending) { this._goTo("care", "#care-form"); return; }
     if (!this._careFormOpen && this._careEditingId === null) this._formGen++;
     if (this._careTaskId) { this._careTaskId = null; this._careKind = "watering"; this._careFields = {}; }
     this._careFormOpen = true;
@@ -1584,6 +1625,7 @@ export class SmartPlantsPanel extends LitElement {
   // Opens the care form for a new entry of this kind at a past time, picked on
   // the History chart; with pickKind the type select gets focus to change it.
   private _logCareAt(kind: CareEvent["kind"], t: number, pickKind = false): void {
+    if (this._formBusy || this._notePending) return;
     const when = new Date(Math.min(t, Date.now()));
     this._formGen++;
     if (this._careEditingId) { this._clearPicked(); this._careRemoved = new Set(); }
@@ -1597,6 +1639,11 @@ export class SmartPlantsPanel extends LitElement {
     this._clearPicked(); this._careRemoved = new Set(); this._photoAlert = ""; this._photoStatus = "";
   }
   private _closeCareForm(): void {
+    if (this._notePending) {
+      const plant = this._view.kind === "detail" ? this._plantById(this._view.plantId) : undefined;
+      if (plant) void this._discardPendingNote(plant).then(() => { if (!this._notePending) this._closeCareForm(); });
+      return;
+    }
     this._formGen++;
     this._uploadAbort?.abort(); this._uploadAbort = undefined;
     const question = this._lowDisk; this._lowDisk = null; question?.answer(false);
@@ -1610,7 +1657,7 @@ export class SmartPlantsPanel extends LitElement {
     const fieldLabel = (key: string) => { const k = `care_field.${key}`; return isMessageKey(k) ? l.t(k) : key; };
     const kindLabel = (kind: CareEvent["kind"]) => l.t(`care_kind.${kind}`);
     const kindPhrase = (kind: CareEvent["kind"]) => l.t(`care_kind_phrase.${kind}`);
-    const busy = this._formBusy || !!this._conflict;
+    const busy = this._formBusy || !!this._conflict || !!this._notePending;
     const limits = this._photoLimits();
     const hasPhotos = !!history?.events.some(event => photoCount(event));
     // Filters only help once the history holds more than one kind of entry,
@@ -1627,7 +1674,7 @@ export class SmartPlantsPanel extends LitElement {
     const kindLocked = !formTask && !!editedEvent && (editedEvent.kind === "task" || !!editedEvent.task_id);
     const alsoCompletes = !this._careEditingId && !formTask ? matchingTask(plant.care_tasks ?? [], this._careKind) : undefined;
     const eventTitle = (event: CareEvent) => this._eventTitle(plant, event);
-    const formLocked = this._formBusy || this._blocked || !!this._conflict || !history || history.revision !== plant.revision;
+    const formLocked = this._formBusy || this._blocked || !!this._conflict || !!this._notePending || !history || history.revision !== plant.revision;
     // A note being edited may drop its text while it keeps a photo.
     const noteOptional = !formTask && ((editedEvent?.photos ?? []).some(id => !this._careRemoved.has(id)) || this._carePicked.length > 0);
     const textLabel = (key: string) => key === "text" && noteOptional ? l.t("care_photos.note_label") : fieldLabel(key);
@@ -2125,6 +2172,9 @@ export class SmartPlantsPanel extends LitElement {
         // their own and keep their details; other tasks are logged as linked
         // task entries.
         const kind = TASK_KINDS[task.type];
+        // A form that is saving or waits for a note keeps its place.
+        if (this._formBusy || this._notePending) return;
+        this._formGen++; this._clearPicked(); this._careRemoved = new Set(); this._photoAlert = ""; this._photoStatus = ""; this._formRetry = false;
         this._careEditingId = null; this._careFields = {}; this._careNote = ""; this._careError = "";
         this._careTaskId = kind === "task" ? task.id : null; this._careKind = kind;
         const now = new Date(); this._careDate = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);

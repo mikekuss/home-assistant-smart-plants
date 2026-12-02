@@ -2029,3 +2029,175 @@ async def test_a_refused_note_time_names_its_field(
         assert response.status == 400
         error = (await response.json())["error"]
         assert (error["code"], error["field"]) == ("invalid_format", "occurred_at")
+
+
+async def test_replay_only_asks_for_a_stored_note_without_storing(
+    hass: HomeAssistant, hass_client: ClientSessionGenerator
+) -> None:
+    _entry, manager = await _setup(hass)
+    plant, event = await _plant_with_entry(manager)
+    client = await hass_client()
+    url = _note_url(plant.id)
+
+    unknown = await client.post(f"{url}?photo_key={_KEY}&replay_only=1")
+    assert unknown.status == 404
+    assert (await unknown.json())["error"]["code"] == "not_found"
+    no_key = await client.post(f"{url}?replay_only=1")
+    assert no_key.status == 400
+    assert manager.get_plant(plant.id).care_events == (event,)
+
+    created = await client.post(
+        f"{url}?photo_key={_KEY}", data=_note_form(plant.revision)
+    )
+    note = (await created.json())["event"]
+    found = await client.post(f"{url}?photo_key={_KEY}&replay_only=1")
+    assert found.status == 200
+    assert (await found.json())["event"] == note
+
+    # A key on another kind of entry is not a note's.
+    await _upload(
+        client,
+        plant.id,
+        event.id,
+        manager.get_plant(plant.id).revision,
+        extra=f"&photo_key={_OTHER_KEY}",
+    )
+    other = await client.post(f"{url}?photo_key={_OTHER_KEY}&replay_only=1")
+    assert other.status == 409
+    assert len(manager.get_plant(plant.id).care_events) == 2
+
+
+async def test_a_photo_key_equal_to_a_plant_photo_is_refused(
+    hass: HomeAssistant, hass_client: ClientSessionGenerator
+) -> None:
+    _entry, manager = await _setup(hass)
+    plant, event = await _plant_with_entry(manager)
+    client = await hass_client()
+    image = await client.post(
+        f"/api/smart_plants/plants/{plant.id}/image?expected_revision={plant.revision}",
+        data=_jpeg(),
+        headers={"Content-Type": "image/jpeg"},
+    )
+    assert image.status == 200
+    image_id = (await image.json())["plant"]["image"]["id"]
+    plant = manager.get_plant(plant.id)
+    response = await _post(
+        client, plant.id, event.id, plant.revision, extra=f"&photo_key={image_id}"
+    )
+    assert response.status == 409
+    assert (await response.json())["error"]["code"] == "photo_key_conflict"
+    assert manager.get_plant(plant.id).care_events[0].photos == ()
+
+
+async def test_a_photo_key_after_its_photo_or_entry_went(
+    hass: HomeAssistant, hass_client: ClientSessionGenerator
+) -> None:
+    _entry, manager = await _setup(hass)
+    plant, event = await _plant_with_entry(manager)
+    client = await hass_client()
+    key = f"&photo_key={_KEY}"
+    body = await _upload(client, plant.id, event.id, plant.revision, extra=key)
+    removed = await client.delete(
+        _photo_url(
+            plant.id, event.id, _KEY, f"?expected_revision={body['plant']['revision']}"
+        )
+    )
+    assert removed.status == 200
+    assert not _large_path(hass, plant.id, _KEY).exists()
+
+    # The photo is gone, so the same key stores it anew.
+    plant = manager.get_plant(plant.id)
+    again = await _upload(client, plant.id, event.id, plant.revision, extra=key)
+    assert again["event"]["photos"] == [_KEY]
+    assert _large_path(hass, plant.id, _KEY).is_file()
+
+    # Once the entry is gone, a retry for it is not found.
+    plant = manager.get_plant(plant.id)
+    await manager.async_delete_care_event(
+        plant.id, expected_revision=plant.revision, event_id=event.id
+    )
+    gone = await _post(client, plant.id, event.id, plant.revision + 1, extra=key)
+    assert gone.status == 404
+    assert not _large_path(hass, plant.id, _KEY).exists()
+
+
+async def test_a_photo_key_of_a_retired_plant_is_refused(
+    hass: HomeAssistant, hass_client: ClientSessionGenerator
+) -> None:
+    _entry, manager = await _setup(hass)
+    plant, event = await _plant_with_entry(manager)
+    other, other_event = await _plant_with_entry(manager, "Fern")
+    client = await hass_client()
+    key = f"&photo_key={_KEY}"
+    await _upload(client, plant.id, event.id, plant.revision, extra=key)
+    await manager.async_archive_plant(
+        plant.id, expected_revision=manager.get_plant(plant.id).revision
+    )
+    response = await _post(client, other.id, other_event.id, other.revision, extra=key)
+    assert response.status == 409
+    assert (await response.json())["error"]["code"] == "photo_key_conflict"
+    assert manager.get_plant(other.id).care_events[0].photos == ()
+
+
+async def test_a_photo_named_again_keeps_its_files(
+    hass: HomeAssistant, hass_client: ClientSessionGenerator
+) -> None:
+    _entry, manager = await _setup(hass)
+    plant, event = await _plant_with_entry(manager)
+    client = await hass_client()
+    key = f"&photo_key={_KEY}"
+    await _upload(client, plant.id, event.id, plant.revision, extra=key)
+    # A removal that comes late for a photo an entry names again keeps it.
+    async with manager._mutation_lock:
+        await manager._async_remove_care_photo_files(plant.id, (_KEY,))
+    assert _large_path(hass, plant.id, _KEY).is_file()
+
+
+async def test_a_second_upload_with_the_key_is_caught_under_the_lock(
+    hass: HomeAssistant, hass_client: ClientSessionGenerator
+) -> None:
+    _entry, manager = await _setup(hass)
+    plant, event = await _plant_with_entry(manager)
+    client = await hass_client()
+    real_decode = process_care_photo
+    real_write = write_care_photo
+    second_decoded = threading.Event()
+    decodes: list[int] = []
+    writes: list[str] = []
+
+    def decode(raw: bytes, content_type: str) -> Any:
+        result = real_decode(raw, content_type)
+        decodes.append(1)
+        if len(decodes) == 2:
+            second_decoded.set()
+        return result
+
+    def write(photos_dir: Path, plant_id: str, photo_id: str, data: bytes) -> None:
+        # The first upload stores only once the second has passed its checks
+        # before the lock and decoded: only the check under the lock can
+        # catch it.
+        if not writes:
+            assert second_decoded.wait(10)
+        writes.append(photo_id)
+        real_write(photos_dir, plant_id, photo_id, data)
+
+    with (
+        patch.object(manager_module, "process_care_photo", decode),
+        patch.object(manager_module, "write_care_photo", write),
+    ):
+        responses = await asyncio.gather(
+            *(
+                _post(
+                    client,
+                    plant.id,
+                    event.id,
+                    plant.revision,
+                    extra=f"&photo_key={_KEY}",
+                )
+                for _ in range(2)
+            )
+        )
+    assert [response.status for response in responses] == [200, 200]
+    assert len(decodes) == 2
+    assert writes == [_KEY]
+    assert manager.get_plant(plant.id).care_events[0].photos == (_KEY,)
