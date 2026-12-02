@@ -1847,3 +1847,29 @@ async def test_a_photo_note_is_admin_only(
     response = await _post_note(client, plant)
     assert response.status == 401
     assert manager.get_plant(plant.id).care_events == ()
+
+
+@pytest.mark.parametrize(
+    ("content_type", "body"),
+    [
+        ("multipart/form-data", b"--x"),
+        ("multipart/form-data; boundary=x", b"--x\r\nbroken header\r\n\r\n"),
+        ("multipart/form-data; boundary=x", b"--x\r\nContent-Disposition: form-data"),
+        ("multipart/form-data; boundary=x", b"not a form at all"),
+    ],
+)
+async def test_a_malformed_photo_note_form_is_refused(
+    hass: HomeAssistant,
+    hass_client: ClientSessionGenerator,
+    content_type: str,
+    body: bytes,
+) -> None:
+    _entry, manager = await _setup(hass)
+    plant = await manager.async_create_plant(name="Aloe")
+    client = await hass_client()
+    response = await client.post(
+        _note_url(plant.id), data=body, headers={"Content-Type": content_type}
+    )
+    assert response.status == 400, await response.text()
+    assert (await response.json())["error"]["code"] == "invalid_format"
+    assert manager.get_plant(plant.id).care_events == ()

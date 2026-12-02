@@ -79,10 +79,19 @@ export class SpPhotoViewer extends LitElement {
   }
 
   private _go(step: number): void {
+    this._show(this.index + step);
+  }
+
+  private _show(next: number): void {
     const count = this.event?.photos?.length ?? 0;
-    const next = this.index + step;
     if (next < 0 || next >= count) return;
     this.index = next; this._error = "";
+    // A button that ends up disabled (first or last photo) would drop focus
+    // out of the dialog; the photo takes it instead.
+    void this.updateComplete.then(() => {
+      const active = (this.renderRoot as ShadowRoot).activeElement as HTMLButtonElement | null;
+      if (active?.disabled) this.renderRoot.querySelector<HTMLElement>(".frame")?.focus();
+    });
   }
 
   private _keydown(e: KeyboardEvent): void {
@@ -91,8 +100,8 @@ export class SpPhotoViewer extends LitElement {
     if ((e.composedPath()[0] as HTMLElement | undefined)?.closest?.("ha-dropdown-item")) return;
     if (e.key === "ArrowLeft") { e.preventDefault(); this._go(-1); }
     else if (e.key === "ArrowRight") { e.preventDefault(); this._go(1); }
-    else if (e.key === "Home") { e.preventDefault(); this.index = 0; }
-    else if (e.key === "End") { e.preventDefault(); this.index = Math.max(0, (this.event?.photos?.length ?? 1) - 1); }
+    else if (e.key === "Home") { e.preventDefault(); this._show(0); }
+    else if (e.key === "End") { e.preventDefault(); this._show((this.event?.photos?.length ?? 1) - 1); }
   }
 
   private _trapFocus(e: KeyboardEvent): void {

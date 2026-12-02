@@ -27,7 +27,7 @@ const flush = async () => { for (let i = 0; i < 5; i++) await Promise.resolve();
 class FakeXhr {
   static sent: FakeXhr[] = [];
   static onSend: ((xhr: FakeXhr) => void) | null = null;
-  upload: { onprogress: ((event: ProgressEvent) => void) | null } = { onprogress: null };
+  upload: { onprogress: ((event: ProgressEvent) => void) | null; onload: (() => void) | null } = { onprogress: null, onload: null };
   onload: (() => void) | null = null;
   onerror: (() => void) | null = null;
   status = 0; responseText = ""; method = ""; url = ""; body: unknown = null; aborted = false;
@@ -135,6 +135,35 @@ describe("uploading a care photo", () => {
     await vi.advanceTimersByTimeAsync(200);
     await failed;
     expect(xhr.aborted).toBe(true);
+  });
+
+  it("waits longer for the answer once the photo is sent", async () => {
+    fakeXhr(); vi.useFakeTimers();
+    const upload = api.uploadCarePhoto(harness().hass, "plant-1", EVENT_ID, 2, webp(), { timeoutMs: 1000, responseTimeoutMs: 5000 });
+    const failed = expect(upload).rejects.toMatchObject({ code: "upload_timeout", details: { sent: true } });
+    const xhr = FakeXhr.sent[0]!;
+    xhr.progress(100, 100);
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(xhr.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1100);
+    await failed;
+  });
+
+  it("takes a new note whose time the server moved back to its clock", async () => {
+    fakeXhr();
+    const upload = api.uploadPhotoNote(harness().hass, "plant-1", 2, "2026-11-12T10:03:00+01:00", "", webp());
+    const event = careEvent({ kind: "note", payload: { text: null }, photos: [hex(1)], occurred_at: "2026-11-12T10:00:00+01:00" });
+    FakeXhr.sent[0]!.respond(201, { plant: { ...structuredClone(sample), revision: 3, care_events: [event] }, event, care_photos: { [hex(1)]: meta(1) } });
+    expect((await upload).event.occurred_at).toBe("2026-11-12T10:00:00+01:00");
+  });
+
+  it("names a refused time as a date problem", async () => {
+    fakeXhr();
+    const upload = api.uploadPhotoNote(harness().hass, "plant-1", 2, "2999-01-01T00:00:00+00:00", "", webp());
+    FakeXhr.sent[0]!.respond(400, { error: { code: "invalid_format", message: "care event cannot be in the future" } });
+    const error = await upload.then(() => null, (e: unknown) => e as ApiError);
+    expect(error!.code).toBe("invalid_date");
+    expect(carePhotoError(ENGLISH, error, () => "fallback")).toBe(ENGLISH.t("care.error_date"));
   });
 
   it("stops when the page lets go of it", async () => {
@@ -456,6 +485,83 @@ describe("photos in the care history", () => {
     expect([...shadow.querySelectorAll("ha-dropdown-item")].map(item => item.textContent?.trim())).toEqual(["Download", "Remove photo"]);
     shadow.querySelector<HTMLButtonElement>("button[aria-label='Close photo']")!.click(); await settle(panel);
     expect(root(panel).querySelector("sp-photo-viewer")).toBeNull();
+  });
+});
+
+describe("care photo edge cases", () => {
+  it("closes the viewer when its entry's last photo is removed", async () => {
+    vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => {
+      if (init?.method !== "DELETE") return new Promise<Response>(() => undefined);
+      void url;
+      return Promise.resolve(Response.json({ plant: { ...structuredClone(sample), revision: 2, care_events: [careEvent()] }, event: careEvent(), care_photos: {} }));
+    }));
+    vi.stubGlobal("confirm", vi.fn(() => true));
+    const { h, plant } = photoBackend([careEvent({ photos: [hex(1)] })], { [hex(1)]: meta(1) });
+    const panel = await mount(h);
+    await click(panel, "Aloe"); await click(panel, "Care");
+    const thumb = root(panel).querySelector<HTMLButtonElement>(".care-history button.thumb")!;
+    thumb.click(); await settle(panel);
+    const viewer = root(panel).querySelector("sp-photo-viewer")!;
+    await settle(viewer);
+    plant.care_events = [careEvent()];
+    viewer.dispatchEvent(new CustomEvent("photo-remove", { detail: { eventId: EVENT_ID, photoId: hex(1) }, bubbles: true, composed: true }));
+    await flush(); await settle(panel); await settle(panel);
+    expect(root(panel).querySelector("sp-photo-viewer")).toBeNull();
+    // Focus goes back to the page, not lost with the viewer.
+    expect(root(panel).activeElement).not.toBeNull();
+  });
+
+  it("stops a running upload when the form is closed", async () => {
+    fakeXhr(); vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
+    const { h } = photoBackend([careEvent({ photos: [hex(1)] })], { [hex(1)]: meta(1) });
+    const panel = await mount(h);
+    await click(panel, "Aloe"); await click(panel, "Care"); await click(panel, "Log care");
+    await pick(panel, [webp()]);
+    await click(panel, "Record care"); await flush();
+    expect(FakeXhr.sent).toHaveLength(1);
+    expect(root(panel).querySelector<HTMLButtonElement>(".care-history .li ha-dropdown button")!.disabled).toBe(true);
+    root(panel).querySelector<HTMLButtonElement>("button[aria-label='Close form']")!.click(); await flush(); await settle(panel);
+    expect(FakeXhr.sent[0]!.aborted).toBe(true);
+    expect(root(panel).querySelector("#care-form")).toBeNull();
+    expect(root(panel).querySelector<HTMLButtonElement>(".care-history .li ha-dropdown button")!.disabled).toBe(false);
+  });
+
+  it("answers a waiting low-disk question when the form is closed", async () => {
+    fakeXhr(); vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
+    const { h } = photoBackend([]);
+    FakeXhr.onSend = xhr => xhr.respond(507, { error: { code: "disk_low", message: "little free space", free_bytes: 640 * 1024 * 1024, override_allowed: true } });
+    const panel = await mount(h);
+    await click(panel, "Aloe"); await click(panel, "Care"); await click(panel, "Log care");
+    await pick(panel, [webp()]);
+    await click(panel, "Record care"); await flush(); await settle(panel);
+    expect(root(panel).querySelector("#care-form .photo-alert")?.textContent).toContain("Upload anyway?");
+    root(panel).querySelector<HTMLButtonElement>("button[aria-label='Close form']")!.click(); await flush(); await settle(panel);
+    expect(FakeXhr.sent).toHaveLength(1);
+    await click(panel, "Log care");
+    expect(root(panel).querySelector<HTMLButtonElement>("#care-form fieldset")!.disabled).toBe(false);
+  });
+
+  it("keeps an edit open when none of its new photos goes up", async () => {
+    fakeXhr(); vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
+    const note = careEvent({ kind: "note", payload: { text: "Old text" } });
+    const { h, plant, uploadReply } = photoBackend([note]);
+    let fail = true;
+    FakeXhr.onSend = xhr => { if (fail) { fail = false; xhr.respond(413, "<html>too large</html>"); } else uploadReply(xhr); };
+    const panel = await mount(h);
+    await click(panel, "Aloe"); await click(panel, "Care");
+    await click(panel, "Edit note");
+    const text = root(panel).querySelector<HTMLInputElement>("#care-form input[type=text]")!;
+    text.value = ""; text.dispatchEvent(new Event("input")); await settle(panel);
+    await pick(panel, [webp()]);
+    await click(panel, "Save care changes"); await flush(); await settle(panel);
+    // Nothing changed: the note keeps its text, and the form its edit.
+    expect(h.calls.some(c => c.type === "smart_plants/care/edit")).toBe(false);
+    expect(plant.care_events![0]!.payload).toEqual({ text: "Old text" });
+    expect(root(panel).querySelector("#care-form .photo-alert")?.textContent).toContain("The photo is larger than your proxy allows");
+    expect(root(panel).querySelectorAll(".photo-previews [role=img]")).toHaveLength(1);
+    expect(root(panel).querySelector<HTMLInputElement>("#care-form input[type=text]")!.value).toBe("");
+    await click(panel, "Retry upload"); await flush(); await settle(panel); await flush(); await settle(panel);
+    expect(h.calls.filter(c => c.type === "smart_plants/care/edit")).toHaveLength(1);
   });
 });
 

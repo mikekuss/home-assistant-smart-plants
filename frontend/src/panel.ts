@@ -176,7 +176,11 @@ interface Conflict { before: PlantRecord; after: PlantRecord; changes: string[] 
 interface PhotoNote { occurredAt: string; text: string }
 const NEW_NOTE = "new-note";
 // Photos that could not be uploaded to a saved entry, offered again.
-interface PhotoRetry { plantId: string; eventId: string; kind: string; photos: PickedPhoto[]; total: number; message: string }
+interface PhotoRetry { plantId: string; eventId: string; kind: string; photos: PickedPhoto[]; total: number; message: string; check: TimeoutCheck | null }
+// Photos whose upload timed out after they were sent (by key), the entry they
+// went to (null: a note they were to create, with its text) and what was
+// known to be stored then: photo ids of the entry, or the plant's entry ids.
+interface TimeoutCheck { eventId: string | null; known: string[]; keys: number[]; text: string | null }
 
 // Free-text detail fields of the Log care form, by care kind. The fertilizing
 // unit is a separate select and a note's text has its own limit.
@@ -396,6 +400,8 @@ export class SmartPlantsPanel extends LitElement {
   // The entry whose photos may go on a low disk; the next entry asks again.
   private _lowDiskEntry: string | null = null;
   private _uploadAbort: AbortController | undefined;
+  // Uploads in the form that timed out after sending, checked before Retry.
+  private _timeoutCheck: TimeoutCheck | null = null;
   @state() private _allSourceSensors = false;
   private _base: PlantRecord | null = null;
   private _baseArea = "";
@@ -443,6 +449,8 @@ export class SmartPlantsPanel extends LitElement {
   private readonly _disconnected = () => { this._context++; this._formBusy = false; this._blocked = true; this._request++; this._providerRequest++; this._preview = null; this._clearImage(); this._error = this._l.t("error.disconnected"); };
 
   protected willUpdate(changed: PropertyValues): void {
+    // An entry whose last photo went (here or elsewhere) has nothing to show.
+    if (this._viewer && this._careHistory && !photoCount(this._careHistory.events.find(item => item.id === this._viewer?.eventId))) this._closeViewer();
     if (changed.has("hass")) {
       if (this.hass?.states) this._states = Object.fromEntries(Object.entries(this.hass.states).filter(([id, s]) => validState(s) && s.entity_id === id));
       this._syncImage();
@@ -1170,7 +1178,7 @@ export class SmartPlantsPanel extends LitElement {
   }
   private _clearPicked(): void {
     for (const photo of this._carePicked) URL.revokeObjectURL(photo.url);
-    this._carePicked = []; this._photoDrop = false;
+    this._carePicked = []; this._photoDrop = false; this._timeoutCheck = null;
   }
   private _clearPhotoRetry(): void {
     for (const photo of this._photoRetry?.photos ?? []) URL.revokeObjectURL(photo.url);
@@ -1274,21 +1282,34 @@ export class SmartPlantsPanel extends LitElement {
   // form with Retry; the entry stays as it is. Returns the plant after the
   // last upload that went through, and how many did.
   // With `note` for `eventId`, the first photo creates that note; when it
-  // fails nothing was created, and the photos stay in the form.
-  private async _uploadPhotos(hass: HomeAssistantLike, plantId: string, eventId: string | PhotoNote, revision: number, photos: PickedPhoto[], kind: string, total = photos.length): Promise<{ plant: PlantRecord | null; uploaded: number }> {
+  // fails nothing was created, and the photos stay in the form. With
+  // `keepOnFailure`, a run in which no photo goes up leaves them in the form
+  // as well, for an edit that waits for them.
+  private async _uploadPhotos(hass: HomeAssistantLike, plantId: string, eventId: string | PhotoNote, revision: number, photos: PickedPhoto[], kind: string, total = photos.length, keepOnFailure = false): Promise<{ plant: PlantRecord | null; uploaded: number }> {
     const l = this._l; const abort = new AbortController(); this._uploadAbort = abort;
     let target = eventId;
     const run = photos.map((photo, index) => ({ ...photo, position: photo.position || index + 1 }));
     for (const photo of run) this._updatePhoto(photo.key, { status: "waiting", progress: 0, announced: 0, position: photo.position, error: "" });
     let plant: PlantRecord | null = null; let event: CareEvent | null = null; let stop: unknown = null; let reason = "";
     const failed: PickedPhoto[] = [];
+    // What is known to be stored, and the photos whose upload timed out after
+    // they were sent: the server may still have stored those.
+    let known = typeof target === "string" ? [...this._careHistory?.events.find(item => item.id === target)?.photos ?? []] : (this._careHistory?.events ?? []).map(item => item.id);
+    const timedOut: number[] = [];
+    const keep = (message: string): { plant: PlantRecord | null; uploaded: number } => {
+      if (this._uploadAbort === abort) this._uploadAbort = undefined;
+      for (const item of run) this._updatePhoto(item.key, { status: "picked", progress: 0, announced: 0, position: 0 });
+      this._timeoutCheck = timedOut.length ? { eventId: typeof target === "string" ? target : null, known, keys: timedOut, text: typeof target === "string" ? null : target.text.trim() || null } : null;
+      this._photoStatus = ""; this._photoAlert = message; this._noteRetry = true;
+      return { plant, uploaded: 0 };
+    };
     for (const photo of run) {
       if (stop) { failed.push({ ...photo, status: "failed" }); this._updatePhoto(photo.key, { status: "failed" }); continue; }
       this._updatePhoto(photo.key, { status: "uploading" });
       this._photoStatus = l.t("care_photos.uploading", { index: photo.position, count: total, percent: l.percent(0) });
       try {
         const result = await this._uploadOne(hass, plantId, target, plant?.revision ?? revision, photo, total, abort.signal);
-        plant = result.plant; event = result.event;
+        plant = result.plant; event = result.event; known = [...result.event.photos ?? []];
         if (typeof target !== "string") {
           // The note exists now; the rest of its photos go to it, and a low
           // disk accepted for it holds for them.
@@ -1300,13 +1321,9 @@ export class SmartPlantsPanel extends LitElement {
       } catch (e) {
         if (abort.signal.aborted) return { plant, uploaded: run.length - failed.length };
         const message = carePhotoError(l, e, error => this._friendly(error));
-        if (typeof target !== "string") {
-          // Nothing was created: the form keeps the note and its photos.
-          if (this._uploadAbort === abort) this._uploadAbort = undefined;
-          for (const item of run) this._updatePhoto(item.key, { status: "picked", progress: 0, announced: 0, position: 0 });
-          this._photoStatus = ""; this._photoAlert = message; this._noteRetry = true;
-          return { plant: null, uploaded: 0 };
-        }
+        if (e instanceof ApiError && e.code === "upload_timeout" && e.details.sent) timedOut.push(photo.key);
+        // Nothing was created: the form keeps the note and its photos.
+        if (typeof target !== "string") return keep(message);
         reason ||= message;
         failed.push({ ...photo, status: "failed", error: message });
         this._updatePhoto(photo.key, { status: "failed", error: message });
@@ -1315,6 +1332,13 @@ export class SmartPlantsPanel extends LitElement {
     }
     if (this._uploadAbort === abort) this._uploadAbort = undefined;
     const uploaded = run.length - failed.length;
+    if (failed.length) {
+      const first = failed[0]!;
+      const message = failed.length === 1
+        ? l.t("care_photos.failed", { kind, index: first.position, count: total, reason })
+        : l.t("care_photos.failed_many", { kind, failed: failed.length, count: total, reason });
+      if (keepOnFailure && !uploaded) return keep(message);
+    }
     // Failed photos leave the form for the retry line; the others are done.
     const failedKeys = new Set(failed.map(photo => photo.key));
     const previous = this._photoRetry;
@@ -1325,7 +1349,8 @@ export class SmartPlantsPanel extends LitElement {
       const message = failed.length === 1
         ? l.t("care_photos.failed", { kind, index: first.position, count: total, reason })
         : l.t("care_photos.failed_many", { kind, failed: failed.length, count: total, reason });
-      this._photoRetry = { plantId, eventId: String(target), kind, photos: failed, total, message };
+      const keys = timedOut.filter(key => failedKeys.has(key));
+      this._photoRetry = { plantId, eventId: String(target), kind, photos: failed, total, message, check: keys.length ? { eventId: String(target), known, keys, text: null } : null };
       this._photoStatus = "";
     } else {
       this._photoRetry = null;
@@ -1333,29 +1358,75 @@ export class SmartPlantsPanel extends LitElement {
     }
     return { plant, uploaded };
   }
+  // After an upload timed out once its photo was sent, the server may still
+  // have stored it. Before trying again the entry is read: photos that went
+  // up are not sent twice, and a note that was created is used.
+  private async _settleTimeouts(hass: HomeAssistantLike, plantId: string, check: TimeoutCheck, photos: PickedPhoto[]): Promise<{ eventId: string | null; photos: PickedPhoto[] }> {
+    const history = await api.careHistory(hass, plantId);
+    let eventId = check.eventId; let landed = 0;
+    if (eventId === null) {
+      const note = history.events.find(item => item.kind === "note" && !check.known.includes(item.id) && (item.payload.text ?? null) === check.text && photoCount(item) > 0);
+      if (note) { eventId = note.id; landed = photoCount(note); }
+    } else {
+      const event = history.events.find(item => item.id === eventId);
+      landed = (event?.photos ?? []).filter(id => !check.known.includes(id)).length;
+    }
+    const skip = new Set(photos.filter(photo => check.keys.includes(photo.key)).slice(0, landed).map(photo => photo.key));
+    for (const photo of photos) if (skip.has(photo.key)) URL.revokeObjectURL(photo.url);
+    if (skip.size) this._carePicked = this._carePicked.filter(photo => !skip.has(photo.key));
+    return { eventId, photos: photos.filter(photo => !skip.has(photo.key)) };
+  }
   private async _retryPhotos(): Promise<void> {
     const retry = this._photoRetry; const hass = this.hass;
     if (!retry || !hass || this._formBusy) return;
-    const plant = this._plantById(retry.plantId); if (!plant) return;
-    await this._mutate(async () => (await this._uploadPhotos(hass, retry.plantId, retry.eventId, plant.revision, retry.photos, retry.kind, retry.total)).plant ?? undefined);
+    if (!this._plantById(retry.plantId)) return;
+    await this._mutate(async () => {
+      let photos = retry.photos;
+      if (retry.check) photos = (await this._settleTimeouts(hass, retry.plantId, retry.check, photos)).photos;
+      if (!photos.length) {
+        for (const photo of retry.photos) URL.revokeObjectURL(photo.url);
+        this._photoRetry = null; this._photoStatus = this._l.tn(retry.total, "care_photos.saved_one", "care_photos.saved_other", { kind: retry.kind });
+        return undefined;
+      }
+      const revision = this._plantById(retry.plantId)?.revision;
+      if (revision === undefined) return undefined;
+      return (await this._uploadPhotos(hass, retry.plantId, retry.eventId, revision, photos, retry.kind, retry.total)).plant ?? undefined;
+    }, false, undefined, "care");
   }
   // Removes a photo of an entry with one retry after a revision conflict.
+  // The viewer closes once the entry has no photo left.
   private async _removeCarePhoto(plantId: string, detail: PhotoRemoveDetail): Promise<void> {
     const hass = this.hass; if (!hass) return;
+    let remaining = -1;
     await this._mutate(async () => {
       const result = await this._withRevision(plantId, revision => api.deleteCarePhoto(hass, plantId, detail.eventId, detail.photoId, revision));
+      remaining = photoCount(result.event);
       return result.plant;
-    });
+    }, false, undefined, "care");
+    if (remaining === 0 && this._viewer?.eventId === detail.eventId) this._closeViewer();
     if (!this._error) this._toast(this._l.t("care_photos.removed"));
   }
+  // Runs one change against the plant's revision; a change saved elsewhere in
+  // the meantime is answered with revision_conflict, and the change is tried
+  // once more on the plant's new revision.
+  private async _onRevision<T>(hass: HomeAssistantLike, plantId: string, revision: number, operation: (revision: number) => Promise<T>): Promise<T> {
+    try { return await operation(revision); }
+    catch (e) {
+      if (!(e instanceof ApiError && e.code === "revision_conflict")) throw e;
+      const latest = (await api.list(hass)).find(p => p.id === plantId);
+      if (!latest || latest.revision === revision) throw e;
+      return await operation(latest.revision);
+    }
+  }
   // An edit with photos: the entry's fields, the photos removed in the form
-  // and the new ones. A note keeps a photo or its text at every step.
-  private async _saveEdit(hass: HomeAssistantLike, plant: PlantRecord, edited: CareEvent, kind: CareEvent["kind"], occurredAt: string, payload: CareEvent["payload"], removed: string[], picked: PickedPhoto[], title: string): Promise<PlantRecord> {
+  // and the new ones. A note keeps a photo or its text at every step. When
+  // none of the new photos goes up, the form stays as it was for Retry.
+  private async _saveEdit(hass: HomeAssistantLike, plant: PlantRecord, edited: CareEvent, kind: CareEvent["kind"], occurredAt: string, payload: CareEvent["payload"], removed: string[], picked: PickedPhoto[], title: string): Promise<{ plant: PlantRecord; complete: boolean }> {
     let current = plant;
     let stored = photoCount(edited);
     const textless = kind === "note" && payload.text === null;
-    const edit = async () => { current = (await api.editCareEvent(hass, plant.id, current.revision, edited.id, kind, occurredAt, payload)).plant; };
-    const remove = async (photoId: string) => { current = (await api.deleteCarePhoto(hass, plant.id, edited.id, photoId, current.revision)).plant; stored--; };
+    const edit = async () => { current = (await this._onRevision(hass, plant.id, current.revision, revision => api.editCareEvent(hass, plant.id, revision, edited.id, kind, occurredAt, payload))).plant; };
+    const remove = async (photoId: string) => { current = (await this._onRevision(hass, plant.id, current.revision, revision => api.deleteCarePhoto(hass, plant.id, edited.id, photoId, revision))).plant; stored--; };
     // A note can lose its text only while it has a photo.
     const editFirst = !textless || stored > 0;
     if (editFirst) await edit();
@@ -1367,13 +1438,14 @@ export class SmartPlantsPanel extends LitElement {
     }
     let uploaded = 0;
     if (picked.length) {
-      const result = await this._uploadPhotos(hass, plant.id, edited.id, current.revision, picked, title);
+      const result = await this._uploadPhotos(hass, plant.id, edited.id, current.revision, picked, title, picked.length, true);
       if (result.plant) current = result.plant;
       uploaded = result.uploaded;
+      if (!uploaded) return { plant: current, complete: false };
     }
-    if (!editFirst && uploaded) await edit();
-    if (uploaded) for (const photoId of deferred) await remove(photoId);
-    return current;
+    if (!editFirst) await edit();
+    for (const photoId of deferred) await remove(photoId);
+    return { plant: current, complete: true };
   }
   // Whether to go on with an undo that deletes an entry with photos.
   private _confirmPhotoLoss(plantId: string, eventId: string, known: number): boolean {
@@ -1465,11 +1537,21 @@ export class SmartPlantsPanel extends LitElement {
     // "Upload anyway" for a note that couldn't be created holds for its
     // retry, not for the next entry.
     if (!this._noteRetry && this._lowDiskEntry === NEW_NOTE) this._lowDiskEntry = null;
+    const check = this._noteRetry ? this._timeoutCheck : null; this._timeoutCheck = null;
     this._photoAlert = ""; this._photoStatus = ""; this._noteRetry = false;
     if (picked.length) this._clearPhotoRetry();
     let created = true;
     await this._mutate(async () => {
-      if (edited) return await this._saveEdit(hass, plant, edited, kind, occurredAt, payload, removed, picked, title);
+      let photos = picked; let noteId: string | null = null;
+      if (check) ({ eventId: noteId, photos } = await this._settleTimeouts(hass, plant.id, check, picked));
+      const revision = this._plantById(plant.id)?.revision ?? plant.revision;
+      if (edited) {
+        const result = await this._saveEdit(hass, { ...plant, revision }, edited, kind, occurredAt, payload, removed, photos, title);
+        created = result.complete;
+        return result.plant;
+      }
+      // A note whose first photo went up although the answer was lost exists.
+      if (noteId) return photos.length ? (await this._uploadPhotos(hass, plant.id, noteId, revision, photos, title)).plant ?? undefined : undefined;
       if (kind === "note" && payload.text === null) {
         const result = await this._uploadPhotos(hass, plant.id, { occurredAt, text: "" }, plant.revision, picked, title);
         created = result.uploaded > 0;
@@ -1481,7 +1563,7 @@ export class SmartPlantsPanel extends LitElement {
       if (!picked.length) return result.plant;
       const eventId = "event" in result ? result.event.id : result.event_id;
       return (await this._uploadPhotos(hass, plant.id, eventId, result.plant.revision, picked, title)).plant ?? result.plant;
-    });
+    }, false, undefined, picked.length || removed.length ? "care" : false);
     if (!this._error && created) { this._careEditingId = null; this._careTaskId = null; this._careKind = "watering"; this._careFields = {}; this._careNote = ""; this._careRemoved = new Set(); this._clearPicked(); }
   }
   private async _deleteCare(plant: PlantRecord, event: CareEvent): Promise<void> {
@@ -1510,6 +1592,9 @@ export class SmartPlantsPanel extends LitElement {
     this._clearPicked(); this._careRemoved = new Set(); this._photoAlert = ""; this._photoStatus = "";
   }
   private _closeCareForm(): void {
+    this._uploadAbort?.abort(); this._uploadAbort = undefined;
+    const question = this._lowDisk; this._lowDisk = null; question?.answer(false);
+    this._noteRetry = false;
     this._careFormOpen = false; this._careEditingId = null; this._careTaskId = null; this._careKind = "watering"; this._careFields = {}; this._careNote = ""; this._careError = "";
     this._clearPicked(); this._clearPhotoRetry(); this._careRemoved = new Set(); this._photoAlert = ""; this._photoStatus = "";
   }
@@ -1629,7 +1714,9 @@ export class SmartPlantsPanel extends LitElement {
   // `photo` marks a photo upload. It can't overwrite the plant's fields, so it
   // goes ahead while a conflict waits for review; see _photoUploaded for how
   // its result is taken over.
-  private async _mutate(operation: () => Promise<PlantRecord | void>, deleted = false, saved?: SaveKind, photo = false): Promise<void> {
+  // `photo` "care" marks a change of care photos, which touches only the
+  // care history; see _carePhotosSaved.
+  private async _mutate(operation: () => Promise<PlantRecord | void>, deleted = false, saved?: SaveKind, photo: boolean | "care" = false): Promise<void> {
     if (this._formBusy || this._blocked || (this._conflict && !photo)) return;
     this._formBusy = true; this._error = "";
     const context = this._context; const before = this._base; const selectedArea = this._edits?.area;
@@ -1642,7 +1729,8 @@ export class SmartPlantsPanel extends LitElement {
         const latest = this._plantById(plant.id);
         if (latest && latest.revision > plant.revision) { await this._refresh(false); return; }
         this._plants = this._plants.map(p => p.id === plant.id ? plant : p);
-        if (photo && before && this._base?.id === plant.id) this._photoUploaded(before, plant);
+        if (photo === "care" && before && this._base?.id === plant.id) this._carePhotosSaved(before, plant);
+        else if (photo && before && this._base?.id === plant.id) this._photoUploaded(before, plant);
         else if (before && this._base?.id === plant.id) this._rebaseEdits(before, plant, saved);
         if (saved === "area" && selectedArea !== undefined) { this._baseArea = selectedArea; this._edit({ area: selectedArea }); this._areaReview = false; }
         this._syncImage(); this._notice = this._l.t("notice.saved");
@@ -1662,6 +1750,13 @@ export class SmartPlantsPanel extends LitElement {
   // other change is shown as a conflict, so that saving the user's edits can't
   // overwrite it unseen. The user's own photo is never listed as a change
   // made elsewhere, also not by the reads that follow.
+  // Takes over the record care photo uploads or removals returned. After a
+  // retry on a revision conflict it may hold another change: care data is
+  // adopted, anything else is shown as a conflict, as for the plant photo.
+  private _carePhotosSaved(before: PlantRecord, plant: PlantRecord): void {
+    if (!this._conflict && careOnlyChange(before, plant)) { this._rebaseEdits(before, plant); return; }
+    this._setConflict(this._conflict?.before ?? before, plant);
+  }
   private _photoUploaded(before: PlantRecord, plant: PlantRecord): void {
     const withPhoto = (record: PlantRecord): PlantRecord => ({ ...record, image: plant.image });
     if (!this._conflict && careOnlyChange(before, plant, ["image"])) { this._rebaseEdits(before, plant); return; }

@@ -78,6 +78,7 @@ export function carePhotoError(l: Localizer, error: unknown, fallback: (error: u
     case "photo_too_large": return l.t("care_photos.error_too_large");
     case "upload_timeout": return l.t("care_photos.error_timeout");
     case "upload_cancelled": return l.t("care_photos.error_cancelled");
+    case "invalid_date": return l.t("care.error_date");
     case "note_needs_text": return l.t("care_photos.error_note_needs_text");
     default: return fallback(error);
   }

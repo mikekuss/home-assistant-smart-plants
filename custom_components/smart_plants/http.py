@@ -64,6 +64,7 @@ from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
 
 from aiohttp import BodyPartReader, hdrs, web
+from aiohttp.http_exceptions import HttpProcessingError
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.helpers.http import HomeAssistantView
 
@@ -707,9 +708,31 @@ async def _read_part(part: Any, limit: int) -> bytes:
 
 
 async def _read_photo_note_form(request: web.Request) -> _PhotoNoteForm:
-    """Read the multipart form of a photo note, refusing unknown fields."""
+    """
+    Read the multipart form of a photo note, refusing unknown fields.
+
+    A form aiohttp can't parse (no boundary, broken part headers, a body
+    that ends early) is the client's error, like any other malformed field.
+    """
     if request.content_type != "multipart/form-data":
         raise SmartPlantsValidationError("the body must be multipart/form-data")
+    try:
+        return await _parse_photo_note_form(request)
+    except SmartPlantsValidationError, _UploadTooLargeError:
+        raise
+    except web.HTTPRequestEntityTooLarge:
+        raise
+    except (
+        ValueError,
+        AssertionError,
+        RuntimeError,
+        LookupError,
+        HttpProcessingError,
+    ) as err:
+        raise SmartPlantsValidationError("the form could not be read") from err
+
+
+async def _parse_photo_note_form(request: web.Request) -> _PhotoNoteForm:
     form = _PhotoNoteForm()
     reader = await request.multipart()
     while (part := await reader.next()) is not None:

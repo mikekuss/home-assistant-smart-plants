@@ -5,6 +5,7 @@ import type { AttachOptions, Attachment } from "@lazy-ease/core/prepared";
 import { cssText } from "@lazy-ease/vanilla/css";
 import { api } from "../api.js";
 import { photoQueue } from "../photo-queue.js";
+import { photoRetryAt } from "../photo-retry.js";
 import type { CarePhotoSize, HomeAssistantLike } from "../types.js";
 import { decoder, lazyEase } from "./sp-plant-photo.js";
 import { themeFallbacks } from "./shared-styles.js";
@@ -54,6 +55,9 @@ export class SpCarePhoto extends LitElement {
   private _unwatch: (() => void) | undefined;
   private _attachment: Attachment | undefined;
   private _url: string | null = null;
+  // Failed downloads of the photo on screen, and the next try after one.
+  private _attempts = 0;
+  private _retry: ReturnType<typeof setTimeout> | undefined;
 
   connectedCallback(): void {
     super.connectedCallback();
@@ -68,7 +72,8 @@ export class SpCarePhoto extends LitElement {
   }
 
   protected render() {
-    return html`<div class="box" data-le>${this._failed ? html`<ha-icon aria-hidden="true" icon="mdi:image-off-outline"></ha-icon>` : html`<img alt=${this.alt}>`}</div>`;
+    // Without its metadata (no content hash) the photo can't be asked for.
+    return html`<div class="box" data-le>${this._failed || !this.version ? html`<ha-icon aria-hidden="true" icon="mdi:image-off-outline"></ha-icon>` : html`<img alt=${this.alt}>`}</div>`;
   }
 
   protected updated(): void { this._sync(); }
@@ -78,7 +83,7 @@ export class SpCarePhoto extends LitElement {
     const key = `${this.plantId}/${this.eventId}/${this.photoId}/${this.variant}/${this.version}`;
     if (key === this._key) return;
     this._release();
-    this._key = key; this._failed = false;
+    this._key = key; this._failed = false; this._attempts = 0;
     this._paint();
     const box = this.renderRoot.querySelector<HTMLElement>(".box");
     if (this.eager || !box) this._load(key);
@@ -99,10 +104,19 @@ export class SpCarePhoto extends LitElement {
   }
 
   // A photo that could not be downloaded or shown: a quiet icon in its place.
+  // It is tried again after a wait that grows with each failure.
   private _fail(): void {
     if (this._attachment) { this._attachment.destroy(); this._attachment = undefined; }
     if (this._url) URL.revokeObjectURL(this._url);
     this._url = null; this._clearPaint(); this._failed = true;
+    const key = this._key; const at = photoRetryAt(++this._attempts);
+    clearTimeout(this._retry);
+    if (key && at !== null) this._retry = setTimeout(() => {
+      this._retry = undefined;
+      if (!this.isConnected || key !== this._key) return;
+      this._failed = false; this._paint();
+      void this.updateComplete.then(() => this._load(key));
+    }, Math.max(0, at - Date.now()));
   }
 
   private _show(key: string, blob: Blob): void {
@@ -126,6 +140,7 @@ export class SpCarePhoto extends LitElement {
   // Ends the photo on screen or loading: its download, the visibility watch,
   // the controller and the object URL.
   private _release(): void {
+    clearTimeout(this._retry); this._retry = undefined;
     this._abort?.abort(); this._abort = undefined;
     this._unwatch?.(); this._unwatch = undefined;
     if (this._attachment) { this._attachment.destroy(); this._attachment = undefined; }

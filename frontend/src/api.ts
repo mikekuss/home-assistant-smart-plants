@@ -587,7 +587,8 @@ export const api = {
     const url = `/api/smart_plants/plants/${encodeURIComponent(plantId)}/care/photos`;
     return uploadWithProgress(hass, url, form, null, options, (status, body) => {
       const result = carePhotoReply(status, body, plantId, null);
-      if (result.event.kind !== "note" || result.event.occurred_at !== occurredAt) throw new ApiError("invalid_response", "The photo response is incompatible. Refresh before retrying.");
+      // The server may move a time a little ahead of its clock back to now.
+      if (result.event.kind !== "note") throw new ApiError("invalid_response", "The photo response is incompatible. Refresh before retrying.");
       return result;
     });
   },
@@ -657,12 +658,17 @@ export function parsePhotoMeta(value: unknown): PhotoMeta {
 
 // A care photo upload gives up after this long without progress or answer.
 export const CARE_PHOTO_UPLOAD_TIMEOUT_MS = 60_000;
+// Once the photo is sent, the server decodes and stores it, which takes a
+// while on a small device; the answer is awaited this long. Giving up too
+// early would let a retry store the photo twice.
+export const CARE_PHOTO_RESPONSE_TIMEOUT_MS = 180_000;
 
 export interface CarePhotoUploadOptions {
   signal?: AbortSignal;
   onProgress?: (fraction: number) => void;
   allowLowDisk?: boolean;
   timeoutMs?: number;
+  responseTimeoutMs?: number;
 }
 // What adding or removing a care photo returns: the plant one revision later,
 // the changed entry and the metadata of its photos.
@@ -692,9 +698,10 @@ function uploadWithProgress(hass: HomeAssistantLike, url: string, body: Blob | F
       done = true; clearTimeout(timer); options.signal?.removeEventListener("abort", onAbort);
       action();
     };
+    let sent = false;
     const arm = () => {
       clearTimeout(timer);
-      timer = setTimeout(() => finish(() => { request.abort(); reject(new ApiError("upload_timeout", "The upload timed out.")); }), timeoutMs);
+      timer = setTimeout(() => finish(() => { request.abort(); reject(new ApiError("upload_timeout", "The upload timed out.", { sent })); }), sent ? options.responseTimeoutMs ?? CARE_PHOTO_RESPONSE_TIMEOUT_MS : timeoutMs);
     };
     const onAbort = () => finish(() => { request.abort(); reject(new DOMException("The upload was cancelled.", "AbortError")); });
     if (options.signal?.aborted) { reject(new DOMException("The upload was cancelled.", "AbortError")); return; }
@@ -703,9 +710,11 @@ function uploadWithProgress(hass: HomeAssistantLike, url: string, body: Blob | F
     for (const [name, value] of Object.entries(authHeaders(hass))) request.setRequestHeader(name, value);
     if (contentType) request.setRequestHeader("Content-Type", contentType);
     request.upload.onprogress = (event: ProgressEvent) => {
+      if (event.lengthComputable && event.total > 0 && event.loaded >= event.total) sent = true;
       arm();
       if (event.lengthComputable && event.total > 0) options.onProgress?.(Math.min(1, event.loaded / event.total));
     };
+    request.upload.onload = () => { sent = true; arm(); };
     request.onerror = () => finish(() => reject(new ApiError("unknown_error", "Photo upload failed. Retry when connected.")));
     request.onload = () => finish(() => {
       try { resolve(parse(request.status, request.responseText)); }
@@ -731,7 +740,11 @@ function carePhotoReply(status: number, text: string, plantId: string, eventId: 
     // carries a JSON error.
     if (status === 413) throw new ApiError(typeof fields.code === "string" ? "photo_too_large" : "upload_too_large", "The photo is too large.");
     const { code: _code, message: _message, ...details } = fields;
-    throw new ApiError(code === "invalid_format" ? "invalid_image" : code, "Photo request failed.", details);
+    // A refused time (in the future, or not a time) is the form's date, not
+    // the photo.
+    const message = typeof fields.message === "string" ? fields.message : "";
+    const mapped = code !== "invalid_format" ? code : /occurred_at|in the future/.test(message) ? "invalid_date" : "invalid_image";
+    throw new ApiError(mapped, "Photo request failed.", details);
   }
   const body = typeof parsed === "object" && parsed !== null ? parsed as Record<string, unknown> : {};
   const plant = body.plant; const event = body.event;

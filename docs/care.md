@@ -41,8 +41,9 @@ Home Assistant and says when one is reached.
 - **Remove a photo:** open it and select **⋮** > **Remove photo**, or remove it in the edit form and
   save. Deleting an entry deletes its photos; the question before deleting says how many.
   **Undo** after **Watered** or **Done** asks first when the entry has photos.
-- **View photos:** entries with photos show thumbnails in **Care history**, and the newest one in
-  **Recent care** on the **Overview** tab. A thumbnail opens the photos of that entry full screen:
+- **View photos:** entries with photos show thumbnails in **Care history**. In **Recent care** on
+  the **Overview** tab, each entry with photos shows its first photo, with "+N" when it has more.
+  A thumbnail opens the photos of that entry full screen:
   previous and next by button, arrow keys or swiping, **Esc** closes. **⋮** > **Download** saves
   the photo. The chip **With photos** shows only entries with photos.
 - **Notes:** a note with a photo needs no text. A new note without text is saved together with
