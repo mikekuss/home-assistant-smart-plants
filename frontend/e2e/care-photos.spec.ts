@@ -43,7 +43,7 @@ test("a photo picked in the care form uploads after the entry is saved", async (
   await expect(form.getByRole("status").filter({ hasText: "Watering saved with 1 photo." })).toBeVisible();
   const posts = (await harness(page)).requests.filter(r => r.method === "POST");
   expect(posts).toHaveLength(1);
-  expect(posts[0]!.path).toMatch(/\/care\/[^/]+\/photos\?expected_revision=\d+$/);
+  expect(posts[0]!.path).toMatch(/\/care\/[^/]+\/photos\?expected_revision=\d+&photo_key=[0-9a-f]{32}$/);
   // The new entry shows its photo in the history; the form stays open, empty.
   await expect(page.getByRole("button", { name: /^Open photo 1 of 1: Watering on / })).toBeVisible();
   await expect(form.getByRole("list", { name: "Photos for this entry" })).toHaveCount(0);

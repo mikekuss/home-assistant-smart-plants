@@ -1873,3 +1873,159 @@ async def test_a_malformed_photo_note_form_is_refused(
     assert response.status == 400, await response.text()
     assert (await response.json())["error"]["code"] == "invalid_format"
     assert manager.get_plant(plant.id).care_events == ()
+
+
+_KEY = "ab" * 16
+_OTHER_KEY = "cd" * 16
+
+
+async def test_a_photo_key_makes_an_entry_upload_safe_to_retry(
+    hass: HomeAssistant, hass_client: ClientSessionGenerator
+) -> None:
+    _entry, manager = await _setup(hass)
+    plant, event = await _plant_with_entry(manager)
+    client = await hass_client()
+    first = await _upload(
+        client, plant.id, event.id, plant.revision, extra=f"&photo_key={_KEY}"
+    )
+    assert first["event"]["photos"] == [_KEY]
+    assert _large_path(hass, plant.id, _KEY).is_file()
+    stored = manager.get_plant(plant.id)
+
+    # The answer was lost; the retry still names the revision of the first try.
+    with patch.object(manager_module, "process_care_photo") as decode:
+        replay = await _post(
+            client, plant.id, event.id, plant.revision, extra=f"&photo_key={_KEY}"
+        )
+    assert replay.status == 200
+    body = await replay.json()
+    assert body["event"]["photos"] == [_KEY]
+    assert set(body["care_photos"]) == {_KEY}
+    assert body["plant"]["revision"] == stored.revision
+    decode.assert_not_called()
+    assert manager.get_plant(plant.id).revision == stored.revision
+
+    # After another change the replay is still recognized.
+    await manager.async_add_care_event(
+        plant.id,
+        expected_revision=stored.revision,
+        kind="watering",
+        occurred_at=_WHEN,
+        payload={"note": None},
+    )
+    later = await _post(
+        client, plant.id, event.id, plant.revision, extra=f"&photo_key={_KEY}"
+    )
+    assert later.status == 200
+    entry = next(e for e in manager.get_plant(plant.id).care_events if e.id == event.id)
+    assert entry.photos == (_KEY,)
+
+
+async def test_a_photo_key_makes_a_photo_note_safe_to_retry(
+    hass: HomeAssistant, hass_client: ClientSessionGenerator
+) -> None:
+    _entry, manager = await _setup(hass)
+    plant = await manager.async_create_plant(name="Aloe")
+    client = await hass_client()
+    url = f"{_note_url(plant.id)}?photo_key={_KEY}"
+    first = await client.post(url, data=_note_form(plant.revision))
+    assert first.status == 201
+    note = (await first.json())["event"]
+    assert note["photos"] == [_KEY]
+    replay = await client.post(url, data=_note_form(plant.revision, text="Changed"))
+    assert replay.status == 200
+    assert (await replay.json())["event"] == note
+    assert [e.id for e in manager.get_plant(plant.id).care_events] == [note["id"]]
+
+
+async def test_a_photo_key_in_use_elsewhere_is_refused(
+    hass: HomeAssistant, hass_client: ClientSessionGenerator
+) -> None:
+    _entry, manager = await _setup(hass)
+    plant, event = await _plant_with_entry(manager)
+    other, other_event = await _plant_with_entry(manager, "Fern")
+    client = await hass_client()
+    key = f"&photo_key={_KEY}"
+    await _upload(client, plant.id, event.id, plant.revision, extra=key)
+    plant = manager.get_plant(plant.id)
+    second, second_event = await manager.async_add_care_event(
+        plant.id,
+        expected_revision=plant.revision,
+        kind="watering",
+        occurred_at=_WHEN,
+        payload={"note": None},
+    )
+    for target, entry in ((second, second_event), (other, other_event)):
+        response = await _post(
+            client, target.id, entry.id, target.revision, extra=f"&photo_key={_KEY}"
+        )
+        assert response.status == 409
+        assert (await response.json())["error"]["code"] == "photo_key_conflict"
+        assert manager.get_plant(target.id).revision == target.revision
+    # The note endpoint takes only a key of one of the plant's notes.
+    note = await client.post(
+        f"{_note_url(second.id)}?photo_key={_KEY}", data=_note_form(second.revision)
+    )
+    assert note.status == 409
+    assert len(manager.get_plant(second.id).care_events) == 2
+
+
+@pytest.mark.parametrize("key", ["AB" * 16, "ab" * 15, "g" * 32, ""])
+async def test_a_malformed_photo_key_is_refused(
+    hass: HomeAssistant, hass_client: ClientSessionGenerator, key: str
+) -> None:
+    _entry, manager = await _setup(hass)
+    plant, event = await _plant_with_entry(manager)
+    client = await hass_client()
+    response = await _post(
+        client, plant.id, event.id, plant.revision, extra=f"&photo_key={key}"
+    )
+    assert response.status == 400
+    assert (await response.json())["error"]["code"] == "invalid_format"
+    note = await client.post(
+        f"{_note_url(plant.id)}?photo_key={key}", data=_note_form(plant.revision)
+    )
+    assert note.status == 400
+    assert manager.get_plant(plant.id).care_events[0].photos == ()
+
+
+async def test_two_uploads_with_one_key_store_one_photo(
+    hass: HomeAssistant, hass_client: ClientSessionGenerator
+) -> None:
+    _entry, manager = await _setup(hass)
+    plant, event = await _plant_with_entry(manager)
+    client = await hass_client()
+    responses = await asyncio.gather(
+        *(
+            _post(client, plant.id, event.id, plant.revision, extra=f"&photo_key={key}")
+            for key in (_KEY, _KEY)
+        )
+    )
+    assert sorted(response.status for response in responses) == [200, 200]
+    assert manager.get_plant(plant.id).care_events[0].photos == (_KEY,)
+    assert manager.get_plant(plant.id).revision == plant.revision + 1
+    note_responses = await asyncio.gather(
+        *(
+            client.post(
+                f"{_note_url(plant.id)}?photo_key={_OTHER_KEY}",
+                data=_note_form(plant.revision + 1),
+            )
+            for _ in range(2)
+        )
+    )
+    assert sorted(response.status for response in note_responses) == [200, 201]
+    notes = [e for e in manager.get_plant(plant.id).care_events if e.kind == "note"]
+    assert [note.photos for note in notes] == [(_OTHER_KEY,)]
+
+
+async def test_a_refused_note_time_names_its_field(
+    hass: HomeAssistant, hass_client: ClientSessionGenerator
+) -> None:
+    _entry, manager = await _setup(hass)
+    plant = await manager.async_create_plant(name="Aloe")
+    client = await hass_client()
+    for when in ("2999-01-01T00:00:00+00:00", "yesterday"):
+        response = await _post_note(client, plant, occurred_at=when)
+        assert response.status == 400
+        error = (await response.json())["error"]
+        assert (error["code"], error["field"]) == ("invalid_format", "occurred_at")

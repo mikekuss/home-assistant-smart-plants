@@ -78,6 +78,9 @@ export function renderRecentThumb(o: ThumbOptions): TemplateResult {
 // A photo picked in the care form, before and while it uploads.
 export interface PickedPhoto {
   key: number;
+  // Sent with every upload of the photo, so that a retry after a lost answer
+  // finds the photo already stored instead of storing it again.
+  photoKey: string;
   file: File;
   url: string;
   status: "picked" | "waiting" | "uploading" | "done" | "failed";

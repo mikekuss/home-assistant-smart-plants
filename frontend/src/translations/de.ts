@@ -1428,6 +1428,7 @@ export const de: Catalog = {
   "care_photos.archive_count": "Fotos: {count}",
   "care_photos.undo_confirm_one": "Entfernt auch {count} Foto. Trotzdem?",
   "care_photos.undo_confirm_other": "Entfernt auch {count} Fotos. Trotzdem?",
+  "care_photos.saved_as_note": "Das Foto wurde in einer Notiz gespeichert. Bearbeite diese Notiz, um sie zu ändern, und speichere die anderen Fotos dann erneut.",
   "care_photos.note_label": "Notiz (optional mit Foto)",
   "care.confirm_delete_photos_one": "Diesen Eintrag „{kind}“ und sein Foto löschen? Dies kann nicht rückgängig gemacht werden.",
   "care.confirm_delete_photos_other": "Diesen Eintrag „{kind}“ und seine {count} Fotos löschen? Dies kann nicht rückgängig gemacht werden.",

@@ -1427,6 +1427,7 @@ export const en = {
   "care_photos.archive_count": "Photos: {count}",
   "care_photos.undo_confirm_one": "Also removes {count} photo. Continue?",
   "care_photos.undo_confirm_other": "Also removes {count} photos. Continue?",
+  "care_photos.saved_as_note": "The photo was saved on a note. Edit that note to change it, then save the other photos again.",
   "care_photos.note_label": "Note (optional with a photo)",
   "care.confirm_delete_photos_one": "Delete this {kind} record and its photo? This cannot be undone.",
   "care.confirm_delete_photos_other": "Delete this {kind} record and its {count} photos? This cannot be undone.",

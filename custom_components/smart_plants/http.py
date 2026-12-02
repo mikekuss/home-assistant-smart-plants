@@ -49,7 +49,18 @@ Photos on care entries live under
   ``text`` (optional; empty means none) and ``allow_low_disk`` (``1`` as
   above). The checks are those of the upload above, without the entry
   limit; when one fails, nothing is created. It answers 201 with the new
-  note. Further photos go to ``…/care/{event_id}/photos``.
+  note. Further photos go to ``…/care/{event_id}/photos``. A time that is
+  no time or lies in the future is ``invalid_format`` with
+  ``"field": "occurred_at"``.
+
+Both POSTs take an optional ``photo_key`` query parameter, 32 lowercase hex
+characters, which makes a retry safe when an answer was lost. The photo is
+stored under that id. If the entry (for the note endpoint: any note of the
+plant) already names a photo with that id, the upload was stored before:
+nothing is decoded or stored, the revision is not checked, and the reply is
+200 with that entry as it is now. An id named by another plant or entry, or
+by a plant photo, is 409 ``photo_key_conflict``; a malformed key is
+``invalid_format``. Two requests with one key store one photo.
 
 The changes reply ``{"plant", "event", "care_photos"}``. All of them are
 admin-only, like the care log; a retired plant's entries are read-only, so
@@ -91,10 +102,12 @@ from .manager import (
     SmartPlantsCareEventNotFoundError,
     SmartPlantsCarePhotoLimitError,
     SmartPlantsCarePhotoNotFoundError,
+    SmartPlantsCareTimeError,
     SmartPlantsDiskLowError,
     SmartPlantsManager,
     SmartPlantsManagerUnavailableError,
     SmartPlantsNoteNeedsTextError,
+    SmartPlantsPhotoKeyConflictError,
     SmartPlantsPlantNotFoundError,
     SmartPlantsRevisionConflictError,
     SmartPlantsValidationError,
@@ -452,6 +465,19 @@ class SmartPlantsImageView(HomeAssistantView):
 ERR_PHOTO_LIMIT = "photo_limit"
 ERR_DISK_LOW = "disk_low"
 ERR_NOTE_NEEDS_TEXT = "note_needs_text"
+ERR_PHOTO_KEY_CONFLICT = "photo_key_conflict"
+_PHOTO_KEY_RE = re.compile(r"^[0-9a-f]{32}$")
+
+
+def _photo_key(request: web.Request) -> str | None:
+    """Return the request's ``photo_key``, checked, or ``None`` without one."""
+    key = request.query.get("photo_key")
+    if key is None:
+        return None
+    if not _PHOTO_KEY_RE.fullmatch(key):
+        raise SmartPlantsValidationError("photo_key must be 32 lowercase hex digits")
+    return key
+
 
 # ``allow_low_disk=1`` on a retried upload accepts a disk below the floor.
 _ALLOW_LOW_DISK = "allow_low_disk"
@@ -512,6 +538,21 @@ def _care_photo_error(err: Exception, action: str) -> web.Response | None:  # no
             },
             status=HTTPStatus.INSUFFICIENT_STORAGE,
         )
+    if isinstance(err, SmartPlantsPhotoKeyConflictError):
+        return _error_response(
+            HTTPStatus.CONFLICT, ERR_PHOTO_KEY_CONFLICT, "the photo key is in use"
+        )
+    if isinstance(err, SmartPlantsCareTimeError):
+        return web.json_response(
+            {
+                "error": {
+                    "code": ERR_INVALID_FORMAT,
+                    "message": str(err),
+                    "field": "occurred_at",
+                }
+            },
+            status=HTTPStatus.BAD_REQUEST,
+        )
     if isinstance(err, (ImageValidationError, SmartPlantsValidationError)):
         return _error_response(HTTPStatus.BAD_REQUEST, ERR_INVALID_FORMAT, str(err))
     if isinstance(err, SmartPlantsManagerUnavailableError):
@@ -558,6 +599,7 @@ class SmartPlantsCarePhotosView(HomeAssistantView):
             return _upload_too_large()
         try:
             expected_revision = _parse_expected_revision(request)
+            photo_key = _photo_key(request)
         except SmartPlantsValidationError as err:
             return _error_response(HTTPStatus.BAD_REQUEST, ERR_INVALID_FORMAT, str(err))
         allow_low_disk = request.query.get(_ALLOW_LOW_DISK) == "1"
@@ -577,6 +619,7 @@ class SmartPlantsCarePhotosView(HomeAssistantView):
                 raw_bytes=raw,
                 declared_content_type=content_type,
                 allow_low_disk=allow_low_disk,
+                photo_key=photo_key,
             )
         except Exception as err:
             reply = _care_photo_error(err, "care photo upload")
@@ -784,6 +827,7 @@ class SmartPlantsCarePhotoNoteView(HomeAssistantView):
         ):
             return _upload_too_large()
         try:
+            photo_key = _photo_key(request)
             form = await _read_photo_note_form(request)
             expected_revision = _revision_value(form.fields.get("expected_revision"))
             occurred_at = _required_field(form, "occurred_at")
@@ -797,7 +841,7 @@ class SmartPlantsCarePhotoNoteView(HomeAssistantView):
         # Text around the note is trimmed, and blank text means none.
         text = form.fields.get("text", "").strip() or None
         try:
-            plant, event = await manager.async_add_photo_note(
+            plant, event, created = await manager.async_add_photo_note(
                 plant_id,
                 expected_revision=expected_revision,
                 occurred_at=occurred_at,
@@ -805,6 +849,7 @@ class SmartPlantsCarePhotoNoteView(HomeAssistantView):
                 raw_bytes=form.photo or b"",
                 declared_content_type=form.photo_type,
                 allow_low_disk=form.fields.get(_ALLOW_LOW_DISK) == "1",
+                photo_key=photo_key,
             )
         except Exception as err:
             reply = _care_photo_error(err, "photo note upload")
@@ -813,7 +858,9 @@ class SmartPlantsCarePhotoNoteView(HomeAssistantView):
             _LOGGER.exception("Unhandled error in photo note upload")
             return _unknown_error()
         response = _care_photo_reply(manager, plant, event)
-        response.set_status(HTTPStatus.CREATED)
+        # A retry of a note stored before is answered with that note.
+        if created:
+            response.set_status(HTTPStatus.CREATED)
         return response
 
 

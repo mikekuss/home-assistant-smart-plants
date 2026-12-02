@@ -38,6 +38,14 @@ export function thumbnailSize(devicePixelRatio = typeof window === "undefined" ?
   return devicePixelRatio > 1 ? "thumb2x" : "thumb";
 }
 
+// A random photo key: 32 lowercase hex digits, from the browser's
+// cryptographic random numbers.
+export function newPhotoKey(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return [...bytes].map(byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
 export const photoCount = (event: Pick<CareEvent, "photos"> | undefined): number => event?.photos?.length ?? 0;
 
 // "Repotting on 12 Nov 2026", the entry a photo belongs to.

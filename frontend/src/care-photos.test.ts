@@ -6,7 +6,7 @@ import { api, ApiError, parseCarePhotos } from "./api.js";
 import { allowsMultiplePick, announcedProgress, carePhotoError, freeMegabytes, parseCarePhotoLimits } from "./care-photos.js";
 import { ENGLISH, createLocalizer } from "./localize.js";
 import { validCareEvent } from "./validation.js";
-import { capabilities, click, harness, manualVisibility, sample, settle } from "./test-helpers.js";
+import { capabilities, click, deferred, harness, manualVisibility, sample, settle } from "./test-helpers.js";
 import type { CareEvent, PlantRecord } from "./types.js";
 
 // Photos are prepared by the browser's image decoder, which the test DOM
@@ -232,11 +232,20 @@ describe("a care photo thumbnail", () => {
 });
 
 // The plant page with a care history held by the test.
-function photoBackend(events: CareEvent[], photos: Record<string, ReturnType<typeof meta>> = {}) {
+function photoBackend(events: CareEvent[], photos: Record<string, ReturnType<typeof meta>> = {}, overrides: Record<string, (msg: Record<string, unknown>) => unknown> = {}) {
   const plant: PlantRecord = { ...structuredClone(sample), care_events: events };
   const summary = () => { const waterings = plant.care_events!.filter(e => e.kind === "watering"); return { watering_count: waterings.length, last_watered_at: waterings[0]?.occurred_at ?? null, last_watered_local_date: waterings[0]?.local_date ?? null }; };
   const h = harness([plant], msg => {
+    const override = overrides[String(msg.type)]?.(msg);
+    if (override !== undefined) return override;
     switch (msg.type) {
+      case "smart_plants/care/edit": {
+        if (msg.expected_revision !== plant.revision) throw { code: "revision_conflict" };
+        const index = plant.care_events!.findIndex(e => e.id === msg.event_id);
+        const event = { ...plant.care_events![index]!, kind: msg.kind as CareEvent["kind"], occurred_at: msg.occurred_at as string, local_date: String(msg.occurred_at).slice(0, 10), payload: msg.payload as CareEvent["payload"] };
+        plant.care_events![index] = event; plant.revision++;
+        return { plant: structuredClone(plant), event: structuredClone(event), summary: summary(), care_photos: {} };
+      }
       case "smart_plants/panel/info": return { ...capabilities, care_photo_limits: LIMITS };
       case "smart_plants/care/list": return { revision: plant.revision, events: structuredClone(plant.care_events), summary: summary(), care_photos: photos };
       case "smart_plants/care/add": case "smart_plants/care/add_watering": {
@@ -253,29 +262,41 @@ function photoBackend(events: CareEvent[], photos: Record<string, ReturnType<typ
     }
   });
   // Each upload adds the photo to the entry, one revision later.
+  // Like the server, a photo key names the photo, and a key already on the
+  // entry answers with the entry as it is.
   const uploadReply = (xhr: FakeXhr) => {
-    const revision = Number(new URL(xhr.url, "http://localhost").searchParams.get("expected_revision"));
-    if (revision !== plant.revision) { xhr.respond(409, { error: { code: "revision_conflict" } }); return; }
-    const id = hex(100 + FakeXhr.sent.length);
-    const event = plant.care_events![0]!;
+    const query = new URL(xhr.url, "http://localhost").searchParams;
+    const key = query.get("photo_key");
+    const event = plant.care_events!.find(item => xhr.url.includes(`/care/${item.id}/photos`)) ?? plant.care_events![0]!;
+    if (key && event.photos?.includes(key)) { xhr.respond(200, { plant: structuredClone(plant), event: structuredClone(event), care_photos: { [key]: photos[key] } }); return; }
+    if (Number(query.get("expected_revision")) !== plant.revision) { xhr.respond(409, { error: { code: "revision_conflict" } }); return; }
+    const id = key ?? hex(100 + FakeXhr.sent.length);
     event.photos = [...event.photos ?? [], id]; plant.revision++;
     photos[id] = meta(100 + FakeXhr.sent.length);
     xhr.progress(50, 100);
+    if (lose.has(key ?? "")) { lose.delete(key ?? ""); xhr.onerror?.(); return; }
     xhr.respond(200, { plant: structuredClone(plant), event: structuredClone(event), care_photos: { [id]: photos[id] } });
   };
+  // Keys whose upload is stored but whose answer is lost.
+  const lose = new Set<string>();
   // A note created with its first photo, from the form the panel sends.
   const noteReply = (xhr: FakeXhr) => {
     const form = xhr.body as FormData;
+    const key = new URL(xhr.url, "http://localhost").searchParams.get("photo_key");
+    const stored = plant.care_events!.find(item => item.kind === "note" && key && item.photos?.includes(key));
+    if (stored) { xhr.respond(200, { plant: structuredClone(plant), event: structuredClone(stored), care_photos: { [key!]: photos[key!] } }); return; }
     if (Number(form.get("expected_revision")) !== plant.revision) { xhr.respond(409, { error: { code: "revision_conflict" } }); return; }
-    const id = hex(100 + FakeXhr.sent.length);
+    const id = key ?? hex(100 + FakeXhr.sent.length);
     const occurred = String(form.get("occurred_at"));
     const event = careEvent({ id: "5d0c3c4e-8f7e-4f2a-9d55-0f6b0e2a7c11", kind: "note", occurred_at: occurred, local_date: occurred.slice(0, 10), payload: { text: String(form.get("text")).trim() || null }, photos: [id] });
     plant.care_events = [event, ...plant.care_events!]; plant.revision++;
     photos[id] = meta(100 + FakeXhr.sent.length);
+    if (lose.has(key ?? "")) { lose.delete(key ?? ""); xhr.onerror?.(); return; }
     xhr.respond(201, { plant: structuredClone(plant), event: structuredClone(event), care_photos: { [id]: photos[id] } });
   };
-  return { h, plant, uploadReply, noteReply };
+  return { h, plant, uploadReply, noteReply, lose };
 }
+const isNoteUpload = (xhr: FakeXhr) => new URL(xhr.url, "http://localhost").pathname.endsWith("/care/photos");
 const mount = async (h: ReturnType<typeof harness>) => { const panel = new SmartPlantsPanel(); panel.hass = h.hass; document.body.append(panel); await settle(panel); return panel; };
 const root = (panel: SmartPlantsPanel) => panel.shadowRoot!;
 async function pick(panel: SmartPlantsPanel, files: File[]) {
@@ -369,7 +390,7 @@ describe("a note of photos only", () => {
   it("is created with its first photo, and the rest go to it", async () => {
     fakeXhr(); vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
     const { h, plant, uploadReply, noteReply } = photoBackend([]);
-    FakeXhr.onSend = xhr => xhr.url.endsWith("/care/photos") ? noteReply(xhr) : uploadReply(xhr);
+    FakeXhr.onSend = xhr => isNoteUpload(xhr) ? noteReply(xhr) : uploadReply(xhr);
     const panel = await mount(h);
     await openNote(panel);
     expect(noteLabel(panel)).toBe("Note text");
@@ -378,11 +399,11 @@ describe("a note of photos only", () => {
     await click(panel, "Record care"); await flush(); await settle(panel);
     expect(h.calls.some(c => c.type === "smart_plants/care/add")).toBe(false);
     const [first, second] = FakeXhr.sent;
-    expect(first!.url).toBe("/api/smart_plants/plants/plant-1/care/photos");
+    expect(first!.url).toMatch(/^\/api\/smart_plants\/plants\/plant-1\/care\/photos\?photo_key=[0-9a-f]{32}$/);
     const form = first!.body as FormData;
     expect([form.get("expected_revision"), form.get("text"), form.get("allow_low_disk"), (form.get("photo") as File).type]).toEqual(["1", "", null, "image/webp"]);
     expect(first!.headers["Content-Type"]).toBeUndefined();
-    expect(second!.url).toBe(`/api/smart_plants/plants/plant-1/care/5d0c3c4e-8f7e-4f2a-9d55-0f6b0e2a7c11/photos?expected_revision=2`);
+    expect(second!.url).toMatch(/^\/api\/smart_plants\/plants\/plant-1\/care\/5d0c3c4e-8f7e-4f2a-9d55-0f6b0e2a7c11\/photos\?expected_revision=2&photo_key=[0-9a-f]{32}$/);
     expect(plant.care_events![0]!.payload).toEqual({ text: null });
     expect(plant.care_events![0]!.photos).toHaveLength(2);
     expect(status(panel)).toBe("Note saved with 2 photos.");
@@ -393,8 +414,8 @@ describe("a note of photos only", () => {
     const { h, plant, uploadReply, noteReply } = photoBackend([]);
     let fail = true;
     FakeXhr.onSend = xhr => {
-      if (xhr.url.endsWith("/care/photos") && fail) { fail = false; xhr.respond(413, "<html>Request Entity Too Large</html>"); }
-      else if (xhr.url.endsWith("/care/photos")) noteReply(xhr); else uploadReply(xhr);
+      if (isNoteUpload(xhr) && fail) { fail = false; xhr.respond(413, "<html>Request Entity Too Large</html>"); }
+      else if (isNoteUpload(xhr)) noteReply(xhr); else uploadReply(xhr);
     };
     const panel = await mount(h);
     await openNote(panel);
@@ -562,6 +583,173 @@ describe("care photo edge cases", () => {
     expect(root(panel).querySelector<HTMLInputElement>("#care-form input[type=text]")!.value).toBe("");
     await click(panel, "Retry upload"); await flush(); await settle(panel); await flush(); await settle(panel);
     expect(h.calls.filter(c => c.type === "smart_plants/care/edit")).toHaveLength(1);
+  });
+});
+
+describe("uploads that may have been stored", () => {
+  const keyOf = (xhr: FakeXhr) => new URL(xhr.url, "http://localhost").searchParams.get("photo_key");
+
+  it("resends a photo whose answer was lost with its key, and stores it once", async () => {
+    fakeXhr(); vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
+    const { h, plant, uploadReply, lose } = photoBackend([]);
+    FakeXhr.onSend = xhr => { if (FakeXhr.sent.length === 2) lose.add(keyOf(xhr)!); uploadReply(xhr); };
+    const panel = await mount(h);
+    await click(panel, "Aloe"); await click(panel, "Care"); await click(panel, "Log care");
+    await pick(panel, [webp(), webp()]);
+    await click(panel, "Record care"); await flush(); await settle(panel);
+    expect(root(panel).querySelector("#care-form .photo-alert")?.textContent).toContain("Photo 2 of 2");
+    await click(panel, "Retry upload"); await flush(); await settle(panel);
+    const keys = FakeXhr.sent.map(keyOf);
+    expect(keys[2]).toBe(keys[1]);
+    expect(new Set(keys).size).toBe(2);
+    expect(plant.care_events![0]!.photos).toEqual([keys[0], keys[1]]);
+    expect(status(panel)).toBe("Watering saved with 2 photos.");
+  });
+
+  it("does not log a note twice when its first answer was lost", async () => {
+    fakeXhr(); vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
+    const { h, plant, noteReply, uploadReply, lose } = photoBackend([]);
+    FakeXhr.onSend = xhr => { if (FakeXhr.sent.length === 1) lose.add(keyOf(xhr)!); if (isNoteUpload(xhr)) noteReply(xhr); else uploadReply(xhr); };
+    const panel = await mount(h);
+    await click(panel, "Aloe"); await click(panel, "Care"); await click(panel, "Log care");
+    const select = root(panel).querySelector<HTMLSelectElement>("#care-form select")!;
+    select.value = "note"; select.dispatchEvent(new Event("change")); await settle(panel);
+    await pick(panel, [webp()]);
+    await click(panel, "Record care"); await flush(); await settle(panel);
+    expect(plant.care_events).toHaveLength(1);
+    expect(root(panel).querySelectorAll(".photo-previews [role=img]")).toHaveLength(1);
+    await click(panel, "Retry upload"); await flush(); await settle(panel);
+    expect(FakeXhr.sent.map(keyOf)).toEqual([keyOf(FakeXhr.sent[0]!), keyOf(FakeXhr.sent[0]!)]);
+    expect(plant.care_events).toHaveLength(1);
+    expect(h.calls.some(c => c.type === "smart_plants/care/edit")).toBe(false);
+    expect(status(panel)).toBe("Note saved with 1 photo.");
+  });
+
+  it("applies the form's later text to a note stored by a lost try", async () => {
+    fakeXhr(); vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
+    const { h, plant, noteReply, uploadReply, lose } = photoBackend([]);
+    FakeXhr.onSend = xhr => { if (FakeXhr.sent.length === 1) lose.add(keyOf(xhr)!); if (isNoteUpload(xhr)) noteReply(xhr); else uploadReply(xhr); };
+    const panel = await mount(h);
+    await click(panel, "Aloe"); await click(panel, "Care"); await click(panel, "Log care");
+    const select = root(panel).querySelector<HTMLSelectElement>("#care-form select")!;
+    select.value = "note"; select.dispatchEvent(new Event("change")); await settle(panel);
+    await pick(panel, [webp(), webp()]);
+    await click(panel, "Record care"); await flush(); await settle(panel);
+    const text = root(panel).querySelector<HTMLInputElement>("#care-form input[type=text]")!;
+    text.value = "Later text"; text.dispatchEvent(new Event("input")); await settle(panel);
+    await click(panel, "Record care"); await flush(); await settle(panel); await flush(); await settle(panel);
+    expect(isNoteUpload(FakeXhr.sent[1]!)).toBe(true);
+    expect(h.calls.filter(c => c.type === "smart_plants/care/edit").map(c => c.payload)).toEqual([{ text: "Later text" }]);
+    expect(plant.care_events).toHaveLength(1);
+    expect(plant.care_events![0]!.payload).toEqual({ text: "Later text" });
+    expect(plant.care_events![0]!.photos).toHaveLength(2);
+  });
+
+  it("says the photo is on a note when the kind changed after a lost try", async () => {
+    fakeXhr(); vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
+    const { h, plant, noteReply, uploadReply, lose } = photoBackend([]);
+    FakeXhr.onSend = xhr => { if (FakeXhr.sent.length === 1) lose.add(keyOf(xhr)!); if (isNoteUpload(xhr)) noteReply(xhr); else uploadReply(xhr); };
+    const panel = await mount(h);
+    await click(panel, "Aloe"); await click(panel, "Care"); await click(panel, "Log care");
+    const select = () => root(panel).querySelector<HTMLSelectElement>("#care-form select")!;
+    select().value = "note"; select().dispatchEvent(new Event("change")); await settle(panel);
+    await pick(panel, [webp()]);
+    await click(panel, "Record care"); await flush(); await settle(panel);
+    select().value = "watering"; select().dispatchEvent(new Event("change")); await settle(panel);
+    await click(panel, "Record care"); await flush(); await settle(panel);
+    expect(h.calls.some(c => c.type === "smart_plants/care/add")).toBe(false);
+    expect(plant.care_events!.map(e => e.kind)).toEqual(["note"]);
+    expect(status(panel)).toBe("The photo was saved on a note. Edit that note to change it, then save the other photos again.");
+  });
+});
+
+describe("saving an edit", () => {
+  it("retries once after a revision conflict and shows another admin's change", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
+    let first = true;
+    const backend = photoBackend([careEvent({ kind: "watering", payload: { note: "Old" } })], {}, {
+      "smart_plants/care/edit": () => {
+        if (!first) return undefined;
+        first = false; backend.plant.name = "Aloe renamed"; backend.plant.revision++;
+        throw { code: "revision_conflict" };
+      },
+    });
+    const panel = await mount(backend.h);
+    await click(panel, "Aloe"); await click(panel, "Care");
+    await click(panel, "Edit watering");
+    const note = [...root(panel).querySelectorAll<HTMLInputElement>("#care-form input[type=text]")].at(-1)!;
+    note.value = "New"; note.dispatchEvent(new Event("input")); await settle(panel);
+    await click(panel, "Save care changes"); await flush(); await settle(panel);
+    const edits = backend.h.calls.filter(c => c.type === "smart_plants/care/edit");
+    expect(edits.map(c => c.expected_revision)).toEqual([1, 2]);
+    expect(backend.plant.care_events![0]!.payload).toEqual({ note: "New" });
+    expect(root(panel).textContent).toContain("This plant was changed somewhere else");
+  });
+
+  it("stops after an aborted upload: no edit and no removal", async () => {
+    fakeXhr(); vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
+    const { h, plant } = photoBackend([careEvent({ kind: "note", payload: { text: "Old" } })]);
+    const panel = await mount(h);
+    await click(panel, "Aloe"); await click(panel, "Care");
+    await click(panel, "Edit note");
+    const text = root(panel).querySelector<HTMLInputElement>("#care-form input[type=text]")!;
+    text.value = ""; text.dispatchEvent(new Event("input")); await settle(panel);
+    await pick(panel, [webp()]);
+    await click(panel, "Save care changes"); await flush();
+    expect(FakeXhr.sent).toHaveLength(1);
+    root(panel).querySelector<HTMLButtonElement>("button[aria-label='Close form']")!.click(); await flush(); await settle(panel);
+    expect(FakeXhr.sent[0]!.aborted).toBe(true);
+    expect(h.calls.some(c => c.type === "smart_plants/care/edit")).toBe(false);
+    expect(plant.care_events![0]!.payload).toEqual({ text: "Old" });
+  });
+
+  it("does nothing more for a form closed while its entry was saved", async () => {
+    fakeXhr(); vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
+    const added = deferred<unknown>();
+    const { h } = photoBackend([], {}, { "smart_plants/care/add": () => added.promise });
+    const panel = await mount(h);
+    await click(panel, "Aloe"); await click(panel, "Care"); await click(panel, "Log care");
+    await pick(panel, [webp()]);
+    await click(panel, "Record care");
+    root(panel).querySelector<HTMLButtonElement>("button[aria-label='Close form']")!.click(); await settle(panel);
+    const event = careEvent({ kind: "watering", payload: { note: null } });
+    added.resolve({ plant: { ...structuredClone(sample), revision: 2, care_events: [event] }, event, summary: { watering_count: 1, last_watered_at: event.occurred_at, last_watered_local_date: event.local_date }, care_photos: {} });
+    await flush(); await settle(panel); await flush();
+    expect(FakeXhr.sent).toHaveLength(0);
+  });
+});
+
+describe("thumbnails and the viewer", () => {
+  it("drops a planned retry when the thumbnail leaves the page", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("offline"); }));
+    const photo = document.createElement("sp-care-photo") as SpCarePhoto;
+    Object.assign(photo, { hass: harness().hass, plantId: "plant-1", eventId: EVENT_ID, photoId: hex(1), version: meta(1).v, eager: true });
+    document.body.append(photo); await settle(photo); await flush(); await settle(photo);
+    const internals = photo as unknown as { _retry?: unknown };
+    expect(internals._retry).toBeDefined();
+    expect(photo.shadowRoot!.querySelector("ha-icon")).not.toBeNull();
+    photo.remove(); await flush();
+    expect(internals._retry).toBeUndefined();
+  });
+
+  it("keeps focus in the viewer at the first and last photo, and Home and End move", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
+    const viewer = document.createElement("sp-photo-viewer");
+    Object.assign(viewer, { hass: harness().hass, plantId: "plant-1", event: careEvent({ photos: [hex(1), hex(2), hex(3)] }), kind: "Repotting", photos: { [hex(1)]: meta(1), [hex(2)]: meta(2), [hex(3)]: meta(3) }, index: 1 });
+    document.body.append(viewer); await settle(viewer);
+    const shadow = viewer.shadowRoot!;
+    const next = shadow.querySelector<HTMLButtonElement>("button[aria-label='Next photo']")!;
+    next.focus(); next.click(); await settle(viewer); await settle(viewer);
+    expect(next.disabled).toBe(true);
+    expect(shadow.activeElement).toBe(shadow.querySelector(".frame"));
+    const dialog = shadow.querySelector("dialog")!;
+    const previous = shadow.querySelector<HTMLButtonElement>("button[aria-label='Previous photo']")!;
+    previous.focus();
+    dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true })); await settle(viewer); await settle(viewer);
+    expect(shadow.querySelector(".position")?.textContent).toBe("Photo 1 of 3");
+    expect(shadow.activeElement).toBe(shadow.querySelector(".frame"));
+    dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true })); await settle(viewer);
+    expect(shadow.querySelector(".position")?.textContent).toBe("Photo 3 of 3");
   });
 });
 

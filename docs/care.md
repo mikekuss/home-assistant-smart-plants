@@ -55,8 +55,9 @@ Home Assistant and says when one is reached.
 
 The browser scales each photo to fit 950 KB before it uploads, so the NGINX add-on's default
 limit of 1 MB is enough. If a proxy still refuses a photo, the form says so and offers
-**Retry upload**; any photo that fails is named there. When Home Assistant has less than 1 GB
-of free disk space, the form asks "Low disk space (… MB free). Upload anyway?" once per entry.
+**Retry upload**; any photo that fails is named there. A photo that reached Home Assistant
+although its answer got lost is not stored twice by **Retry upload**. When Home Assistant has
+less than 1 GB of free disk space, the form asks "Low disk space (… MB free). Upload anyway?" once per entry.
 Below 200 MB no photo is saved. Photos are stored in Home Assistant's config folder, without
 location or camera data. Only administrators can see, add and remove care photos.
 

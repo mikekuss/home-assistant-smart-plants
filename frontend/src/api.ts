@@ -562,7 +562,9 @@ export const api = {
     file: Blob,
     options: CarePhotoUploadOptions = {},
   ): Promise<CarePhotoResult> {
-    const url = `${carePhotosPath(plantId, eventId)}?expected_revision=${expectedRevision}${options.allowLowDisk ? "&allow_low_disk=1" : ""}`;
+    // With a photo key the photo is stored under it, and a repeat of an
+    // upload that was stored already answers with the entry as it is.
+    const url = `${carePhotosPath(plantId, eventId)}?expected_revision=${expectedRevision}${options.allowLowDisk ? "&allow_low_disk=1" : ""}${options.photoKey ? `&photo_key=${options.photoKey}` : ""}`;
     return uploadWithProgress(hass, url, file, file.type, options, (status, text) => carePhotoReply(status, text, plantId, eventId));
   },
 
@@ -584,7 +586,7 @@ export const api = {
     form.append("occurred_at", occurredAt);
     form.append("text", text);
     if (options.allowLowDisk) form.append("allow_low_disk", "1");
-    const url = `/api/smart_plants/plants/${encodeURIComponent(plantId)}/care/photos`;
+    const url = `/api/smart_plants/plants/${encodeURIComponent(plantId)}/care/photos${options.photoKey ? `?photo_key=${options.photoKey}` : ""}`;
     return uploadWithProgress(hass, url, form, null, options, (status, body) => {
       const result = carePhotoReply(status, body, plantId, null);
       // The server may move a time a little ahead of its clock back to now.
@@ -667,6 +669,8 @@ export interface CarePhotoUploadOptions {
   signal?: AbortSignal;
   onProgress?: (fraction: number) => void;
   allowLowDisk?: boolean;
+  // Makes the upload safe to repeat: see uploadCarePhoto.
+  photoKey?: string;
   timeoutMs?: number;
   responseTimeoutMs?: number;
 }
@@ -743,7 +747,7 @@ function carePhotoReply(status: number, text: string, plantId: string, eventId: 
     // A refused time (in the future, or not a time) is the form's date, not
     // the photo.
     const message = typeof fields.message === "string" ? fields.message : "";
-    const mapped = code !== "invalid_format" ? code : /occurred_at|in the future/.test(message) ? "invalid_date" : "invalid_image";
+    const mapped = code !== "invalid_format" ? code : details.field === "occurred_at" || /occurred_at|in the future/.test(message) ? "invalid_date" : "invalid_image";
     throw new ApiError(mapped, "Photo request failed.", details);
   }
   const body = typeof parsed === "object" && parsed !== null ? parsed as Record<string, unknown> : {};
