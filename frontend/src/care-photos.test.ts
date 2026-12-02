@@ -706,6 +706,74 @@ describe("uploads that may have been stored", () => {
     expect(root(panel).querySelector(".photo-previews")).toBeNull();
   });
 
+  const locked = (panel: SmartPlantsPanel) => root(panel).querySelector<HTMLFieldSetElement>("#care-form fieldset")!.disabled;
+  const alertButtons = (panel: SmartPlantsPanel) => [...root(panel).querySelectorAll("#care-form .photo-alert button")].map(b => b.textContent?.trim());
+
+  it("keeps the locked form when the delete is cancelled", async () => {
+    const { panel, h, plant } = await lostNote();
+    const note = plant.care_events![0]!;
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ plant: structuredClone(plant), event: structuredClone(note), care_photos: {} })));
+    const confirm = vi.fn(() => false); vi.stubGlobal("confirm", confirm);
+    await click(panel, "Discard"); await flush(); await settle(panel);
+    expect(confirm).toHaveBeenCalled();
+    expect(h.calls.some(c => c.type === "smart_plants/care/delete")).toBe(false);
+    expect(locked(panel)).toBe(true);
+    expect(alertButtons(panel)).toEqual(["Discard", "Retry upload"]);
+    expect(root(panel).querySelectorAll(".photo-previews [role=img]")).toHaveLength(2);
+  });
+
+  it("stays locked when Discard can't reach Home Assistant or the upload still runs", async () => {
+    const { panel } = await lostNote();
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new DOMException("The operation timed out.", "TimeoutError"); }));
+    await click(panel, "Discard"); await flush(); await settle(panel);
+    expect(locked(panel)).toBe(true);
+    expect(alertButtons(panel)).toEqual(["Discard", "Retry upload"]);
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: { code: "upload_in_progress" } }, { status: 409 })));
+    await click(panel, "Discard"); await flush(); await settle(panel);
+    expect(root(panel).querySelector("#care-form .photo-alert")?.textContent).toContain("The photo is still being saved. Try again in a moment.");
+    expect(locked(panel)).toBe(true);
+    expect(alertButtons(panel)).toEqual(["Discard", "Retry upload"]);
+  });
+
+  it("closing the form while a note is pending asks first, then closes", async () => {
+    const { panel } = await lostNote();
+    const fetch = vi.fn(async () => Response.json({ error: { code: "not_found" } }, { status: 404 }));
+    vi.stubGlobal("fetch", fetch);
+    root(panel).querySelector<HTMLButtonElement>("button[aria-label='Close form']")!.click(); await flush(); await settle(panel); await flush(); await settle(panel);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(root(panel).querySelector("#care-form")).toBeNull();
+  });
+
+  it("unlocks without the photo when its key belongs to another entry", async () => {
+    const { panel } = await lostNote();
+    FakeXhr.onSend = xhr => xhr.respond(409, { error: { code: "photo_key_conflict", message: "the photo key is in use" } });
+    await click(panel, "Retry upload"); await flush(); await settle(panel);
+    expect(locked(panel)).toBe(false);
+    expect(root(panel).querySelectorAll(".photo-previews [role=img]")).toHaveLength(1);
+    expect(root(panel).querySelector("#care-form [role=alert]")?.textContent).toContain("already saved with another entry");
+    expect(alertButtons(panel)).toEqual([]);
+  });
+
+  it("unlocks when Discard finds the key on another entry", async () => {
+    const { panel } = await lostNote();
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: { code: "photo_key_conflict" } }, { status: 409 })));
+    await click(panel, "Discard"); await flush(); await settle(panel);
+    expect(locked(panel)).toBe(false);
+    expect(root(panel).querySelectorAll(".photo-previews [role=img]")).toHaveLength(1);
+  });
+
+  it("unlocks when Retry gets a definite refusal", async () => {
+    const { panel, plant } = await lostNote();
+    // The first try was in fact not stored; the retry is refused outright.
+    plant.care_events = [];
+    FakeXhr.onSend = xhr => xhr.respond(400, { error: { code: "photo_limit", message: "care photo limit reached", scope: "plant", max: 100 } });
+    await click(panel, "Retry upload"); await flush(); await settle(panel);
+    expect(locked(panel)).toBe(false);
+    expect(root(panel).querySelector("#care-form .photo-alert")?.textContent).toContain("This plant already has 100 photos");
+    expect(alertButtons(panel)).toEqual(["Retry upload"]);
+    expect(root(panel).querySelectorAll(".photo-previews [role=img]")).toHaveLength(2);
+  });
+
   it("leaves out a photo whose key another entry holds", async () => {
     fakeXhr(); vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
     const { h, plant, uploadReply } = photoBackend([]);
@@ -718,6 +786,22 @@ describe("uploads that may have been stored", () => {
     expect(plant.care_events![0]!.photos).toHaveLength(1);
     expect(root(panel).querySelector(".photo-previews")).toBeNull();
     expect(root(panel).querySelector("#care-form .photo-alert")).toBeNull();
+  });
+});
+
+describe("leaving with photos not saved", () => {
+  it("asks before leaving the plant with picked photos", async () => {
+    fakeXhr(); vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
+    const { h } = photoBackend([]);
+    const panel = await mount(h);
+    await click(panel, "Aloe"); await click(panel, "Care"); await click(panel, "Log care");
+    await pick(panel, [webp()]);
+    const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true); vi.stubGlobal("confirm", confirm);
+    await click(panel, "Back to overview");
+    expect(confirm).toHaveBeenCalledWith("Photos for this plant aren't saved yet. Leave anyway?");
+    expect(root(panel).querySelector("#care-form")).not.toBeNull();
+    await click(panel, "Back to overview");
+    expect(root(panel).querySelector("#care-form")).toBeNull();
   });
 });
 

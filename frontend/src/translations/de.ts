@@ -1429,6 +1429,8 @@ export const de: Catalog = {
   "care_photos.undo_confirm_one": "Entfernt auch {count} Foto. Trotzdem?",
   "care_photos.undo_confirm_other": "Entfernt auch {count} Fotos. Trotzdem?",
   "care_photos.discard": "Verwerfen",
+  "care_photos.error_in_progress": "Das Foto wird noch gespeichert. Versuche es gleich noch einmal.",
+  "care_photos.leave_confirm": "Fotos dieser Pflanze sind noch nicht gespeichert. Trotzdem verlassen?",
   "care_photos.note_unknown": "Ob die Notiz gespeichert wurde, ist nicht bekannt. Versuche es erneut, um sie fertigzustellen, oder verwirf sie.",
   "care_photos.error_key_conflict": "Dieses Foto ist schon bei einem anderen Eintrag gespeichert und wurde deshalb weggelassen.",
   "care_photos.note_label": "Notiz (optional mit Foto)",

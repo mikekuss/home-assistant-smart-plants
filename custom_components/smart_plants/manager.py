@@ -9,8 +9,15 @@ import inspect
 import logging
 import secrets
 import time
-from collections import OrderedDict, deque
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from collections import Counter, OrderedDict, deque
+from collections.abc import (
+    Callable,
+    Collection,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
@@ -318,6 +325,10 @@ class SmartPlantsPhotoKeyConflictError(SmartPlantsValidationError):
         self.photo_key = photo_key
 
 
+class SmartPlantsUploadInProgressError(RuntimeError):
+    """Raised when a photo key's upload is still running."""
+
+
 class SmartPlantsCareTimeError(SmartPlantsValidationError):
     """Raised when a care entry's time is not a time or lies in the future."""
 
@@ -387,6 +398,8 @@ class SmartPlantsManager:
         # time keeps a small device responsive when a list asks for many
         # copies at once or two uploads arrive together; the per-photo lock
         # makes concurrent requests for the same photo share one copy.
+        # Photo keys whose upload is running, with how many requests run it.
+        self._photo_keys_in_flight: Counter[str] = Counter()
         self._decode_slot = asyncio.Semaphore(1)
         self._variant_locks: dict[str, tuple[asyncio.Lock, int]] = {}
         # Stored photos no smaller copy can be made of. They are served as
@@ -4153,6 +4166,20 @@ class SmartPlantsManager:
             holds=lambda event: event.kind == "note",
         )
 
+    @contextlib.contextmanager
+    def photo_key_in_flight(self, photo_key: str | None) -> Iterator[None]:
+        """Mark an upload with ``photo_key`` as running while the block runs."""
+        if photo_key is None:
+            yield
+            return
+        self._photo_keys_in_flight[photo_key] += 1
+        try:
+            yield
+        finally:
+            self._photo_keys_in_flight[photo_key] -= 1
+            if self._photo_keys_in_flight[photo_key] <= 0:
+                del self._photo_keys_in_flight[photo_key]
+
     def photo_note_for_key(
         self, plant_id: str, photo_key: str
     ) -> tuple[PlantRecord, CareEvent]:
@@ -4161,9 +4188,12 @@ class SmartPlantsManager:
 
         For a client that lost the answer to a note upload and wants to know
         whether the note was stored, without storing one. An unknown key is
-        not found; a key held by anything else is a conflict.
+        not found; a key held by anything else is a conflict; a key whose
+        upload still runs can't be answered yet.
         """
         self._raise_if_unavailable()
+        if self._photo_keys_in_flight.get(photo_key):
+            raise SmartPlantsUploadInProgressError(photo_key)
         stored = self._stored_under_key(
             plant_id, photo_key, lambda event: event.kind == "note"
         )
@@ -4458,7 +4488,10 @@ class SmartPlantsManager:
         except OSError:
             _LOGGER.debug("Smart Plants could not cache a smaller care photo copy")
             return
-        # The photo may have been removed while its copy was made.
+        # The photo may have been removed while its copy was made. The lock is
+        # taken only then, so a thumbnail never waits on a save.
+        if photo_id in referenced_care_photo_ids(self._snapshot):
+            return
         async with self._mutation_lock:
             await self._async_remove_care_photo_files(plant_id, (photo_id,))
 

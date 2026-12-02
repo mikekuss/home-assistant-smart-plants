@@ -1428,6 +1428,8 @@ export const en = {
   "care_photos.undo_confirm_one": "Also removes {count} photo. Continue?",
   "care_photos.undo_confirm_other": "Also removes {count} photos. Continue?",
   "care_photos.discard": "Discard",
+  "care_photos.error_in_progress": "The photo is still being saved. Try again in a moment.",
+  "care_photos.leave_confirm": "Photos for this plant aren't saved yet. Leave anyway?",
   "care_photos.note_unknown": "It isn't known whether the note was saved. Retry to finish it, or discard it.",
   "care_photos.error_key_conflict": "This photo is already saved with another entry, so it was left out.",
   "care_photos.note_label": "Note (optional with a photo)",

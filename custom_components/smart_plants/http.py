@@ -60,10 +60,19 @@ plant) already names a photo with that id, the upload was stored before:
 nothing is decoded or stored, the revision is not checked, and the reply is
 200 with that entry as it is now. An id named by another plant or entry, or
 by a plant photo, is 409 ``photo_key_conflict``; a malformed key is
-``invalid_format``. Two requests with one key store one photo. With
-``replay_only=1`` and a ``photo_key``, the note endpoint stores nothing and
-reads no body: it answers 200 with the note of the plant that holds the
-photo, or 404 ``not_found`` when no photo has that key.
+``invalid_format``. Two requests with one key store one photo.
+
+With ``replay_only=1`` the note endpoint stores nothing and reads no body; it
+tells a client that lost an answer whether its note was stored:
+
+* 200 with ``{plant, event, care_photos}`` of the plant's note that holds the
+  photo with ``photo_key``;
+* 400 ``invalid_format`` without a ``photo_key`` or with a malformed one;
+* 404 ``not_found`` when no photo has that key (nothing was stored);
+* 409 ``photo_key_conflict`` when something other than a note of the plant
+  holds it;
+* 409 ``upload_in_progress`` while an upload with that key still runs; ask
+  again in a moment.
 
 The changes reply ``{"plant", "event", "care_photos"}``. All of them are
 admin-only, like the care log; a retired plant's entries are read-only, so
@@ -113,6 +122,7 @@ from .manager import (
     SmartPlantsPhotoKeyConflictError,
     SmartPlantsPlantNotFoundError,
     SmartPlantsRevisionConflictError,
+    SmartPlantsUploadInProgressError,
     SmartPlantsValidationError,
 )
 
@@ -469,6 +479,7 @@ ERR_PHOTO_LIMIT = "photo_limit"
 ERR_DISK_LOW = "disk_low"
 ERR_NOTE_NEEDS_TEXT = "note_needs_text"
 ERR_PHOTO_KEY_CONFLICT = "photo_key_conflict"
+ERR_UPLOAD_IN_PROGRESS = "upload_in_progress"
 _PHOTO_KEY_RE = re.compile(r"^[0-9a-f]{32}$")
 
 
@@ -548,6 +559,10 @@ def _care_photo_error(err: Exception, action: str) -> web.Response | None:  # no
             },
             status=HTTPStatus.INSUFFICIENT_STORAGE,
         )
+    if isinstance(err, SmartPlantsUploadInProgressError):
+        return _error_response(
+            HTTPStatus.CONFLICT, ERR_UPLOAD_IN_PROGRESS, "the upload is still running"
+        )
     if isinstance(err, SmartPlantsPhotoKeyConflictError):
         return _error_response(
             HTTPStatus.CONFLICT, ERR_PHOTO_KEY_CONFLICT, "the photo key is in use"
@@ -594,7 +609,7 @@ class SmartPlantsCarePhotosView(HomeAssistantView):
     name = "api:smart_plants:care_photos"
     requires_auth = True
 
-    async def post(  # noqa: PLR0911
+    async def post(
         self, request: web.Request, plant_id: str, event_id: str
     ) -> web.Response:
         auth_error = _require_admin(request)
@@ -612,6 +627,26 @@ class SmartPlantsCarePhotosView(HomeAssistantView):
             photo_key = _photo_key(request)
         except SmartPlantsValidationError as err:
             return _error_response(HTTPStatus.BAD_REQUEST, ERR_INVALID_FORMAT, str(err))
+        with manager.photo_key_in_flight(photo_key):
+            return await self._store(
+                request,
+                manager,
+                plant_id,
+                event_id,
+                expected_revision=expected_revision,
+                photo_key=photo_key,
+            )
+
+    async def _store(  # noqa: PLR0913
+        self,
+        request: web.Request,
+        manager: SmartPlantsManager,
+        plant_id: str,
+        event_id: str,
+        *,
+        expected_revision: int,
+        photo_key: str | None,
+    ) -> web.Response:
         allow_low_disk = request.query.get(_ALLOW_LOW_DISK) == "1"
         content_type = request.content_type or ""
         try:
@@ -822,7 +857,7 @@ class SmartPlantsCarePhotoNoteView(HomeAssistantView):
     name = "api:smart_plants:care_photo_note"
     requires_auth = True
 
-    async def post(self, request: web.Request, plant_id: str) -> web.Response:  # noqa: PLR0911
+    async def post(self, request: web.Request, plant_id: str) -> web.Response:
         auth_error = _require_admin(request)
         if auth_error is not None:
             return auth_error
@@ -840,6 +875,20 @@ class SmartPlantsCarePhotoNoteView(HomeAssistantView):
             return _upload_too_large()
         try:
             photo_key = _photo_key(request)
+        except SmartPlantsValidationError as err:
+            return _error_response(HTTPStatus.BAD_REQUEST, ERR_INVALID_FORMAT, str(err))
+        # From before the body is read, a lookup for the key waits for this.
+        with manager.photo_key_in_flight(photo_key):
+            return await self._store(request, manager, plant_id, photo_key)
+
+    async def _store(
+        self,
+        request: web.Request,
+        manager: SmartPlantsManager,
+        plant_id: str,
+        photo_key: str | None,
+    ) -> web.Response:
+        try:
             form = await _read_photo_note_form(request)
             expected_revision = _revision_value(form.fields.get("expected_revision"))
             occurred_at = _required_field(form, "occurred_at")

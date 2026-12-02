@@ -88,6 +88,7 @@ export function carePhotoError(l: Localizer, error: unknown, fallback: (error: u
     case "upload_cancelled": return l.t("care_photos.error_cancelled");
     case "invalid_date": return l.t("care.error_date");
     case "photo_key_conflict": return l.t("care_photos.error_key_conflict");
+    case "upload_in_progress": return l.t("care_photos.error_in_progress");
     case "note_needs_text": return l.t("care_photos.error_note_needs_text");
     default: return fallback(error);
   }

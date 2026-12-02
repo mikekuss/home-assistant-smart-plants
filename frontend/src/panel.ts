@@ -175,6 +175,8 @@ interface Conflict { before: PlantRecord; after: PlantRecord; changes: string[] 
 // A note that is created together with its first photo.
 interface PhotoNote { occurredAt: string; text: string }
 const NEW_NOTE = "new-note";
+// How long Discard waits for the server to say whether a note was stored.
+const DISCARD_LOOKUP_MS = 30_000;
 // Photos that could not be uploaded to a saved entry, offered again.
 interface PhotoRetry { plantId: string; eventId: string; kind: string; photos: PickedPhoto[]; total: number; message: string }
 // What a run of uploads stored, and whether it was stopped.
@@ -464,6 +466,7 @@ export class SmartPlantsPanel extends LitElement {
     this._syncHistory();
   }
   protected updated(changed: PropertyValues): void {
+    this._syncUnloadGuard();
     this._applyRoute();
     if (changed.has("hass")) {
       if (this.hass?.connection !== this._connection) { this._unbind(); this._bind(); void this._refresh(); }
@@ -502,7 +505,7 @@ export class SmartPlantsPanel extends LitElement {
     document.addEventListener("visibilitychange", this._visible);
   }
   disconnectedCallback(): void {
-    this._context++; this._formBusy = false; this._request++; this._providerRequest++; this._clearImage(); this._clearThumbnails(true); this._unbind(); clearInterval(this._timer); document.removeEventListener("visibilitychange", this._visible); this._clearCareTimer(); this._resetCarePhotos(); super.disconnectedCallback();
+    this._context++; this._formBusy = false; this._request++; this._providerRequest++; this._clearImage(); this._clearThumbnails(true); this._unbind(); clearInterval(this._timer); document.removeEventListener("visibilitychange", this._visible); this._clearCareTimer(); this._resetCarePhotos(); window.removeEventListener("beforeunload", this._beforeUnload); this._unloadGuard = false; super.disconnectedCallback();
   }
   private readonly _visible = () => { if (!document.hidden) this._refreshQuietly(); };
   private _refreshQuietly(): void {
@@ -847,6 +850,8 @@ export class SmartPlantsPanel extends LitElement {
     this._sourceRole = null; this._sourceEdits = null; this._sourceBaseline = null; this._sourceError = ""; this._sourceSaved = {}; this._pendingSourceSwitch = null; this._allSourceSensors = false; this._sourceUnavailable = null; this._moistureSourceError = "";
   }
   private _show(view: View): void {
+    const leaving = this._view.kind === "detail" && !(view.kind === "detail" && view.plantId === this._view.plantId);
+    if (leaving && this._photosUnsaved() && !window.confirm(this._l.t("care_photos.leave_confirm"))) return;
     const routed = PLANT_ROUTE.exec(this.route?.path ?? "");
     if (routed && !(view.kind === "detail" && encodeURIComponent(view.plantId) === routed[1])) this._clearRoute();
     if (NOTIFICATIONS_ROUTE.test(this.route?.path ?? "") && view.kind !== "notifications") this._clearRoute();
@@ -1309,7 +1314,7 @@ export class SmartPlantsPanel extends LitElement {
       for (const item of run) this._updatePhoto(item.key, { status: "picked", progress: 0, announced: 0, position: 0 });
       // The note may have been stored although its answer was lost: the
       // form waits, locked, for Retry or Discard.
-      if (uncertain && typeof target !== "string") this._notePending = run[0]!.photoKey;
+      if (typeof target !== "string") this._notePending = uncertain ? run[0]!.photoKey : null;
       this._photoStatus = ""; this._photoAlert = message; this._formRetry = true;
       return { plant, event, uploaded: 0, aborted: false };
     };
@@ -1342,7 +1347,12 @@ export class SmartPlantsPanel extends LitElement {
         const message = carePhotoError(l, e, error => this._friendly(error));
         if (e instanceof ApiError && e.code === "photo_key_conflict") {
           dropConflict(photo, message);
-          if (typeof target !== "string") { if (this._uploadAbort === abort) this._uploadAbort = undefined; this._photoStatus = ""; return { plant, event, uploaded: 0, aborted: false }; }
+          if (typeof target !== "string") {
+            if (this._uploadAbort === abort) this._uploadAbort = undefined;
+            for (const item of run) if (item.key !== photo.key) this._updatePhoto(item.key, { status: "picked", progress: 0, announced: 0, position: 0 });
+            this._notePending = null; this._formRetry = false; this._photoStatus = "";
+            return { plant, event, uploaded: 0, aborted: false };
+          }
           continue;
         }
         // Nothing was created, or it is not known: the form keeps the note
@@ -1482,7 +1492,7 @@ export class SmartPlantsPanel extends LitElement {
       waiting && this._careRemoved.size ? l.t("care_photos.removed_on_save") : "",
     ].filter(Boolean).join(" ");
     return html`<p class="small photo-status" role="status">${status}</p>
-      ${this._photoAlert && this._formRetry ? html`<div class="photo-alert" role="alert"><p>${this._photoAlert}${this._notePending ? ` ${l.t("care_photos.note_unknown")}` : ""}</p>
+      ${(this._photoAlert && this._formRetry) || this._notePending ? html`<div class="photo-alert" role="alert"><p>${[this._photoAlert, this._notePending ? l.t("care_photos.note_unknown") : ""].filter(Boolean).join(" ")}</p>
         ${this._notePending ? html`<button type="button" class="btn text sm" ?disabled=${this._formBusy || this._blocked || !!this._conflict} @click=${() => { const plant = this._view.kind === "detail" ? this._plantById(this._view.plantId) : undefined; if (plant) void this._discardPendingNote(plant); }}>${l.t("care_photos.discard")}</button>` : nothing}
         <button type="button" class="btn tonal sm" ?disabled=${this._formBusy || this._blocked || !!this._conflict} @click=${() => { const plant = this._view.kind === "detail" ? this._plantById(this._view.plantId) : undefined; if (plant) void this._saveCare(plant); }}>${l.t("care_photos.retry")}</button></div>`
         : this._photoAlert ? html`<p class="error" role="alert">${this._photoAlert}</p>` : nothing}
@@ -1592,21 +1602,62 @@ export class SmartPlantsPanel extends LitElement {
   private async _discardPendingNote(plant: PlantRecord): Promise<void> {
     const key = this._notePending; const hass = this.hass;
     if (!key || !hass || this._formBusy) return;
-    let stored: CarePhotoResult | null = null;
-    try { stored = await api.findPhotoNote(hass, plant.id, key); }
-    catch (e) {
-      if (!(e instanceof ApiError && e.code === "not_found")) { this._photoAlert = this._friendly(e); return; }
-    }
-    if (stored) {
+    // One busy run: Retry and a second click wait until it is over.
+    this._formBusy = true; this._photoAlert = ""; this._photoStatus = "";
+    const context = this._context;
+    let reset = false;
+    try {
+      let stored: CarePhotoResult | null = null;
+      try { stored = await api.findPhotoNote(hass, plant.id, key, AbortSignal.timeout(DISCARD_LOOKUP_MS)); }
+      catch (e) {
+        if (e instanceof ApiError && e.code === "photo_key_conflict") { this._dropPendingPick(key, this._l.t("care_photos.error_key_conflict")); return; }
+        if (!(e instanceof ApiError && e.code === "not_found")) { this._photoAlert = carePhotoError(this._l, e, error => this._friendly(error)); return; }
+      }
+      if (context !== this._context) return;
+      if (!stored) { reset = true; return; }
       const found = stored.event;
       const kind = this._l.t("care_kind_phrase.note");
-      if (window.confirm(this._l.tn(photoCount(found), "care.confirm_delete_photos_one", "care.confirm_delete_photos_other", { kind }))) {
-        await this._mutate(async () => (await this._onRevision(hass, plant.id, this._plantById(plant.id)?.revision ?? plant.revision, revision => api.deleteCareEvent(hass, plant.id, revision, found.id))).plant, false, undefined, "care");
-        if (this._error) return;
+      // Cancel keeps the locked form with Retry and Discard.
+      if (!window.confirm(this._l.tn(photoCount(found), "care.confirm_delete_photos_one", "care.confirm_delete_photos_other", { kind }))) return;
+      try {
+        const result = await this._onRevision(hass, plant.id, this._plantById(plant.id)?.revision ?? plant.revision, revision => api.deleteCareEvent(hass, plant.id, revision, found.id));
+        if (context !== this._context) return;
+        this._adopt(result.plant); this._followQuickWrite(result.plant);
+        reset = true;
+      } catch (e) { this._photoAlert = this._friendly(e); }
+    } finally {
+      if (context === this._context) {
+        this._formBusy = false;
+        if (reset) {
+          this._formGen++; this._formRetry = false; this._photoAlert = ""; this._photoStatus = "";
+          this._careEditingId = null; this._careTaskId = null; this._careKind = "watering"; this._careFields = {}; this._careNote = ""; this._careRemoved = new Set(); this._clearPicked();
+          void this._refresh(false);
+        }
       }
     }
-    this._formGen++; this._formRetry = false; this._photoAlert = ""; this._photoStatus = "";
-    this._careEditingId = null; this._careTaskId = null; this._careKind = "watering"; this._careFields = {}; this._careNote = ""; this._careRemoved = new Set(); this._clearPicked();
+  }
+  // The pending note's photo belongs to another entry: it is not ours, so
+  // the form is unlocked without it.
+  private _dropPendingPick(key: string, message: string): void {
+    const photo = this._carePicked.find(item => item.photoKey === key);
+    if (photo) URL.revokeObjectURL(photo.url);
+    this._carePicked = this._carePicked.filter(item => item.photoKey !== key);
+    this._notePending = null; this._formRetry = false; this._photoAlert = message;
+  }
+  // Whether leaving the plant would lose photos: picked and not saved, being
+  // uploaded, or a note whose saving is not known.
+  private _photosUnsaved(): boolean {
+    return !!this._notePending || !!this._uploadAbort || this._carePicked.some(photo => photo.status !== "done");
+  }
+  // Warns before a reload or closing the tab, only while uploads run or a
+  // note is pending.
+  private readonly _beforeUnload = (e: BeforeUnloadEvent): void => { e.preventDefault(); e.returnValue = ""; };
+  private _unloadGuard = false;
+  private _syncUnloadGuard(): void {
+    const want = this.isConnected && (!!this._notePending || (this._formBusy && !!this._uploadAbort));
+    if (want === this._unloadGuard) return;
+    this._unloadGuard = want;
+    if (want) window.addEventListener("beforeunload", this._beforeUnload); else window.removeEventListener("beforeunload", this._beforeUnload);
   }
   private async _deleteCare(plant: PlantRecord, event: CareEvent): Promise<void> {
     if (!this.hass || !this._careHistory || this._careHistory.revision !== plant.revision) { this._careError = this._l.t("care.error_refresh_delete"); return; }

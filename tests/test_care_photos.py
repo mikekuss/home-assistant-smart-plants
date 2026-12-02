@@ -2201,3 +2201,61 @@ async def test_a_second_upload_with_the_key_is_caught_under_the_lock(
     assert len(decodes) == 2
     assert writes == [_KEY]
     assert manager.get_plant(plant.id).care_events[0].photos == (_KEY,)
+
+
+async def test_replay_only_waits_for_an_upload_still_running(
+    hass: HomeAssistant, hass_client: ClientSessionGenerator
+) -> None:
+    _entry, manager = await _setup(hass)
+    plant = await manager.async_create_plant(name="Aloe")
+    client = await hass_client()
+    url = _note_url(plant.id)
+    release = threading.Event()
+    started = threading.Event()
+
+    def slow_decode(raw: bytes, content_type: str) -> Any:
+        started.set()
+        assert release.wait(10)
+        return process_care_photo(raw, content_type)
+
+    with patch.object(manager_module, "process_care_photo", slow_decode):
+        upload = asyncio.ensure_future(
+            client.post(f"{url}?photo_key={_KEY}", data=_note_form(plant.revision))
+        )
+        await hass.async_add_executor_job(started.wait, 10)
+        running = await client.post(f"{url}?photo_key={_KEY}&replay_only=1")
+        assert running.status == 409
+        assert (await running.json())["error"]["code"] == "upload_in_progress"
+        assert manager.get_plant(plant.id).care_events == ()
+        release.set()
+        assert (await upload).status == 201
+    done = await client.post(f"{url}?photo_key={_KEY}&replay_only=1")
+    assert done.status == 200
+    assert (await done.json())["event"]["photos"] == [_KEY]
+
+
+async def test_a_failed_keyed_upload_is_not_running_any_more(
+    hass: HomeAssistant, hass_client: ClientSessionGenerator
+) -> None:
+    _entry, manager = await _setup(hass)
+    plant, event = await _plant_with_entry(manager)
+    client = await hass_client()
+    bad = await _post(
+        client,
+        plant.id,
+        event.id,
+        plant.revision,
+        data=b"not an image",
+        extra=f"&photo_key={_KEY}",
+    )
+    assert bad.status == 400
+    note = await client.post(
+        f"{_note_url(plant.id)}?photo_key={_OTHER_KEY}",
+        data=_note_form(plant.revision, photo=b"not an image"),
+    )
+    assert note.status == 400
+    for key in (_KEY, _OTHER_KEY):
+        lookup = await client.post(
+            f"{_note_url(plant.id)}?photo_key={key}&replay_only=1"
+        )
+        assert lookup.status == 404

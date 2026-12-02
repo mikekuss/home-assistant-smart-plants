@@ -597,10 +597,12 @@ export const api = {
 
   // Asks whether a note holds the photo with `photoKey`, without storing
   // anything: the note, or not_found.
-  async findPhotoNote(hass: HomeAssistantLike, plantId: string, photoKey: string): Promise<CarePhotoResult> {
+  async findPhotoNote(hass: HomeAssistantLike, plantId: string, photoKey: string, signal?: AbortSignal): Promise<CarePhotoResult> {
     let response: Response;
+    const init: RequestInit = { method: "POST", headers: authHeaders(hass), credentials: "same-origin" };
+    if (signal) init.signal = signal;
     try {
-      response = await fetch(`/api/smart_plants/plants/${encodeURIComponent(plantId)}/care/photos?photo_key=${photoKey}&replay_only=1`, { method: "POST", headers: authHeaders(hass), credentials: "same-origin" });
+      response = await fetch(`/api/smart_plants/plants/${encodeURIComponent(plantId)}/care/photos?photo_key=${photoKey}&replay_only=1`, init);
     } catch { throw new ApiError("unknown_error", "Photo request failed. Retry when connected."); }
     const result = carePhotoReply(response.status, await response.text(), plantId, null);
     if (result.event.kind !== "note") throw new ApiError("invalid_response", "The photo response is incompatible. Refresh before retrying.");
