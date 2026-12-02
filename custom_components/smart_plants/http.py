@@ -74,6 +74,9 @@ tells a client that lost an answer whether its note was stored:
 * 409 ``upload_in_progress`` while an upload with that key still runs; ask
   again in a moment.
 
+A care photo upload whose body does not arrive within two minutes is
+answered with 408 ``upload_timeout``, which also ends its key's upload.
+
 The changes reply ``{"plant", "event", "care_photos"}``. All of them are
 admin-only, like the care log; a retired plant's entries are read-only, so
 POST and DELETE answer 404 for them.
@@ -81,6 +84,7 @@ POST and DELETE answer 404 for them.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from http import HTTPStatus
@@ -594,6 +598,18 @@ def _unknown_error() -> web.Response:
     )
 
 
+# A care photo upload whose body doesn't arrive within this many seconds is
+# answered and ends, so a dead connection doesn't hold its photo key.
+_BODY_READ_TIMEOUT = 120
+ERR_UPLOAD_TIMEOUT = "upload_timeout"
+
+
+def _body_timeout() -> web.Response:
+    return _error_response(
+        HTTPStatus.REQUEST_TIMEOUT, ERR_UPLOAD_TIMEOUT, "the upload did not arrive"
+    )
+
+
 def _upload_too_large() -> web.Response:
     return _error_response(
         HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
@@ -650,7 +666,10 @@ class SmartPlantsCarePhotosView(HomeAssistantView):
         allow_low_disk = request.query.get(_ALLOW_LOW_DISK) == "1"
         content_type = request.content_type or ""
         try:
-            raw = await _read_bounded_body(request, IMAGE_MAX_UPLOAD_BYTES)
+            async with asyncio.timeout(_BODY_READ_TIMEOUT):
+                raw = await _read_bounded_body(request, IMAGE_MAX_UPLOAD_BYTES)
+        except TimeoutError:
+            return _body_timeout()
         except _UploadTooLargeError, web.HTTPRequestEntityTooLarge:
             return _upload_too_large()
         except Exception:
@@ -881,7 +900,7 @@ class SmartPlantsCarePhotoNoteView(HomeAssistantView):
         with manager.photo_key_in_flight(photo_key):
             return await self._store(request, manager, plant_id, photo_key)
 
-    async def _store(
+    async def _store(  # noqa: PLR0911
         self,
         request: web.Request,
         manager: SmartPlantsManager,
@@ -889,9 +908,12 @@ class SmartPlantsCarePhotoNoteView(HomeAssistantView):
         photo_key: str | None,
     ) -> web.Response:
         try:
-            form = await _read_photo_note_form(request)
+            async with asyncio.timeout(_BODY_READ_TIMEOUT):
+                form = await _read_photo_note_form(request)
             expected_revision = _revision_value(form.fields.get("expected_revision"))
             occurred_at = _required_field(form, "occurred_at")
+        except TimeoutError:
+            return _body_timeout()
         except _UploadTooLargeError, web.HTTPRequestEntityTooLarge:
             return _upload_too_large()
         except SmartPlantsValidationError as err:

@@ -27,6 +27,7 @@ from unittest.mock import patch
 import custom_components.smart_plants as integration
 import pytest
 from aiohttp import FormData
+from custom_components.smart_plants import http as http_module
 from custom_components.smart_plants import manager as manager_module
 from custom_components.smart_plants.care import (
     MAX_CARE_EVENTS,
@@ -2259,3 +2260,32 @@ async def test_a_failed_keyed_upload_is_not_running_any_more(
             f"{_note_url(plant.id)}?photo_key={key}&replay_only=1"
         )
         assert lookup.status == 404
+
+
+async def test_a_stalled_upload_ends_and_frees_its_key(
+    hass: HomeAssistant, hass_client: ClientSessionGenerator
+) -> None:
+    _entry, manager = await _setup(hass)
+    plant, event = await _plant_with_entry(manager)
+    client = await hass_client()
+    data = _jpeg()
+
+    async def stalled() -> Any:
+        yield data[:100]
+        await asyncio.sleep(2)
+        yield data[100:]
+
+    with patch.object(http_module, "_BODY_READ_TIMEOUT", 0.2):
+        response = await _post(
+            client,
+            plant.id,
+            event.id,
+            plant.revision,
+            data=stalled(),
+            extra=f"&photo_key={_KEY}",
+        )
+    assert response.status == 408
+    assert (await response.json())["error"]["code"] == "upload_timeout"
+    lookup = await client.post(f"{_note_url(plant.id)}?photo_key={_KEY}&replay_only=1")
+    assert lookup.status == 404
+    assert manager.get_plant(plant.id).care_events[0].photos == ()

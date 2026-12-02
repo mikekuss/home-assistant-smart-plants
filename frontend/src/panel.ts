@@ -805,7 +805,7 @@ export class SmartPlantsPanel extends LitElement {
     if (NOTIFICATIONS_ROUTE.test(path)) {
       if (path === this._routeApplied) return;
       this._routeApplied = path;
-      if (this._view.kind !== "notifications") this._show({ kind: "notifications", from: null });
+      if (this._view.kind !== "notifications") this._show({ kind: "notifications", from: null }, true);
       return;
     }
     if (this._routeApplied && NOTIFICATIONS_ROUTE.test(this._routeApplied) && this._view.kind === "notifications") { this._routeApplied = null; this._leaveNotifications(); return; }
@@ -815,17 +815,17 @@ export class SmartPlantsPanel extends LitElement {
       this._routeApplied = path;
       let plantId: string | null = null;
       try { plantId = retired[1] ? decodeURIComponent(retired[1]) : null; } catch { plantId = null; }
-      if (this._view.kind !== "archive" || this._view.plantId !== plantId) this._show({ kind: "archive", plantId });
+      if (this._view.kind !== "archive" || this._view.plantId !== plantId) this._show({ kind: "archive", plantId }, true);
       return;
     }
-    if (this._routeApplied && RETIRED_ROUTE.test(this._routeApplied) && this._view.kind === "archive") { this._routeApplied = null; this._show({ kind: "list" }); return; }
+    if (this._routeApplied && RETIRED_ROUTE.test(this._routeApplied) && this._view.kind === "archive") { this._routeApplied = null; this._show({ kind: "list" }, true); return; }
     const match = PLANT_ROUTE.exec(path);
     if (!match) { this._routeApplied = null; return; }
     if (path === this._routeApplied || this._loading || this._blocked) return;
     this._routeApplied = path;
     let plantId: string;
     try { plantId = decodeURIComponent(match[1]!); } catch { return; }
-    if (this._plantById(plantId)) this._openFromOverview({ plantId, ...(match[2] ? { section: "sensors" as const } : {}) });
+    if (this._plantById(plantId)) this._openFromOverview({ plantId, ...(match[2] ? { section: "sensors" as const } : {}) }, true);
     else this._clearRoute();
   }
   private _clearRoute(): void {
@@ -849,9 +849,12 @@ export class SmartPlantsPanel extends LitElement {
     this._conflict = null; this._areaReview = false; this._preview = null; this._results = []; this._provider = "manual"; this._thresholdRole = null; this._thresholdEdits = null; this._thresholdBaseline = null; this._thresholdError = ""; this._thresholdSaved = {}; this._pendingThresholdSwitch = null;
     this._sourceRole = null; this._sourceEdits = null; this._sourceBaseline = null; this._sourceError = ""; this._sourceSaved = {}; this._pendingSourceSwitch = null; this._allSourceSensors = false; this._sourceUnavailable = null; this._moistureSourceError = "";
   }
-  private _show(view: View): void {
+  // `force` for a change the panel makes by itself (the address changed, the
+  // plant was deleted or retired): it never asks, so the view follows the
+  // address. Only the user's own navigation asks about unsaved photos.
+  private _show(view: View, force = false): void {
     const leaving = this._view.kind === "detail" && !(view.kind === "detail" && view.plantId === this._view.plantId);
-    if (leaving && this._photosUnsaved() && !window.confirm(this._l.t("care_photos.leave_confirm"))) return;
+    if (!force && leaving && this._photosUnsaved() && !window.confirm(this._l.t("care_photos.leave_confirm"))) return;
     const routed = PLANT_ROUTE.exec(this.route?.path ?? "");
     if (routed && !(view.kind === "detail" && encodeURIComponent(view.plantId) === routed[1])) this._clearRoute();
     if (NOTIFICATIONS_ROUTE.test(this.route?.path ?? "") && view.kind !== "notifications") this._clearRoute();
@@ -943,8 +946,8 @@ export class SmartPlantsPanel extends LitElement {
   private _toast(message: string, action?: { text: string; action: () => void }): void {
     this.dispatchEvent(new CustomEvent("hass-notification", { bubbles: true, composed: true, detail: { message, duration: action ? 8000 : 4000, ...(action ? { action } : {}) } }));
   }
-  private _openFromOverview(detail: OpenPlantDetail): void {
-    this._show({ kind: "detail", plantId: detail.plantId });
+  private _openFromOverview(detail: OpenPlantDetail, force = false): void {
+    this._show({ kind: "detail", plantId: detail.plantId }, force);
     if (detail.section) this._detailSection = detail.section;
   }
   private _selectSection(section: string): void {
@@ -1306,7 +1309,10 @@ export class SmartPlantsPanel extends LitElement {
     const run = photos.map((photo, index) => ({ ...photo, position: photo.position || index + 1 }));
     let plant: PlantRecord | null = null; let event: CareEvent | null = null; let stop: unknown = null; let reason = "";
     const failed: PickedPhoto[] = []; let uploaded = 0;
-    const stopped = (): UploadRun => ({ plant, event, uploaded, aborted: true });
+    const stopped = (): UploadRun => {
+      if (this._uploadAbort === abort) this._uploadAbort = undefined;
+      return { plant, event, uploaded, aborted: true };
+    };
     if (gen !== this._formGen) return stopped();
     for (const photo of run) this._updatePhoto(photo.key, { status: "waiting", progress: 0, announced: 0, position: photo.position, error: "" });
     const keep = (message: string, uncertain: boolean): UploadRun => {
@@ -1647,7 +1653,7 @@ export class SmartPlantsPanel extends LitElement {
   // Whether leaving the plant would lose photos: picked and not saved, being
   // uploaded, or a note whose saving is not known.
   private _photosUnsaved(): boolean {
-    return !!this._notePending || !!this._uploadAbort || this._carePicked.some(photo => photo.status !== "done");
+    return !!this._notePending || !!this._uploadAbort || !!this._photoRetry?.photos.length || this._carePicked.some(photo => photo.status !== "done");
   }
   // Warns before a reload or closing the tab, only while uploads run or a
   // note is pending.
@@ -1839,7 +1845,7 @@ export class SmartPlantsPanel extends LitElement {
         if (saved === "area" && selectedArea !== undefined) { this._baseArea = selectedArea; this._edit({ area: selectedArea }); this._areaReview = false; }
         this._syncImage(); this._notice = this._l.t("notice.saved");
       }
-      if (deleted) { this._show({ kind: "list" }); }
+      if (deleted) { this._show({ kind: "list" }, true); }
       await this._refresh(false);
     } catch (e) {
       if (context !== this._context || !this.isConnected) return;

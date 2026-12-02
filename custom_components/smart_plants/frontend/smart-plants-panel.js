@@ -13876,7 +13876,7 @@ var $ = class e extends O {
 			this._routeApplied = e, this._view.kind !== "notifications" && this._show({
 				kind: "notifications",
 				from: null
-			});
+			}, !0);
 			return;
 		}
 		if (this._routeApplied && Nf.test(this._routeApplied) && this._view.kind === "notifications") {
@@ -13896,11 +13896,11 @@ var $ = class e extends O {
 			(this._view.kind !== "archive" || this._view.plantId !== n) && this._show({
 				kind: "archive",
 				plantId: n
-			});
+			}, !0);
 			return;
 		}
 		if (this._routeApplied && Pf.test(this._routeApplied) && this._view.kind === "archive") {
-			this._routeApplied = null, this._show({ kind: "list" });
+			this._routeApplied = null, this._show({ kind: "list" }, !0);
 			return;
 		}
 		let n = Mf.exec(e);
@@ -13919,7 +13919,7 @@ var $ = class e extends O {
 		this._plantById(r) ? this._openFromOverview({
 			plantId: r,
 			...n[2] ? { section: "sensors" } : {}
-		}) : this._clearRoute();
+		}, !0) : this._clearRoute();
 	}
 	_clearRoute() {
 		let e = this.route?.path ?? "";
@@ -13969,10 +13969,11 @@ var $ = class e extends O {
 			moisture: t ? Li(t) : null
 		}, this._conflict = null, this._areaReview = !1, this._preview = null, this._results = [], this._provider = "manual", this._thresholdRole = null, this._thresholdEdits = null, this._thresholdBaseline = null, this._thresholdError = "", this._thresholdSaved = {}, this._pendingThresholdSwitch = null, this._sourceRole = null, this._sourceEdits = null, this._sourceBaseline = null, this._sourceError = "", this._sourceSaved = {}, this._pendingSourceSwitch = null, this._allSourceSensors = !1, this._sourceUnavailable = null, this._moistureSourceError = "";
 	}
-	_show(e) {
-		if (this._view.kind === "detail" && (e.kind !== "detail" || e.plantId !== this._view.plantId) && this._photosUnsaved() && !window.confirm(this._l.t("care_photos.leave_confirm"))) return;
-		let t = Mf.exec(this.route?.path ?? "");
-		if (t && (e.kind !== "detail" || encodeURIComponent(e.plantId) !== t[1]) && this._clearRoute(), Nf.test(this.route?.path ?? "") && e.kind !== "notifications" && this._clearRoute(), Pf.test(this.route?.path ?? "") && e.kind !== "archive" && this._clearRoute(), this._context++, this._closeDialog(), this._formBusy = !1, this._notificationsOpen = !1, this._notificationsReturn = null, e.kind !== "detail" && this._resetCarePhotos(), this._providerRequest++, this._view = e, this._error = "", this._notice = "", this._healthError = "", this._careHistory = null, this._careError = "", this._careLoadError = "", this._forgetRelated(), this._related = [], this._relatedAllPlants = [], this._relatedExpanded = /* @__PURE__ */ new Set(), e.kind === "create" && (this._wizardStarted = !0), e.kind === "detail") {
+	_show(e, t = !1) {
+		let n = this._view.kind === "detail" && (e.kind !== "detail" || e.plantId !== this._view.plantId);
+		if (!t && n && this._photosUnsaved() && !window.confirm(this._l.t("care_photos.leave_confirm"))) return;
+		let r = Mf.exec(this.route?.path ?? "");
+		if (r && (e.kind !== "detail" || encodeURIComponent(e.plantId) !== r[1]) && this._clearRoute(), Nf.test(this.route?.path ?? "") && e.kind !== "notifications" && this._clearRoute(), Pf.test(this.route?.path ?? "") && e.kind !== "archive" && this._clearRoute(), this._context++, this._closeDialog(), this._formBusy = !1, this._notificationsOpen = !1, this._notificationsReturn = null, e.kind !== "detail" && this._resetCarePhotos(), this._providerRequest++, this._view = e, this._error = "", this._notice = "", this._healthError = "", this._careHistory = null, this._careError = "", this._careLoadError = "", this._forgetRelated(), this._related = [], this._relatedAllPlants = [], this._relatedExpanded = /* @__PURE__ */ new Set(), e.kind === "create" && (this._wizardStarted = !0), e.kind === "detail") {
 			this._detailSection = "overview", this._expanded = /* @__PURE__ */ new Set(), this._opened = /* @__PURE__ */ new Set(), this._settingsOpen = /* @__PURE__ */ new Set(), this._moistureMode = null, this._winterOpen = !1, this._careFilter = "all", this._careFormOpen = !1, this._careEditingId = null, this._careTaskId = null, this._careKind = "watering", this._careFields = {}, this._resetCarePhotos();
 			let t = /* @__PURE__ */ new Date();
 			this._careDate = (/* @__PURE__ */ new Date(t.getTime() - t.getTimezoneOffset() * 6e4)).toISOString().slice(0, 16), this._careNote = "";
@@ -14051,11 +14052,11 @@ var $ = class e extends O {
 			}
 		}));
 	}
-	_openFromOverview(e) {
+	_openFromOverview(e, t = !1) {
 		this._show({
 			kind: "detail",
 			plantId: e.plantId
-		}), e.section && (this._detailSection = e.section);
+		}, t), e.section && (this._detailSection = e.section);
 	}
 	_selectSection(e) {
 		iu.includes(e) && e !== this._detailSection && (this._detailSection = e);
@@ -14467,7 +14468,7 @@ var $ = class e extends O {
 		let d = n, f = i.map((e, t) => ({
 			...e,
 			position: e.position || t + 1
-		})), p = null, m = null, h = null, g = "", _ = [], v = 0, y = () => ({
+		})), p = null, m = null, h = null, g = "", _ = [], v = 0, y = () => (this._uploadAbort === u && (this._uploadAbort = void 0), {
 			plant: p,
 			event: m,
 			uploaded: v,
@@ -14851,7 +14852,7 @@ var $ = class e extends O {
 		n && URL.revokeObjectURL(n.url), this._carePicked = this._carePicked.filter((t) => t.photoKey !== e), this._notePending = null, this._formRetry = !1, this._photoAlert = t;
 	}
 	_photosUnsaved() {
-		return !!this._notePending || !!this._uploadAbort || this._carePicked.some((e) => e.status !== "done");
+		return !!this._notePending || !!this._uploadAbort || !!this._photoRetry?.photos.length || this._carePicked.some((e) => e.status !== "done");
 	}
 	_syncUnloadGuard() {
 		let e = this.isConnected && (!!this._notePending || this._formBusy && !!this._uploadAbort);
@@ -15049,7 +15050,7 @@ var $ = class e extends O {
 				}
 				this._plants = this._plants.map((e) => e.id === s.id ? s : e), r === "care" && a && this._base?.id === s.id ? this._carePhotosSaved(a, s) : r && a && this._base?.id === s.id ? this._photoUploaded(a, s) : a && this._base?.id === s.id && this._rebaseEdits(a, s, n), n === "area" && o !== void 0 && (this._baseArea = o, this._edit({ area: o }), this._areaReview = !1), this._syncImage(), this._notice = this._l.t("notice.saved");
 			}
-			t && this._show({ kind: "list" }), await this._refresh(!1);
+			t && this._show({ kind: "list" }, !0), await this._refresh(!1);
 		} catch (e) {
 			if (i !== this._context || !this.isConnected) return;
 			this._error = this._friendly(e), e instanceof L && e.code === "revision_conflict" && await this._refresh(!1), e instanceof L && ["integration_not_loaded", "unauthorized"].includes(e.code) && (this._blocked = !0, this._clearImage());
