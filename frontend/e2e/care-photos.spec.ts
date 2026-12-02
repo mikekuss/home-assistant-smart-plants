@@ -74,3 +74,20 @@ test("the viewer shows one entry's photos, moves by key and closes with Escape",
   await expect(dialog).toHaveCount(0);
   await expect(second).toBeFocused();
 });
+
+test("a note can be only a photo", async ({ page }, info) => {
+  await page.goto(`${url}?seed&carephotos`);
+  await button(page, "Office Aloe").click();
+  await tab(page, "Care").click();
+  await button(page, "Log care").first().click();
+  const form = page.locator("smart-plants-panel #care-form");
+  await form.getByRole("combobox", { name: "Care type" }).selectOption("note");
+  await form.locator(".photo-add input[type=file]").setInputFiles({ name: "leaf.png", mimeType: "image/png", buffer: PNG });
+  await expect(form.getByRole("textbox", { name: "Note (optional with a photo)" })).toBeVisible();
+  await audit(page, info, "photo-note-form");
+  await button(page, "Record care").click();
+  await expect(form.getByRole("status").filter({ hasText: "Note saved with 1 photo." })).toBeVisible();
+  const posts = (await harness(page)).requests.filter(r => r.method === "POST");
+  expect(posts.map(r => r.path)).toEqual([expect.stringMatching(/\/care\/photos$/)]);
+  await expect(page.getByRole("button", { name: /^Open photo 1 of 1: Note on / })).toBeVisible();
+});

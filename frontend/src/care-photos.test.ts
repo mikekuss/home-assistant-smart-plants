@@ -234,7 +234,18 @@ function photoBackend(events: CareEvent[], photos: Record<string, ReturnType<typ
     xhr.progress(50, 100);
     xhr.respond(200, { plant: structuredClone(plant), event: structuredClone(event), care_photos: { [id]: photos[id] } });
   };
-  return { h, plant, uploadReply };
+  // A note created with its first photo, from the form the panel sends.
+  const noteReply = (xhr: FakeXhr) => {
+    const form = xhr.body as FormData;
+    if (Number(form.get("expected_revision")) !== plant.revision) { xhr.respond(409, { error: { code: "revision_conflict" } }); return; }
+    const id = hex(100 + FakeXhr.sent.length);
+    const occurred = String(form.get("occurred_at"));
+    const event = careEvent({ id: "5d0c3c4e-8f7e-4f2a-9d55-0f6b0e2a7c11", kind: "note", occurred_at: occurred, local_date: occurred.slice(0, 10), payload: { text: String(form.get("text")).trim() || null }, photos: [id] });
+    plant.care_events = [event, ...plant.care_events!]; plant.revision++;
+    photos[id] = meta(100 + FakeXhr.sent.length);
+    xhr.respond(201, { plant: structuredClone(plant), event: structuredClone(event), care_photos: { [id]: photos[id] } });
+  };
+  return { h, plant, uploadReply, noteReply };
 }
 const mount = async (h: ReturnType<typeof harness>) => { const panel = new SmartPlantsPanel(); panel.hass = h.hass; document.body.append(panel); await settle(panel); return panel; };
 const root = (panel: SmartPlantsPanel) => panel.shadowRoot!;
@@ -315,6 +326,68 @@ describe("photos in the care form", () => {
     expect(root(panel).querySelector("#care-form .photo-alert")?.textContent).toContain("2 of 2 photos couldn't be uploaded: There's too little free disk space");
     // The rest are not tried once the disk said no.
     expect(FakeXhr.sent).toHaveLength(1);
+  });
+});
+
+describe("a note of photos only", () => {
+  async function openNote(panel: SmartPlantsPanel) {
+    await click(panel, "Aloe"); await click(panel, "Care"); await click(panel, "Log care");
+    const select = root(panel).querySelector<HTMLSelectElement>("#care-form select")!;
+    select.value = "note"; select.dispatchEvent(new Event("change")); await settle(panel);
+  }
+  const noteLabel = (panel: SmartPlantsPanel) => [...root(panel).querySelectorAll("#care-form label")].map(label => [...label.childNodes].filter(node => node.nodeType === Node.TEXT_NODE).map(node => node.textContent).join("").trim()).find(text => text?.startsWith("Note"));
+
+  it("is created with its first photo, and the rest go to it", async () => {
+    fakeXhr(); vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
+    const { h, plant, uploadReply, noteReply } = photoBackend([]);
+    FakeXhr.onSend = xhr => xhr.url.endsWith("/care/photos") ? noteReply(xhr) : uploadReply(xhr);
+    const panel = await mount(h);
+    await openNote(panel);
+    expect(noteLabel(panel)).toBe("Note text");
+    await pick(panel, [webp(), webp()]);
+    expect(noteLabel(panel)).toBe("Note (optional with a photo)");
+    await click(panel, "Record care"); await flush(); await settle(panel);
+    expect(h.calls.some(c => c.type === "smart_plants/care/add")).toBe(false);
+    const [first, second] = FakeXhr.sent;
+    expect(first!.url).toBe("/api/smart_plants/plants/plant-1/care/photos");
+    const form = first!.body as FormData;
+    expect([form.get("expected_revision"), form.get("text"), form.get("allow_low_disk"), (form.get("photo") as File).type]).toEqual(["1", "", null, "image/webp"]);
+    expect(first!.headers["Content-Type"]).toBeUndefined();
+    expect(second!.url).toBe(`/api/smart_plants/plants/plant-1/care/5d0c3c4e-8f7e-4f2a-9d55-0f6b0e2a7c11/photos?expected_revision=2`);
+    expect(plant.care_events![0]!.payload).toEqual({ text: null });
+    expect(plant.care_events![0]!.photos).toHaveLength(2);
+    expect(status(panel)).toBe("Note saved with 2 photos.");
+  });
+
+  it("creates nothing when its first photo fails, and keeps the form for Retry", async () => {
+    fakeXhr(); vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
+    const { h, plant, uploadReply, noteReply } = photoBackend([]);
+    let fail = true;
+    FakeXhr.onSend = xhr => {
+      if (xhr.url.endsWith("/care/photos") && fail) { fail = false; xhr.respond(413, "<html>Request Entity Too Large</html>"); }
+      else if (xhr.url.endsWith("/care/photos")) noteReply(xhr); else uploadReply(xhr);
+    };
+    const panel = await mount(h);
+    await openNote(panel);
+    await pick(panel, [webp()]);
+    await click(panel, "Record care"); await flush(); await settle(panel);
+    expect(plant.care_events).toEqual([]);
+    expect(root(panel).querySelector("#care-form .photo-alert")?.textContent).toContain("The photo is larger than your proxy allows");
+    expect([...root(panel).querySelectorAll(".photo-previews [role=img]")].map(item => item.getAttribute("aria-label"))).toEqual(["Photo 1, not uploaded yet"]);
+    await click(panel, "Retry upload"); await flush(); await settle(panel);
+    expect(plant.care_events).toHaveLength(1);
+    expect(status(panel)).toBe("Note saved with 1 photo.");
+    expect(root(panel).querySelector(".photo-previews")).toBeNull();
+  });
+
+  it("still needs its text without a photo", async () => {
+    fakeXhr(); vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
+    const { h } = photoBackend([]);
+    const panel = await mount(h);
+    await openNote(panel);
+    await click(panel, "Record care");
+    expect(root(panel).querySelector("[role=alert]")?.textContent).toContain("Enter a note of 1 to 1000 characters.");
+    expect(FakeXhr.sent).toHaveLength(0);
   });
 });
 

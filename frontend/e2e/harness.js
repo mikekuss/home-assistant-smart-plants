@@ -642,6 +642,7 @@ URL.revokeObjectURL = url => { state.blobsRevoked.push(url); revokeURL(url); };
 // Care photos over HTTP: GET answers with the same small picture for every
 // photo and size, DELETE takes the photo off its entry, and uploads come
 // through XMLHttpRequest (below) for their progress.
+const CARE_PHOTO_NOTE_PATH = /^\/api\/smart_plants\/plants\/([^/]+)\/care\/photos$/;
 const CARE_PHOTO_PATH = /^\/api\/smart_plants\/plants\/([^/]+)\/care\/([^/]+)\/photos(?:\/([0-9a-f]{32}))?$/;
 const carePhotoReply = (p, event) => Response.json({ plant: view(p), event: copy(event), care_photos: Object.fromEntries((event.photos ?? []).map(id => [id, copy(state.carePhotos[id])])) });
 async function carePhotoRequest(url, init, match) {
@@ -665,6 +666,8 @@ class CarePhotoUpload {
   setRequestHeader(name, value) { this.headers[name] = value; }
   abort() { this.aborted = true; }
   send(body) {
+    const note = CARE_PHOTO_NOTE_PATH.exec(this.url.pathname);
+    if (note && this.method === "POST" && body instanceof FormData) { this.sendNote(note, body); return; }
     const match = CARE_PHOTO_PATH.exec(this.url.pathname);
     state.requests.push({ method: this.method, path: `${this.url.pathname}${this.url.search}`, authorization: this.headers.Authorization ?? null, contentType: this.headers["Content-Type"] ?? null, bytes: body?.size ?? 0 });
     if (this.url.origin !== location.origin || !match || this.method !== "POST") { state.unexpected.push(this.url.href); queueMicrotask(() => this.onerror?.()); return; }
@@ -692,6 +695,32 @@ class CarePhotoUpload {
     void answer();
   }
 }
+// A note created with its first photo, from the panel's form.
+CarePhotoUpload.prototype.sendNote = function (match, form) {
+  const photo = form.get("photo");
+  state.requests.push({ method: "POST", path: this.url.pathname, authorization: this.headers.Authorization ?? null, contentType: this.headers["Content-Type"] ?? null, bytes: photo?.size ?? 0, fields: { expected_revision: form.get("expected_revision"), occurred_at: form.get("occurred_at"), text: form.get("text") } });
+  const answer = async () => {
+    const p = find(decodeURIComponent(match[1]));
+    let status = 201, reply;
+    if (this.headers.Authorization !== "Bearer playwright-token") { status = 401; reply = { error: { code: "unauthorized" } }; }
+    else if (!p) { status = 404; reply = { error: { code: "not_found" } }; }
+    else if (Number(form.get("expected_revision")) !== p.revision) { status = 409; reply = { error: { code: "revision_conflict" } }; }
+    else {
+      const id = carePhotoId(100 + ++state.carePhotoSerial);
+      state.carePhotos[id] = careMeta(100 + state.carePhotoSerial);
+      const at = String(form.get("occurred_at"));
+      const event = { schema_version: 2, id: uuid(960 + state.carePhotoSerial), kind: "note", provenance: "manual", task_id: null, occurred_at: at, local_date: at.slice(0, 10), created_at: now, updated_at: now, payload: { text: String(form.get("text") ?? "").trim() || null }, photos: [id] };
+      p.care_events = [...p.care_events ?? [], event];
+      revise(p, {});
+      reply = await carePhotoReply(p, event).json();
+    }
+    this.upload.onprogress?.({ lengthComputable: true, loaded: photo?.size ?? 1, total: photo?.size ?? 1 });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    if (this.aborted) return;
+    this.status = status; this.responseText = JSON.stringify(reply); this.onload?.();
+  };
+  void answer();
+};
 window.XMLHttpRequest = CarePhotoUpload;
 window.fetch = async (input, init = {}) => {
   const url = new URL(typeof input === "string" ? input : input.url, location.href);

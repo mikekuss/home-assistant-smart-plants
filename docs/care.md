@@ -15,7 +15,7 @@ set the date and time (not in the future), add details and select **Record care*
 | Pruning | Part pruned, note |
 | Repotting | Container, medium, note |
 | Pest control | Pest, product, note |
-| Note | Text, required, up to 1,000 characters |
+| Note | Text, up to 1,000 characters; required unless the note has a photo |
 
 Notes take up to 500 characters, other details up to 120. Every limit in Smart Plants counts
 characters, so an emoji counts as one. The **⋮** menu of an entry edits or
@@ -45,8 +45,10 @@ Home Assistant and says when one is reached.
   **Recent care** on the **Overview** tab. A thumbnail opens the photos of that entry full screen:
   previous and next by button, arrow keys or swiping, **Esc** closes. **⋮** > **Download** saves
   the photo. The chip **With photos** shows only entries with photos.
-- **Notes:** a note you edit may drop its text once it has a photo. A new note needs its text,
-  because the photos upload after it is saved.
+- **Notes:** a note with a photo needs no text. A new note without text is saved together with
+  its first photo, so if that photo can't be uploaded, no note is saved and the form keeps
+  everything for **Retry upload**. A note without text keeps at least one photo; to remove the
+  last one, add a text or delete the note.
 - **Retired plants** keep their photos. Their page shows the thumbnails and the viewer, with
   **Download** only, and counts the photos.
 

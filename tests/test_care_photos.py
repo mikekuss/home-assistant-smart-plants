@@ -26,6 +26,7 @@ from unittest.mock import patch
 
 import custom_components.smart_plants as integration
 import pytest
+from aiohttp import FormData
 from custom_components.smart_plants import manager as manager_module
 from custom_components.smart_plants.care import (
     MAX_CARE_EVENTS,
@@ -1657,3 +1658,192 @@ async def test_meta_store_keeps_a_file_it_cannot_read(
     await hass.async_block_till_done()
     assert path.read_text(encoding="utf-8") == '{"version": 9, "data": {}}'
     assert PHOTO_META_STORAGE_KEY not in hass_storage
+
+
+def _note_url(plant_id: str) -> str:
+    return f"/api/smart_plants/plants/{plant_id}/care/photos"
+
+
+def _note_form(
+    revision: int,
+    *,
+    text: str | None = None,
+    photo: bytes | None = None,
+    occurred_at: str = _WHEN,
+    allow_low_disk: bool = False,
+) -> FormData:
+    form = FormData()
+    form.add_field(
+        "photo",
+        photo if photo is not None else _jpeg(),
+        filename="leaf.jpg",
+        content_type="image/jpeg",
+    )
+    form.add_field("expected_revision", str(revision))
+    form.add_field("occurred_at", occurred_at)
+    if text is not None:
+        form.add_field("text", text)
+    if allow_low_disk:
+        form.add_field("allow_low_disk", "1")
+    return form
+
+
+async def _post_note(
+    client: Any, plant: PlantRecord, revision: int | None = None, **kwargs: Any
+) -> Any:
+    return await client.post(
+        _note_url(plant.id),
+        data=_note_form(plant.revision if revision is None else revision, **kwargs),
+    )
+
+
+@pytest.mark.parametrize(("text", "stored"), [("", None), ("  New leaf ", "New leaf")])
+async def test_a_photo_note_is_logged_with_its_first_photo(
+    hass: HomeAssistant,
+    hass_client: ClientSessionGenerator,
+    text: str,
+    stored: str | None,
+) -> None:
+    entry, manager = await _setup(hass)
+    plant = await manager.async_create_plant(name="Aloe")
+    client = await hass_client()
+
+    response = await _post_note(client, plant, text=text)
+    assert response.status == 201, await response.text()
+    body = await response.json()
+    event = body["event"]
+    assert (event["kind"], event["provenance"]) == ("note", "manual")
+    assert event["payload"] == {"text": stored}
+    assert event["occurred_at"] == _WHEN
+    [photo_id] = event["photos"]
+    assert set(body["care_photos"]) == {photo_id}
+    assert body["plant"]["revision"] == plant.revision + 1
+    assert _large_path(hass, plant.id, photo_id).is_file()
+
+    # More photos go to the note as usual.
+    more = await _upload(client, plant.id, event["id"], body["plant"]["revision"])
+    assert more["event"]["photos"][0] == photo_id
+
+    # The note comes back as it was stored after Home Assistant loads it again.
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    reloaded = entry.runtime_data.manager.get_plant(plant.id).care_events
+    assert [(e.id, e.kind, e.payload, len(e.photos)) for e in reloaded] == [
+        (event["id"], "note", {"text": stored}, 2)
+    ]
+
+
+async def test_a_failed_photo_note_creates_nothing(
+    hass: HomeAssistant, hass_client: ClientSessionGenerator, free_disk: Any
+) -> None:
+    _entry, manager = await _setup(hass)
+    plant = await manager.async_create_plant(name="Aloe")
+    client = await hass_client()
+
+    def unchanged() -> None:
+        current = manager.get_plant(plant.id)
+        assert current.revision == plant.revision
+        assert current.care_events == ()
+
+    bad = await _post_note(client, plant, photo=b"not an image")
+    assert bad.status == 400
+    assert (await bad.json())["error"]["code"] == "invalid_format"
+    unchanged()
+
+    stale = await _post_note(client, plant, plant.revision + 1)
+    assert stale.status == 409
+    assert (await stale.json())["error"]["code"] == "revision_conflict"
+    unchanged()
+
+    future = await _post_note(client, plant, occurred_at="2999-01-01T00:00:00+00:00")
+    assert future.status == 400
+    unchanged()
+
+    free_disk["bytes"] = 500 * _MB
+    low = await _post_note(client, plant)
+    assert low.status == 507
+    assert (await low.json())["error"]["override_allowed"] is True
+    unchanged()
+    free_disk["bytes"] = 150 * _MB
+    very_low = await _post_note(client, plant, allow_low_disk=True)
+    assert very_low.status == 507
+    unchanged()
+    free_disk["bytes"] = 500 * _MB
+    accepted = await _post_note(client, plant, allow_low_disk=True)
+    assert accepted.status == 201
+    assert len(manager.get_plant(plant.id).care_events) == 1
+
+
+async def test_a_photo_note_has_a_well_formed_form(
+    hass: HomeAssistant, hass_client: ClientSessionGenerator
+) -> None:
+    _entry, manager = await _setup(hass)
+    plant = await manager.async_create_plant(name="Aloe")
+    client = await hass_client()
+
+    missing = FormData()
+    missing.add_field("expected_revision", str(plant.revision))
+    missing.add_field("occurred_at", _WHEN)
+    unknown = _note_form(plant.revision)
+    unknown.add_field("kind", "watering")
+    no_time = FormData()
+    no_time.add_field("photo", _jpeg(), filename="a.jpg", content_type="image/jpeg")
+    no_time.add_field("expected_revision", str(plant.revision))
+    for form in (missing, unknown, no_time):
+        response = await client.post(_note_url(plant.id), data=form)
+        assert response.status == 400
+        assert (await response.json())["error"]["code"] == "invalid_format"
+    raw = await client.post(
+        _note_url(plant.id), data=_jpeg(), headers={"Content-Type": "image/jpeg"}
+    )
+    assert raw.status == 400
+    too_large = await _post_note(
+        client, plant, photo=b"\xff" * (IMAGE_MAX_UPLOAD_BYTES + 1)
+    )
+    assert too_large.status == 413
+    missing_plant = await client.post(
+        _note_url("missing"), data=_note_form(plant.revision)
+    )
+    assert missing_plant.status == 404
+    assert manager.get_plant(plant.id).care_events == ()
+    assert not get_care_photos_dir(hass).exists()
+
+
+@pytest.mark.parametrize(
+    ("constant", "scope"),
+    [("CARE_PHOTO_MAX_PER_PLANT", "plant"), ("CARE_PHOTO_MAX_TOTAL", "total")],
+)
+async def test_a_photo_note_keeps_to_the_plant_and_total_limits(
+    hass: HomeAssistant,
+    hass_client: ClientSessionGenerator,
+    constant: str,
+    scope: str,
+) -> None:
+    _entry, manager = await _setup(hass)
+    plant = await manager.async_create_plant(name="Aloe")
+    target = plant
+    if scope == "total":
+        target = await manager.async_create_plant(name="Fern")
+    client = await hass_client()
+    assert (await _post_note(client, plant)).status == 201
+    target = manager.get_plant(target.id)
+    with patch.object(manager_module, constant, 1):
+        response = await _post_note(client, target)
+    assert response.status == 400
+    error = (await response.json())["error"]
+    assert (error["code"], error["scope"], error["max"]) == ("photo_limit", scope, 1)
+    assert manager.get_plant(target.id).revision == target.revision
+    expected = 1 if scope == "plant" else 0
+    assert len(manager.get_plant(target.id).care_events) == expected
+
+
+@pytest.mark.parametrize("group", ["system-users", "system-read-only"])
+async def test_a_photo_note_is_admin_only(
+    hass: HomeAssistant, hass_client: ClientSessionGenerator, group: str
+) -> None:
+    _entry, manager = await _setup(hass)
+    plant = await manager.async_create_plant(name="Aloe")
+    client = await hass_client(await _user_token(hass, group))
+    response = await _post_note(client, plant)
+    assert response.status == 401
+    assert manager.get_plant(plant.id).care_events == ()

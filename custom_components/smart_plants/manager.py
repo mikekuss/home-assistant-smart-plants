@@ -4019,8 +4019,11 @@ class SmartPlantsManager:
             raise SmartPlantsCareEventNotFoundError(record.id)
         return event
 
-    def _check_care_photo_room(self, plant: PlantRecord, event: CareEvent) -> None:
-        if len(event.photos) >= CARE_PHOTO_MAX_PER_ENTRY:
+    def _check_care_photo_room(
+        self, plant: PlantRecord, event: CareEvent | None
+    ) -> None:
+        """Refuse a photo the entry (``None``: a new one), plant or total can't take."""
+        if event is not None and len(event.photos) >= CARE_PHOTO_MAX_PER_ENTRY:
             raise SmartPlantsCarePhotoLimitError("entry", CARE_PHOTO_MAX_PER_ENTRY)
         if len(care_photo_ids(plant.care_events)) >= CARE_PHOTO_MAX_PER_PLANT:
             raise SmartPlantsCarePhotoLimitError("plant", CARE_PHOTO_MAX_PER_PLANT)
@@ -4043,36 +4046,129 @@ class SmartPlantsManager:
         declared_content_type: str,
         allow_low_disk: bool = False,
     ) -> tuple[PlantRecord, CareEvent]:
-        """
-        Attach an uploaded photo to a care entry of a live plant.
+        """Attach an uploaded photo to a care entry of a live plant."""
 
-        The photo is decoded, checked and encoded before the mutation lock,
-        in the decode slot every photo upload shares. Under the lock the
-        entry, the revision, the limits and the free disk space are checked;
-        then the file is written and the plant is saved naming it. A failed
-        save removes the file again, and a crash in between leaves a file no
-        entry names, which the startup sweep removes later.
+        def check(current: PlantRecord) -> CareEvent:
+            event = self._require_care_event(current, event_id)
+            self._require_expected_revision(current, expected_revision)
+            self._check_care_photo_room(current, event)
+            return event
+
+        def place(
+            current: PlantRecord, event: CareEvent, photo_id: str
+        ) -> tuple[PlantRecord, CareEvent]:
+            edited = _care_event_with_photos(event, (*event.photos, photo_id))
+            return current.with_next_revision(
+                care_events=_replace_event(current.care_events, edited)
+            ), edited
+
+        return await self._async_store_care_photo(
+            plant_id,
+            raw_bytes=raw_bytes,
+            declared_content_type=declared_content_type,
+            allow_low_disk=allow_low_disk,
+            check=check,
+            place=place,
+        )
+
+    async def async_add_photo_note(  # noqa: PLR0913
+        self,
+        plant_id: str,
+        *,
+        expected_revision: int,
+        occurred_at: str,
+        text: str | None,
+        raw_bytes: bytes,
+        declared_content_type: str,
+        allow_low_disk: bool = False,
+    ) -> tuple[PlantRecord, CareEvent]:
+        """
+        Log a note together with its first photo, in one save.
+
+        The note may have no text, because it has the photo from the start;
+        a failed upload creates nothing, so no note without text and without
+        photos is ever stored. Further photos go to the note as usual.
+        """
+
+        def build(photo_id: str) -> CareEvent:
+            return _build_care_event(
+                kind="note",
+                occurred_at=occurred_at,
+                payload={"text": text},
+                provenance="manual",
+                task_id=None,
+                photos=(photo_id,),
+            )
+
+        def check(current: PlantRecord) -> None:
+            self._require_expected_revision(current, expected_revision)
+            # The note is checked before the slow decode, with a stand-in id.
+            build("0" * 32)
+            self._check_care_photo_room(current, None)
+
+        def place(
+            current: PlantRecord, _checked: None, photo_id: str
+        ) -> tuple[PlantRecord, CareEvent]:
+            event = build(photo_id)
+            return current.with_next_revision(
+                **_care_append_changes(current, event)
+            ), event
+
+        return await self._async_store_care_photo(
+            plant_id,
+            raw_bytes=raw_bytes,
+            declared_content_type=declared_content_type,
+            allow_low_disk=allow_low_disk,
+            check=check,
+            place=place,
+        )
+
+    async def _async_store_care_photo[T](  # noqa: PLR0913
+        self,
+        plant_id: str,
+        *,
+        raw_bytes: bytes,
+        declared_content_type: str,
+        allow_low_disk: bool,
+        check: Callable[[PlantRecord], T],
+        place: Callable[[PlantRecord, T, str], tuple[PlantRecord, CareEvent]],
+    ) -> tuple[PlantRecord, CareEvent]:
+        """
+        Store an uploaded care photo and save the entry that names it.
+
+        ``check`` refuses a plant the photo can't go to, at a revision other
+        than the expected one or without room; ``place`` returns the plant
+        and the entry naming the new photo. The photo is decoded, checked and
+        encoded before the mutation lock, in the decode slot every photo
+        upload shares. Under
+        the lock the plant, the revision, the limits and the free disk space
+        are checked; then the file is written and the plant is saved naming
+        it. A failed save removes the file again, and a crash in between
+        leaves a file no entry names, which the startup sweep removes later.
         """
         self._raise_if_unavailable()
+
+        def target() -> tuple[PlantRecord, T]:
+            current = self._require_plant(plant_id)
+            return current, check(current)
+
         # Refuse what is known to fail before the decode, which is the slow
         # part on a small device: a low-disk answer must not cost a decode
         # that the retry with the override repeats. Waiting for the slot can
-        # take a while, so the entry is checked again once it is taken, and
+        # take a while, so the target is checked again once it is taken, and
         # everything once more under the lock.
-        self._check_care_photo_target(plant_id, event_id, expected_revision)
+        target()
         await self._async_check_free_disk(allow_low_disk=allow_low_disk)
         async with self._decode_slot:
             self._raise_if_unavailable()
-            self._check_care_photo_target(plant_id, event_id, expected_revision)
+            target()
             processed = await self._hass.async_add_executor_job(
                 process_care_photo, raw_bytes, declared_content_type
             )
 
         async with self._mutation_lock:
             self._raise_if_unavailable()
-            current, event = self._check_care_photo_target(
-                plant_id, event_id, expected_revision
-            )
+            current, checked = target()
             photos_dir = await self._async_check_free_disk(
                 allow_low_disk=allow_low_disk
             )
@@ -4090,11 +4186,8 @@ class SmartPlantsManager:
                         "the photo could not be written to disk"
                     ) from err
                 raise
-            edited = _care_event_with_photos(event, (*event.photos, processed.photo_id))
-            updated = current.with_next_revision(
-                care_events=_replace_event(current.care_events, edited)
-            )
             try:
+                updated, edited = place(current, checked, processed.photo_id)
                 await self._async_publish_photo(self._snapshot.with_plant(updated))
             except Exception:
                 # Nothing names the file; a cancelled save leaves it to the
@@ -4122,15 +4215,6 @@ class SmartPlantsManager:
             self._prepare_event(change)
         await self._dispatch_event(change)
         return updated, edited
-
-    def _check_care_photo_target(
-        self, plant_id: str, event_id: str, expected_revision: int
-    ) -> tuple[PlantRecord, CareEvent]:
-        """Return the live plant and entry a photo goes to, if it has room."""
-        current, event = self._require_live_care_event(plant_id, event_id)
-        self._require_expected_revision(current, expected_revision)
-        self._check_care_photo_room(current, event)
-        return current, event
 
     async def _async_check_free_disk(self, *, allow_low_disk: bool) -> Any:
         """Raise ``SmartPlantsDiskLowError`` unless a photo may be written."""
@@ -4937,8 +5021,14 @@ def _build_care_event(  # noqa: PLR0913
     provenance: str,
     task_id: str | None,
     existing: CareEvent | None = None,
+    photos: tuple[str, ...] = (),
 ) -> CareEvent:
-    """Validate a new or edited care event; edits keep identity and creation."""
+    """
+    Validate a new or edited care event; edits keep identity and creation.
+
+    ``photos`` names the photos a new event starts with; an edit keeps those
+    of ``existing``.
+    """
     try:
         occurred = parse_occurred_at(occurred_at)
         now = _utcnow_iso()
@@ -4966,6 +5056,8 @@ def _build_care_event(  # noqa: PLR0913
         # An edit keeps the entry's photos, also when its kind changes.
         if existing is not None and existing.photos:
             stored["photos"] = list(existing.photos)
+        elif existing is None and photos:
+            stored["photos"] = list(photos)
         event = CareEvent.from_storage(stored)
     except (TypeError, ValueError) as err:
         raise SmartPlantsValidationError(str(err)) from err

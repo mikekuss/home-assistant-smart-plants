@@ -563,38 +563,32 @@ export const api = {
     options: CarePhotoUploadOptions = {},
   ): Promise<CarePhotoResult> {
     const url = `${carePhotosPath(plantId, eventId)}?expected_revision=${expectedRevision}${options.allowLowDisk ? "&allow_low_disk=1" : ""}`;
-    const timeoutMs = options.timeoutMs ?? CARE_PHOTO_UPLOAD_TIMEOUT_MS;
-    return new Promise<CarePhotoResult>((resolve, reject) => {
-      const XHR = globalThis.XMLHttpRequest;
-      const request = new XHR();
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      let done = false;
-      const finish = (action: () => void) => {
-        if (done) return;
-        done = true; clearTimeout(timer); options.signal?.removeEventListener("abort", onAbort);
-        action();
-      };
-      const arm = () => {
-        clearTimeout(timer);
-        timer = setTimeout(() => finish(() => { request.abort(); reject(new ApiError("upload_timeout", "The upload timed out.")); }), timeoutMs);
-      };
-      const onAbort = () => finish(() => { request.abort(); reject(new DOMException("The upload was cancelled.", "AbortError")); });
-      if (options.signal?.aborted) { reject(new DOMException("The upload was cancelled.", "AbortError")); return; }
-      options.signal?.addEventListener("abort", onAbort, { once: true });
-      request.open("POST", url);
-      for (const [name, value] of Object.entries(authHeaders(hass))) request.setRequestHeader(name, value);
-      if (file.type) request.setRequestHeader("Content-Type", file.type);
-      request.upload.onprogress = (event: ProgressEvent) => {
-        arm();
-        if (event.lengthComputable && event.total > 0) options.onProgress?.(Math.min(1, event.loaded / event.total));
-      };
-      request.onerror = () => finish(() => reject(new ApiError("unknown_error", "Photo upload failed. Retry when connected.")));
-      request.onload = () => finish(() => {
-        try { resolve(carePhotoReply(request.status, request.responseText, plantId, eventId)); }
-        catch (err) { reject(err); }
-      });
-      arm();
-      request.send(file);
+    return uploadWithProgress(hass, url, file, file.type, options, (status, text) => carePhotoReply(status, text, plantId, eventId));
+  },
+
+  // Logs a note together with its first photo, in one step: a note may then
+  // have no text, and a failed upload creates nothing. Further photos go to
+  // the new note with uploadCarePhoto.
+  uploadPhotoNote(
+    hass: HomeAssistantLike,
+    plantId: string,
+    expectedRevision: number,
+    occurredAt: string,
+    text: string,
+    file: File,
+    options: CarePhotoUploadOptions = {},
+  ): Promise<CarePhotoResult> {
+    const form = new FormData();
+    form.append("photo", file, file.name || "photo");
+    form.append("expected_revision", String(expectedRevision));
+    form.append("occurred_at", occurredAt);
+    form.append("text", text);
+    if (options.allowLowDisk) form.append("allow_low_disk", "1");
+    const url = `/api/smart_plants/plants/${encodeURIComponent(plantId)}/care/photos`;
+    return uploadWithProgress(hass, url, form, null, options, (status, body) => {
+      const result = carePhotoReply(status, body, plantId, null);
+      if (result.event.kind !== "note" || result.event.occurred_at !== occurredAt) throw new ApiError("invalid_response", "The photo response is incompatible. Refresh before retrying.");
+      return result;
     });
   },
 
@@ -683,9 +677,49 @@ function authHeaders(hass: HomeAssistantLike): Record<string, string> {
   return hass.auth?.accessToken ? { Authorization: `Bearer ${hass.auth.accessToken}` } : {};
 }
 
+// Sends an upload with XMLHttpRequest, which reports its progress as a
+// fraction, gives up after `timeoutMs` without progress or answer, and stops
+// when `signal` aborts. A FormData body sets its own content type.
+function uploadWithProgress(hass: HomeAssistantLike, url: string, body: Blob | FormData, contentType: string | null, options: CarePhotoUploadOptions, parse: (status: number, text: string) => CarePhotoResult): Promise<CarePhotoResult> {
+  const timeoutMs = options.timeoutMs ?? CARE_PHOTO_UPLOAD_TIMEOUT_MS;
+  return new Promise<CarePhotoResult>((resolve, reject) => {
+    const XHR = globalThis.XMLHttpRequest;
+    const request = new XHR();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let done = false;
+    const finish = (action: () => void) => {
+      if (done) return;
+      done = true; clearTimeout(timer); options.signal?.removeEventListener("abort", onAbort);
+      action();
+    };
+    const arm = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => finish(() => { request.abort(); reject(new ApiError("upload_timeout", "The upload timed out.")); }), timeoutMs);
+    };
+    const onAbort = () => finish(() => { request.abort(); reject(new DOMException("The upload was cancelled.", "AbortError")); });
+    if (options.signal?.aborted) { reject(new DOMException("The upload was cancelled.", "AbortError")); return; }
+    options.signal?.addEventListener("abort", onAbort, { once: true });
+    request.open("POST", url);
+    for (const [name, value] of Object.entries(authHeaders(hass))) request.setRequestHeader(name, value);
+    if (contentType) request.setRequestHeader("Content-Type", contentType);
+    request.upload.onprogress = (event: ProgressEvent) => {
+      arm();
+      if (event.lengthComputable && event.total > 0) options.onProgress?.(Math.min(1, event.loaded / event.total));
+    };
+    request.onerror = () => finish(() => reject(new ApiError("unknown_error", "Photo upload failed. Retry when connected.")));
+    request.onload = () => finish(() => {
+      try { resolve(parse(request.status, request.responseText)); }
+      catch (err) { reject(err); }
+    });
+    arm();
+    request.send(body);
+  });
+}
+
 // Turns the answer to a care photo upload or removal into its result, or
 // throws an ApiError with the code and the details the panel explains.
-function carePhotoReply(status: number, text: string, plantId: string, eventId: string): CarePhotoResult {
+// `eventId` is the entry the photo went to, null for a new note.
+function carePhotoReply(status: number, text: string, plantId: string, eventId: string | null): CarePhotoResult {
   let parsed: unknown = null;
   if (text) { try { parsed = JSON.parse(text); } catch { parsed = null; } }
   if (status < 200 || status >= 300) {
@@ -701,7 +735,8 @@ function carePhotoReply(status: number, text: string, plantId: string, eventId: 
   }
   const body = typeof parsed === "object" && parsed !== null ? parsed as Record<string, unknown> : {};
   const plant = body.plant; const event = body.event;
-  if (!validPlant(plant) || (plant as PlantRecord).id !== plantId || !validCareEvent(event) || (event as CareEvent).id !== eventId) {
+  if (!validPlant(plant) || (plant as PlantRecord).id !== plantId || !validCareEvent(event) || (eventId !== null && (event as CareEvent).id !== eventId) ||
+      !(plant as PlantRecord).care_events?.some(item => item.id === (event as CareEvent).id)) {
     throw new ApiError("invalid_response", "The photo response is incompatible. Refresh before retrying.");
   }
   return { plant: plant as PlantRecord, event: event as CareEvent, carePhotos: parseCarePhotos(body.care_photos) };
