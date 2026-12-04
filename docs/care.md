@@ -15,7 +15,7 @@ set the date and time (not in the future), add details and select **Record care*
 | Pruning | Part pruned, note |
 | Repotting | Container, medium, note |
 | Pest control | Pest, product, note |
-| Note | Text, required, up to 1,000 characters |
+| Note | Text, up to 1,000 characters; required unless the note has a photo |
 
 Notes take up to 500 characters, other details up to 120. Every limit in Smart Plants counts
 characters, so an emoji counts as one. The **⋮** menu of an entry edits or
@@ -24,6 +24,45 @@ deletes it. Chips at the top of **Care history** filter by type once there is mo
 A **watering** keeps *Needs water* and *Too wet* off for 24 hours from the time of the entry,
 so the soil sensor can catch up and the fresh water can drain. A fertilizing, pruning or repotting entry also marks the matching care
 task as done.
+
+### Photos
+
+Any care entry can keep up to 4 photos, for example of a repotting or a pest check. A plant
+keeps up to 100 photos and Smart Plants up to 2,000 in all. The panel reads these limits from
+Home Assistant and says when one is reached.
+
+- **Add photos while logging:** select **Add photo** above **Record care**. This works for every
+  care type and for **Mark as done…** on a care task. On a phone, the phone's own chooser offers
+  the camera and the gallery; on a computer you can also drop photos on the form. Picked photos
+  show as previews you can remove before saving. They upload after the entry is saved, one after
+  another, with the progress in the form. The form stays open as before.
+- **Add photos later:** the entry's **⋮** menu has **Add photos**. It opens the entry in the form
+  with its photos.
+- **Remove a photo:** open it and select **⋮** > **Remove photo**, or remove it in the edit form and
+  save. Deleting an entry deletes its photos; the question before deleting says how many.
+  **Undo** after **Watered** or **Done** asks first when the entry has photos.
+- **View photos:** entries with photos show thumbnails in **Care history**. In **Recent care** on
+  the **Overview** tab, each entry with photos shows its first photo, with "+N" when it has more.
+  A thumbnail opens the photos of that entry full screen:
+  previous and next by button, arrow keys or swiping, **Esc** closes. **⋮** > **Download** saves
+  the photo. The chip **With photos** shows only entries with photos.
+- **Notes:** a note with a photo needs no text. A new note without text is saved together with
+  its first photo, so if that photo can't be uploaded, no note is saved and the form keeps
+  everything for **Retry upload**. If the connection drops while that photo uploads, it isn't
+  known whether the note was saved: the form stays locked and offers **Retry upload**, which
+  finishes the same note, or **Discard**, which offers to delete the note if it was saved. A
+  note without text keeps at least one photo; to remove the last one, add a text or delete the
+  note.
+- **Retired plants** keep their photos. Their page shows the thumbnails and the viewer, with
+  **Download** only, and counts the photos.
+
+The browser scales each photo to fit 950 KB before it uploads, so the NGINX add-on's default
+limit of 1 MB is enough. If a proxy still refuses a photo, the form says so and offers
+**Retry upload**; any photo that fails is named there. A photo that reached Home Assistant
+although its answer got lost is not stored twice by **Retry upload**. When Home Assistant has
+less than 1 GB of free disk space, the form asks "Low disk space (… MB free). Upload anyway?" once per entry.
+Below 200 MB no photo is saved. Photos are stored in Home Assistant's config folder, without
+location or camera data. Only administrators can see, add and remove care photos.
 
 ### Waterings from the soil moisture sensor
 

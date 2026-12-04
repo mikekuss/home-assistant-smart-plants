@@ -159,6 +159,7 @@ export interface ArchivedPlantView extends ArchivedPlantSummary {
   sources: Record<string, string[]>;
   events: CareEvent[];
   summary: CareHistory["summary"];
+  care_photos?: CarePhotos;
 }
 // What restoring a retired plant would run into, checked before it is confirmed.
 export interface RestoreCheck {
@@ -249,11 +250,22 @@ export interface CareEvent {
   created_at: string;
   updated_at: string;
   payload: Record<string, string | number | null>;
+  // Ids of the photos on the entry, in upload order; absent when it has none.
+  photos?: string[];
 }
+// What the panel knows about a care photo: the size of its large copy, its
+// ThumbHash preview, when it was added and the content hash passed as `v`.
+export interface CarePhotoMeta { w: number; h: number; thumbhash: string | null; added_at: string; v: string }
+export type CarePhotos = Record<string, CarePhotoMeta>;
+// Copies of a care photo: 320 and 640 px thumbnails and the 1600 px photo.
+export type CarePhotoSize = "thumb" | "thumb2x" | "large";
+// The most photos a care entry, a plant and all plants together keep.
+export interface CarePhotoLimits { per_entry: number; per_plant: number; total: number }
 export interface CareHistory {
   revision: number;
   events: CareEvent[];
   summary: { watering_count: number; last_watered_at: string | null; last_watered_local_date: string | null };
+  care_photos?: CarePhotos;
 }
 
 export interface RoleMetadata {
@@ -318,6 +330,8 @@ export interface PanelCapabilities {
   providers: { provider: string; available: boolean; search_supported: boolean }[];
   // Identifies the panel bundle Home Assistant currently serves; older backends omit it.
   bundle_version?: string;
+  // Older backends omit it; the panel then offers no care photos.
+  care_photo_limits?: unknown;
 }
 export interface WizardDraft { draft_id: string; draft_token: string; revision: 0; expires_in: number }
 export interface WizardPreview extends SpeciesPreview { draft_id: string; revision: 0; operation: "select" }

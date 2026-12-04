@@ -41,19 +41,57 @@ Photos on care entries live under
   photo, also of a retired plant; ``v`` is the content hash from the
   ``care_photos`` metadata, which makes the response cacheable for good.
 
-Both changes reply ``{"plant", "event", "care_photos"}``. All three are
+* ``POST /api/smart_plants/plants/{plant_id}/care/photos`` logs a note
+  together with its first photo, in one save, so a note may consist of its
+  photos alone without ever being stored empty. The body is
+  ``multipart/form-data`` with the fields ``photo`` (the image file, with its
+  type), ``expected_revision``, ``occurred_at`` (as for ``care/add``),
+  ``text`` (optional; empty means none) and ``allow_low_disk`` (``1`` as
+  above). The checks are those of the upload above, without the entry
+  limit; when one fails, nothing is created. It answers 201 with the new
+  note. Further photos go to ``…/care/{event_id}/photos``. A time that is
+  no time or lies in the future is ``invalid_format`` with
+  ``"field": "occurred_at"``.
+
+Both POSTs take an optional ``photo_key`` query parameter, 32 lowercase hex
+characters, which makes a retry safe when an answer was lost. The photo is
+stored under that id. If the entry (for the note endpoint: any note of the
+plant) already names a photo with that id, the upload was stored before:
+nothing is decoded or stored, the revision is not checked, and the reply is
+200 with that entry as it is now. An id named by another plant or entry, or
+by a plant photo, is 409 ``photo_key_conflict``; a malformed key is
+``invalid_format``. Two requests with one key store one photo.
+
+With ``replay_only=1`` the note endpoint stores nothing and reads no body; it
+tells a client that lost an answer whether its note was stored:
+
+* 200 with ``{plant, event, care_photos}`` of the plant's note that holds the
+  photo with ``photo_key``;
+* 400 ``invalid_format`` without a ``photo_key`` or with a malformed one;
+* 404 ``not_found`` when no photo has that key (nothing was stored);
+* 409 ``photo_key_conflict`` when something other than a note of the plant
+  holds it;
+* 409 ``upload_in_progress`` while an upload with that key still runs; ask
+  again in a moment.
+
+A care photo upload whose body does not arrive within two minutes is
+answered with 408 ``upload_timeout``, which also ends its key's upload.
+
+The changes reply ``{"plant", "event", "care_photos"}``. All of them are
 admin-only, like the care log; a retired plant's entries are read-only, so
 POST and DELETE answer 404 for them.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
 
-from aiohttp import web
+from aiohttp import BodyPartReader, hdrs, web
+from aiohttp.http_exceptions import HttpProcessingError
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.helpers.http import HomeAssistantView
 
@@ -80,12 +118,15 @@ from .manager import (
     SmartPlantsCareEventNotFoundError,
     SmartPlantsCarePhotoLimitError,
     SmartPlantsCarePhotoNotFoundError,
+    SmartPlantsCareTimeError,
     SmartPlantsDiskLowError,
     SmartPlantsManager,
     SmartPlantsManagerUnavailableError,
     SmartPlantsNoteNeedsTextError,
+    SmartPlantsPhotoKeyConflictError,
     SmartPlantsPlantNotFoundError,
     SmartPlantsRevisionConflictError,
+    SmartPlantsUploadInProgressError,
     SmartPlantsValidationError,
 )
 
@@ -213,11 +254,13 @@ def _parse_expected_revision(request: web.Request) -> int:
     client bug and are rejected with ``invalid_format`` before reaching
     the manager.
     """
-    raw = request.query.get("expected_revision")
+    return _revision_value(request.query.get("expected_revision"))
+
+
+def _revision_value(raw: str | None) -> int:
+    """Return a submitted ``expected_revision``, checked as described above."""
     if raw is None:
-        raise SmartPlantsValidationError(
-            "expected_revision query parameter is required"
-        )
+        raise SmartPlantsValidationError("expected_revision is required")
     if not _EXPECTED_REVISION_RE.fullmatch(raw):
         raise SmartPlantsValidationError(
             "expected_revision must be a positive base-10 integer"
@@ -439,6 +482,27 @@ class SmartPlantsImageView(HomeAssistantView):
 ERR_PHOTO_LIMIT = "photo_limit"
 ERR_DISK_LOW = "disk_low"
 ERR_NOTE_NEEDS_TEXT = "note_needs_text"
+ERR_PHOTO_KEY_CONFLICT = "photo_key_conflict"
+ERR_UPLOAD_IN_PROGRESS = "upload_in_progress"
+_PHOTO_KEY_RE = re.compile(r"^[0-9a-f]{32}$")
+
+
+def _required_photo_key(request: web.Request) -> str:
+    key = _photo_key(request)
+    if key is None:
+        raise SmartPlantsValidationError("replay_only needs a photo_key")
+    return key
+
+
+def _photo_key(request: web.Request) -> str | None:
+    """Return the request's ``photo_key``, checked, or ``None`` without one."""
+    key = request.query.get("photo_key")
+    if key is None:
+        return None
+    if not _PHOTO_KEY_RE.fullmatch(key):
+        raise SmartPlantsValidationError("photo_key must be 32 lowercase hex digits")
+    return key
+
 
 # ``allow_low_disk=1`` on a retried upload accepts a disk below the floor.
 _ALLOW_LOW_DISK = "allow_low_disk"
@@ -499,6 +563,25 @@ def _care_photo_error(err: Exception, action: str) -> web.Response | None:  # no
             },
             status=HTTPStatus.INSUFFICIENT_STORAGE,
         )
+    if isinstance(err, SmartPlantsUploadInProgressError):
+        return _error_response(
+            HTTPStatus.CONFLICT, ERR_UPLOAD_IN_PROGRESS, "the upload is still running"
+        )
+    if isinstance(err, SmartPlantsPhotoKeyConflictError):
+        return _error_response(
+            HTTPStatus.CONFLICT, ERR_PHOTO_KEY_CONFLICT, "the photo key is in use"
+        )
+    if isinstance(err, SmartPlantsCareTimeError):
+        return web.json_response(
+            {
+                "error": {
+                    "code": ERR_INVALID_FORMAT,
+                    "message": str(err),
+                    "field": "occurred_at",
+                }
+            },
+            status=HTTPStatus.BAD_REQUEST,
+        )
     if isinstance(err, (ImageValidationError, SmartPlantsValidationError)):
         return _error_response(HTTPStatus.BAD_REQUEST, ERR_INVALID_FORMAT, str(err))
     if isinstance(err, SmartPlantsManagerUnavailableError):
@@ -512,6 +595,18 @@ def _care_photo_error(err: Exception, action: str) -> web.Response | None:  # no
 def _unknown_error() -> web.Response:
     return _error_response(
         HTTPStatus.INTERNAL_SERVER_ERROR, ERR_UNKNOWN, _UNKNOWN_ERROR_MESSAGE
+    )
+
+
+# A care photo upload whose body doesn't arrive within this many seconds is
+# answered and ends, so a dead connection doesn't hold its photo key.
+_BODY_READ_TIMEOUT = 120
+ERR_UPLOAD_TIMEOUT = "upload_timeout"
+
+
+def _body_timeout() -> web.Response:
+    return _error_response(
+        HTTPStatus.REQUEST_TIMEOUT, ERR_UPLOAD_TIMEOUT, "the upload did not arrive"
     )
 
 
@@ -530,7 +625,7 @@ class SmartPlantsCarePhotosView(HomeAssistantView):
     name = "api:smart_plants:care_photos"
     requires_auth = True
 
-    async def post(  # noqa: PLR0911
+    async def post(
         self, request: web.Request, plant_id: str, event_id: str
     ) -> web.Response:
         auth_error = _require_admin(request)
@@ -545,12 +640,36 @@ class SmartPlantsCarePhotosView(HomeAssistantView):
             return _upload_too_large()
         try:
             expected_revision = _parse_expected_revision(request)
+            photo_key = _photo_key(request)
         except SmartPlantsValidationError as err:
             return _error_response(HTTPStatus.BAD_REQUEST, ERR_INVALID_FORMAT, str(err))
+        with manager.photo_key_in_flight(photo_key):
+            return await self._store(
+                request,
+                manager,
+                plant_id,
+                event_id,
+                expected_revision=expected_revision,
+                photo_key=photo_key,
+            )
+
+    async def _store(  # noqa: PLR0913
+        self,
+        request: web.Request,
+        manager: SmartPlantsManager,
+        plant_id: str,
+        event_id: str,
+        *,
+        expected_revision: int,
+        photo_key: str | None,
+    ) -> web.Response:
         allow_low_disk = request.query.get(_ALLOW_LOW_DISK) == "1"
         content_type = request.content_type or ""
         try:
-            raw = await _read_bounded_body(request, IMAGE_MAX_UPLOAD_BYTES)
+            async with asyncio.timeout(_BODY_READ_TIMEOUT):
+                raw = await _read_bounded_body(request, IMAGE_MAX_UPLOAD_BYTES)
+        except TimeoutError:
+            return _body_timeout()
         except _UploadTooLargeError, web.HTTPRequestEntityTooLarge:
             return _upload_too_large()
         except Exception:
@@ -564,6 +683,7 @@ class SmartPlantsCarePhotosView(HomeAssistantView):
                 raw_bytes=raw,
                 declared_content_type=content_type,
                 allow_low_disk=allow_low_disk,
+                photo_key=photo_key,
             )
         except Exception as err:
             reply = _care_photo_error(err, "care photo upload")
@@ -662,11 +782,193 @@ class SmartPlantsCarePhotoView(HomeAssistantView):
         return _care_photo_reply(manager, plant, event)
 
 
+# Form fields of a photo note besides the photo, and the most bytes each may
+# have: a note text is at most 1000 characters of up to 4 bytes.
+_NOTE_FIELD_BYTES = {
+    "expected_revision": 32,
+    "occurred_at": 64,
+    "text": 4096,
+    "allow_low_disk": 8,
+}
+_NOTE_PHOTO_FIELD = "photo"
+# The form's boundaries and field headers on top of the photo itself.
+_NOTE_FORM_OVERHEAD = 16 * 1024
+
+
+class _PhotoNoteForm:
+    """The fields of a photo note upload."""
+
+    def __init__(self) -> None:
+        self.fields: dict[str, str] = {}
+        self.photo: bytes | None = None
+        self.photo_type = ""
+
+
+async def _read_part(part: Any, limit: int) -> bytes:
+    """Read one form part with a hard byte cap."""
+    body = bytearray()
+    while chunk := await part.read_chunk(_STREAM_CHUNK_SIZE):
+        if len(body) + len(chunk) > limit:
+            raise _UploadTooLargeError
+        body.extend(chunk)
+    return bytes(body)
+
+
+async def _read_photo_note_form(request: web.Request) -> _PhotoNoteForm:
+    """
+    Read the multipart form of a photo note, refusing unknown fields.
+
+    A form aiohttp can't parse (no boundary, broken part headers, a body
+    that ends early) is the client's error, like any other malformed field.
+    """
+    if request.content_type != "multipart/form-data":
+        raise SmartPlantsValidationError("the body must be multipart/form-data")
+    try:
+        return await _parse_photo_note_form(request)
+    except SmartPlantsValidationError, _UploadTooLargeError:
+        raise
+    except web.HTTPRequestEntityTooLarge:
+        raise
+    except (
+        ValueError,
+        AssertionError,
+        RuntimeError,
+        LookupError,
+        HttpProcessingError,
+    ) as err:
+        raise SmartPlantsValidationError("the form could not be read") from err
+
+
+async def _parse_photo_note_form(request: web.Request) -> _PhotoNoteForm:
+    form = _PhotoNoteForm()
+    reader = await request.multipart()
+    while (part := await reader.next()) is not None:
+        if not isinstance(part, BodyPartReader):
+            raise SmartPlantsValidationError("nested forms are not supported")
+        name = part.name
+        if name == _NOTE_PHOTO_FIELD and form.photo is None:
+            form.photo_type = part.headers.get(hdrs.CONTENT_TYPE, "")
+            form.photo = await _read_part(part, IMAGE_MAX_UPLOAD_BYTES)
+        elif name in _NOTE_FIELD_BYTES and name not in form.fields:
+            raw = await _read_part(part, _NOTE_FIELD_BYTES[name])
+            try:
+                form.fields[name] = raw.decode("utf-8")
+            except UnicodeDecodeError as err:
+                raise SmartPlantsValidationError(f"{name} is not text") from err
+        else:
+            raise SmartPlantsValidationError("the form has an unexpected field")
+    if form.photo is None:
+        raise SmartPlantsValidationError("the photo is missing")
+    return form
+
+
+def _required_field(form: _PhotoNoteForm, name: str) -> str:
+    value = form.fields.get(name)
+    if value is None:
+        raise SmartPlantsValidationError(f"{name} is required")
+    return value
+
+
+class SmartPlantsCarePhotoNoteView(HomeAssistantView):
+    """POST a new note of a live plant together with its first photo."""
+
+    url = "/api/smart_plants/plants/{plant_id}/care/photos"
+    name = "api:smart_plants:care_photo_note"
+    requires_auth = True
+
+    async def post(self, request: web.Request, plant_id: str) -> web.Response:
+        auth_error = _require_admin(request)
+        if auth_error is not None:
+            return auth_error
+        hass: HomeAssistant = request.app["hass"]
+        manager = _current_manager(hass)
+        if manager is None:
+            return _not_loaded_response()
+        if request.query.get("replay_only") == "1":
+            return await self._replay(manager, request, plant_id)
+        declared_length = request.content_length
+        if (
+            declared_length is not None
+            and declared_length > IMAGE_MAX_UPLOAD_BYTES + _NOTE_FORM_OVERHEAD
+        ):
+            return _upload_too_large()
+        try:
+            photo_key = _photo_key(request)
+        except SmartPlantsValidationError as err:
+            return _error_response(HTTPStatus.BAD_REQUEST, ERR_INVALID_FORMAT, str(err))
+        # From before the body is read, a lookup for the key waits for this.
+        with manager.photo_key_in_flight(photo_key):
+            return await self._store(request, manager, plant_id, photo_key)
+
+    async def _store(  # noqa: PLR0911
+        self,
+        request: web.Request,
+        manager: SmartPlantsManager,
+        plant_id: str,
+        photo_key: str | None,
+    ) -> web.Response:
+        try:
+            async with asyncio.timeout(_BODY_READ_TIMEOUT):
+                form = await _read_photo_note_form(request)
+            expected_revision = _revision_value(form.fields.get("expected_revision"))
+            occurred_at = _required_field(form, "occurred_at")
+        except TimeoutError:
+            return _body_timeout()
+        except _UploadTooLargeError, web.HTTPRequestEntityTooLarge:
+            return _upload_too_large()
+        except SmartPlantsValidationError as err:
+            return _error_response(HTTPStatus.BAD_REQUEST, ERR_INVALID_FORMAT, str(err))
+        except Exception:
+            _LOGGER.exception("Unhandled error reading a photo note upload")
+            return _unknown_error()
+        # Text around the note is trimmed, and blank text means none.
+        text = form.fields.get("text", "").strip() or None
+        try:
+            plant, event, created = await manager.async_add_photo_note(
+                plant_id,
+                expected_revision=expected_revision,
+                occurred_at=occurred_at,
+                text=text,
+                raw_bytes=form.photo or b"",
+                declared_content_type=form.photo_type,
+                allow_low_disk=form.fields.get(_ALLOW_LOW_DISK) == "1",
+                photo_key=photo_key,
+            )
+        except Exception as err:
+            reply = _care_photo_error(err, "photo note upload")
+            if reply is not None:
+                return reply
+            _LOGGER.exception("Unhandled error in photo note upload")
+            return _unknown_error()
+        response = _care_photo_reply(manager, plant, event)
+        # A retry of a note stored before is answered with that note.
+        if created:
+            response.set_status(HTTPStatus.CREATED)
+        return response
+
+    async def _replay(
+        self, manager: SmartPlantsManager, request: web.Request, plant_id: str
+    ) -> web.Response:
+        """Answer whether a note holds the photo with the key; never store."""
+        try:
+            plant, event = manager.photo_note_for_key(
+                plant_id, _required_photo_key(request)
+            )
+        except Exception as err:
+            reply = _care_photo_error(err, "photo note lookup")
+            if reply is not None:
+                return reply
+            _LOGGER.exception("Unhandled error in photo note lookup")
+            return _unknown_error()
+        return _care_photo_reply(manager, plant, event)
+
+
 def async_register(hass: HomeAssistant) -> None:
     """Register the photo HTTP views exactly once per process."""
     if hass.data.get(_REGISTRATION_FLAG):
         return
     hass.http.register_view(SmartPlantsImageView())
     hass.http.register_view(SmartPlantsCarePhotosView())
+    hass.http.register_view(SmartPlantsCarePhotoNoteView())
     hass.http.register_view(SmartPlantsCarePhotoView())
     hass.data[_REGISTRATION_FLAG] = True

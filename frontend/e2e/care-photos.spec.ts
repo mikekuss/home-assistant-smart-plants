@@ -1,0 +1,93 @@
+import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+import { writeFile } from "node:fs/promises";
+
+// Photos on care entries in the packaged artifact, with synthetic data: the
+// Add photo control in the care form, the upload after saving, thumbnails in
+// the history and the full-window viewer.
+interface CarePhotoHarness { requests: Array<{ method: string; path: string }>; unexpected: string[] }
+type HarnessWindow = { __smartPlantsHarness: CarePhotoHarness };
+
+const url = "/frontend/e2e/harness.html";
+const harness = (page: Page) => page.evaluate(() => (window as unknown as HarnessWindow).__smartPlantsHarness);
+const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name, exact: typeof name === "string" });
+const tab = (page: Page, name: string) => page.getByRole("tab", { name, exact: true });
+// A 2 × 2 PNG, small enough to go up as it is.
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGNk+M/AwMDAxMDAwMDAAAA3cwMB2mTr3QAAAABJRU5ErkJggg==", "base64");
+
+async function audit(page: Page, info: TestInfo, name: string) {
+  const result = await new AxeBuilder({ page }).analyze();
+  const path = info.outputPath(`axe-${name}.json`);
+  await writeFile(path, JSON.stringify(result, null, 2));
+  await info.attach(`axe-${name}`, { path, contentType: "application/json" });
+  process.stdout.write(`AXE ${info.project.name}/${name}: ${result.passes.length} rule passes; ${result.violations.length} violations; ${result.incomplete.length} incomplete (${result.incomplete.map(r => r.id).join(", ") || "none"})\n`);
+  expect(result.violations, `${name}: ${JSON.stringify(result.violations.map(v => ({ id: v.id, nodes: v.nodes.map(n => n.target) })))}`).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `${name}: no horizontal scroll`).toBe(true);
+}
+
+test.beforeEach(async ({ page }) => { page.on("pageerror", error => { throw error; }); });
+test.afterEach(async ({ page }) => { expect((await harness(page)).unexpected).toEqual([]); });
+
+test("a photo picked in the care form uploads after the entry is saved", async ({ page }, info) => {
+  await page.goto(`${url}?seed&carephotos`);
+  await button(page, "Office Aloe").click();
+  await tab(page, "Care").click();
+  await button(page, "Log care").first().click();
+  const form = page.locator("smart-plants-panel #care-form");
+  await expect(form.getByText("Add photo", { exact: true })).toBeVisible();
+  await form.locator(".photo-add input[type=file]").setInputFiles({ name: "leaf.png", mimeType: "image/png", buffer: PNG });
+  await expect(form.getByRole("list", { name: "Photos for this entry" }).getByRole("img", { name: "Photo 1, not uploaded yet" })).toBeVisible();
+  await expect(form.getByRole("status").filter({ hasText: "1 photo uploads after the entry is saved." })).toBeVisible();
+  await audit(page, info, "care-form-photo");
+  await button(page, "Record care").click();
+  await expect(form.getByRole("status").filter({ hasText: "Watering saved with 1 photo." })).toBeVisible();
+  const posts = (await harness(page)).requests.filter(r => r.method === "POST");
+  expect(posts).toHaveLength(1);
+  expect(posts[0]!.path).toMatch(/\/care\/[^/]+\/photos\?expected_revision=\d+&photo_key=[0-9a-f]{32}$/);
+  // The new entry shows its photo in the history; the form stays open, empty.
+  await expect(page.getByRole("button", { name: /^Open photo 1 of 1: Watering on / })).toBeVisible();
+  await expect(form.getByRole("list", { name: "Photos for this entry" })).toHaveCount(0);
+});
+
+test("the viewer shows one entry's photos, moves by key and closes with Escape", async ({ page }, info) => {
+  await page.goto(`${url}?seed&carephotos`);
+  await button(page, "Office Aloe").click();
+  // Recent care: one thumbnail with "+1".
+  const recent = page.getByRole("button", { name: /^Open photo 1 of 2: Repotting on / });
+  await expect(recent).toContainText("+1");
+  await tab(page, "Care").click();
+  await expect(button(page, "With photos")).toBeVisible();
+  const second = page.getByRole("button", { name: /^Open photo 2 of 2: Repotting on / });
+  await second.click();
+  const dialog = page.getByRole("dialog", { name: /^Repotting · / });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText("Photo 2 of 2", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Moved to a larger pot", { exact: true })).toBeVisible();
+  await expect(dialog.locator("sp-care-photo img")).toHaveJSProperty("naturalWidth", 160);
+  await audit(page, info, "care-photo-viewer");
+  await page.keyboard.press("ArrowLeft");
+  await expect(dialog.getByText("Photo 1 of 2", { exact: true })).toBeVisible();
+  const gets = (await harness(page)).requests.filter(r => r.method === "GET" && r.path.includes("/photos/"));
+  expect(gets.some(r => r.path.includes("size=large&v="))).toBe(true);
+  expect(gets.every(r => /size=(thumb|thumb2x|large)&v=[0-9a-f]+$/.test(r.path))).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(second).toBeFocused();
+});
+
+test("a note can be only a photo", async ({ page }, info) => {
+  await page.goto(`${url}?seed&carephotos`);
+  await button(page, "Office Aloe").click();
+  await tab(page, "Care").click();
+  await button(page, "Log care").first().click();
+  const form = page.locator("smart-plants-panel #care-form");
+  await form.getByRole("combobox", { name: "Care type" }).selectOption("note");
+  await form.locator(".photo-add input[type=file]").setInputFiles({ name: "leaf.png", mimeType: "image/png", buffer: PNG });
+  await expect(form.getByRole("textbox", { name: "Note (optional with a photo)" })).toBeVisible();
+  await audit(page, info, "photo-note-form");
+  await button(page, "Record care").click();
+  await expect(form.getByRole("status").filter({ hasText: "Note saved with 1 photo." })).toBeVisible();
+  const posts = (await harness(page)).requests.filter(r => r.method === "POST");
+  expect(posts.map(r => r.path)).toEqual([expect.stringMatching(/\/care\/photos$/)]);
+  await expect(page.getByRole("button", { name: /^Open photo 1 of 1: Note on / })).toBeVisible();
+});

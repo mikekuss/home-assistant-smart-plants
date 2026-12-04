@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- Photos on care entries: add up to 4 photos to any care entry with **Add photo** in the care
+  form or **Add photos** in the entry's menu. Thumbnails appear in the care history, in Recent
+  care and on the retired plant's page, and open a full-screen viewer with **Download** and
+  **Remove photo**. A **With photos** chip filters the history. Plants without photos look as
+  before, apart from the **Add photo** button in the care form.
+
 ### Fixed
 
 - A damaged `.storage/smart_plants.photo_meta` file no longer raises a critical storage repair
