@@ -675,7 +675,8 @@ describe("uploads that may have been stored", () => {
     expect(h.calls.some(c => c.type === "smart_plants/care/add")).toBe(false);
     expect(FakeXhr.sent.filter(isNoteUpload)).toHaveLength(2);
     expect(plant.care_events).toHaveLength(1);
-    expect(plant.care_events![0]!.occurred_at).toBe("2026-01-02T11:15:00+01:00");
+    // The form time is local to the browser, so compare the instant, not the offset.
+    expect(Date.parse(plant.care_events![0]!.occurred_at)).toBe(new Date("2026-01-02T11:15").getTime());
     expect(plant.care_events![0]!.photos).toHaveLength(2);
   });
 
