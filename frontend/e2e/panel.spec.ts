@@ -236,10 +236,13 @@ async function photo(page: Page, label: string, width = 160) {
 async function noOverflow(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 }
-async function audit(page: Page, info: TestInfo, name: string) {
+async function audit(page: Page, info: TestInfo, name: string, scroll: "top" | "end" = "top") {
   // Start from the top of the scrolled content so no control is half hidden
   // under its scroll edge, where axe cannot determine the text contrast.
-  await page.evaluate(() => document.querySelector("smart-plants-panel")?.shadowRoot?.querySelector("ha-top-app-bar-fixed")?.shadowRoot?.querySelector(".content")?.scrollTo(0, 0));
+  await page.evaluate(end => {
+    const content = document.querySelector("smart-plants-panel")?.shadowRoot?.querySelector("ha-top-app-bar-fixed")?.shadowRoot?.querySelector(".content");
+    content?.scrollTo(0, end ? content.scrollHeight : 0);
+  }, scroll === "end");
   const result = await new AxeBuilder({ page }).analyze();
   const path = info.outputPath(`axe-${name}.json`);
   await writeFile(path, JSON.stringify(result, null, 2));
@@ -250,14 +253,37 @@ async function audit(page: Page, info: TestInfo, name: string) {
   // line and can flag different underlying cards as partially obscuring it.
   // Resolve only this exact flag with real hit-testing and WCAG luminance;
   // retain the unmodified axe JSON and separate verification evidence.
+  let covered = 0;
   for (const rule of result.incomplete) {
     expect(rule.id).toBe("color-contrast");
     for (const node of rule.nodes) {
-      // Only text and buttons inside the open modal dialog may be reported this way.
-      const [host, selector] = node.target[0] as unknown as [string, string];
+      const [host, selector, inner] = node.target[0] as unknown as [string, string, string?];
       expect(host).toBe("smart-plants-panel");
       expect(node.any).toHaveLength(1);
-      expect(node.any[0]!.data.messageKey).toBe("elmPartiallyObscuring");
+      const reason = node.any[0]!.data.messageKey as string;
+      // On narrow screens the wizard's sticky action bar sits on top of the
+      // form fields that scroll behind it, so axe cannot measure their contrast.
+      // Accept this only where hit-testing shows the opaque bar covering the
+      // element; the audit then repeats at the end of the scroll range, where
+      // the same fields are uncovered and must pass the contrast rule.
+      if (selector === "smart-plants-wizard" && inner && ["bgOverlap", "emptyValue"].includes(reason)) {
+        expect(scroll, `${name}: ${inner} is still covered at the end of the scroll range`).toBe("top");
+        const evidence = await page.locator(`smart-plants-panel smart-plants-wizard ${inner}`).first().evaluate(el => {
+          const root = el.getRootNode() as ShadowRoot;
+          const bar = root.querySelector(".actions")!;
+          const style = getComputedStyle(bar), r = el.getBoundingClientRect(), b = bar.getBoundingClientRect();
+          const top = Math.max(r.top, b.top), bottom = Math.min(r.bottom, b.bottom, innerHeight);
+          const hit = bottom > top ? root.elementFromPoint((r.left + r.right) / 2, (top + bottom) / 2) : null;
+          return { position: style.position, background: style.backgroundColor, covered: hit !== null && bar.contains(hit) };
+        });
+        expect(evidence, `${name}: ${inner}`).toMatchObject({ position: "sticky", covered: true });
+        expect(evidence.background, `${name}: ${inner} needs an opaque action bar`).toMatch(/^rgb\(\d+, \d+, \d+\)$/);
+        process.stdout.write(`Verified ${info.project.name}/${name} ${inner}: under the opaque sticky action bar; rechecked at the end of the scroll range\n`);
+        covered++;
+        continue;
+      }
+      // Otherwise only text and buttons inside the open modal dialog may be reported this way.
+      expect(reason).toBe("elmPartiallyObscuring");
       const evidence = await page.locator(`smart-plants-panel ${selector}`).and(page.locator("smart-plants-panel dialog p, smart-plants-panel dialog button")).first().evaluate(el => {
         const dialog = el.closest("dialog")!;
         const root = el.getRootNode() as ShadowRoot;
@@ -283,6 +309,7 @@ async function audit(page: Page, info: TestInfo, name: string) {
     }
   }
   await noOverflow(page);
+  if (covered) await audit(page, info, `${name}-end`, "end");
 }
 async function screenshot(page: Page, info: TestInfo, name: string) {
   const path = info.outputPath(`${name}.png`);
