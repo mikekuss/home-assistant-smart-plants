@@ -25,6 +25,11 @@ const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRigh
 const ZOOM_STEP = 1.12;
 const SETTLE_MS = 220;
 const ANNOUNCE_MS = 350;
+// The frame keeps 40 px from the stage's sides, so the 44 px corner targets,
+// which reach 22 px beyond it, end 18 px from the screen edge, clear of the
+// back gesture of phones; 32 px above and below.
+const PAD_X = 40;
+const PAD_Y = 32;
 const ASPECT_LABELS: Record<CropAspect, MessageKey> = { free: "photo_crop.aspect_free", "1:1": "photo_crop.aspect_square", "4:3": "photo_crop.aspect_landscape", "3:4": "photo_crop.aspect_portrait" };
 const CORNER_LABELS: Record<Corner, MessageKey> = { nw: "photo_crop.corner_nw", ne: "photo_crop.corner_ne", sw: "photo_crop.corner_sw", se: "photo_crop.corner_se" };
 
@@ -51,11 +56,13 @@ export class SpPhotoCrop extends LitElement {
     button { font: inherit; color: inherit; }
     button:focus-visible { outline: 3px solid var(--ed-accent); outline-offset: 2px; }
     ha-icon { --mdc-icon-size: 22px; }
-    .head { display: flex; align-items: center; gap: 8px; min-height: 56px; padding: calc(6px + env(safe-area-inset-top, 0px)) max(8px, env(safe-area-inset-right, 0px)) 6px max(16px, env(safe-area-inset-left, 0px)); }
+    /* Head and foot keep a 16 px edge, beyond the safe area. */
+    .head { display: flex; align-items: center; gap: 8px; min-height: 56px; padding: calc(6px + env(safe-area-inset-top, 0px)) calc(16px + env(safe-area-inset-right, 0px)) 6px calc(16px + env(safe-area-inset-left, 0px)); }
     h2 { margin: 0; flex: 1; min-width: 0; font-size: 18px; font-weight: 500; }
     .text { min-height: 44px; padding: 0 14px; border-radius: 22px; border: 0; background: transparent; font-weight: 500; cursor: pointer; }
     .text:hover { background: rgba(255, 255, 255, .08); }
-    .stage { position: relative; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; min-height: 0; }
+    .stage { position: relative; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; min-height: 0;
+      margin: 0 env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px); }
     .stage.active, .stage.active .frame { cursor: grabbing; }
     canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
     .frame { position: absolute; padding: 0; border: 0; background: transparent; border-radius: 0; cursor: grab;
@@ -76,7 +83,7 @@ export class SpPhotoCrop extends LitElement {
     .corner.se i { right: 19px; bottom: 19px; border-width: 0 4px 4px 0; }
     .corner:focus-visible { outline: 3px solid var(--ed-accent); outline-offset: -4px; }
     .foot { display: grid; gap: 10px; align-content: end; background: var(--ed-panel);
-      padding: 10px max(16px, env(safe-area-inset-right, 0px)) calc(10px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
+      padding: 10px calc(16px + env(safe-area-inset-right, 0px)) calc(10px + env(safe-area-inset-bottom, 0px)) calc(16px + env(safe-area-inset-left, 0px)); }
     .tools, .aspects { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; }
     .chip { min-height: 44px; min-width: 52px; padding: 0 12px; border-radius: 22px; border: 1px solid var(--ed-line); background: var(--ed-chip); font-weight: 500; cursor: pointer; font-variant-numeric: tabular-nums; }
     .chip[aria-pressed="true"] { background: var(--ed-chip-on); color: var(--ed-chip-on-fg); border-color: transparent; }
@@ -90,11 +97,11 @@ export class SpPhotoCrop extends LitElement {
     /* A phone held sideways: the photo on the left, the controls in a column on the right. */
     @media (orientation: landscape) and (max-height: 520px) {
       dialog[open] { grid-template-columns: minmax(0, 1fr) 248px; grid-template-rows: auto minmax(0, 1fr); }
-      .stage { grid-column: 1; grid-row: 1 / span 2; margin-left: env(safe-area-inset-left, 0px); }
-      .head { grid-column: 2; grid-row: 1; min-height: 48px; background: var(--ed-panel); padding-left: 12px; padding-right: max(4px, env(safe-area-inset-right, 0px)); }
+      .stage { grid-column: 1; grid-row: 1 / span 2; margin-right: 0; }
+      .head { grid-column: 2; grid-row: 1; min-height: 48px; background: var(--ed-panel); padding-left: 16px; }
       h2 { font-size: 16px; }
       .text { padding: 0 10px; }
-      .foot { grid-column: 2; grid-row: 2; padding-left: 12px; padding-right: max(12px, env(safe-area-inset-right, 0px)); }
+      .foot { grid-column: 2; grid-row: 2; padding-left: 16px; }
       .sep, .hint { display: none; }
       .aspects { gap: 6px; flex-wrap: nowrap; }
       .chip { min-width: 44px; padding: 0 6px; }
@@ -166,14 +173,13 @@ export class SpPhotoCrop extends LitElement {
     this._settle(false);
   }
 
-  private _pad(): number { return Math.min(this._stage.width, this._stage.height) < 420 ? 24 : 36; }
 
   // Brings the view to rest with the frame large and centred; after a corner
   // drag or an aspect change it glides there, unless motion is reduced.
   private _settle(animate: boolean): void {
     cancelAnimationFrame(this._animation);
     const state = this._state; if (!state) return;
-    const goal = fitView(state.rect, this._stage, this._pad());
+    const goal = fitView(state.rect, this._stage, PAD_X, PAD_Y);
     if (!animate || reducedMotion()) { this._view = goal; return; }
     const rect = state.rect; const from = frameOf(this._view, rect); const to = frameOf(goal, rect);
     const start = performance.now();
@@ -203,7 +209,7 @@ export class SpPhotoCrop extends LitElement {
   private _set(rect: Rect, refit = true): void {
     if (!this._state) return;
     this._state = { ...this._state, rect };
-    if (refit) this._view = fitView(rect, this._stage, this._pad());
+    if (refit) this._view = fitView(rect, this._stage, PAD_X, PAD_Y);
   }
 
   // The crop to hand back, and the size of the photo it makes.

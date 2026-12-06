@@ -6,8 +6,9 @@ import type { Localizer } from "../localize.js";
 import { reducedMotion } from "./motion.js";
 import { srOnly } from "./shared-styles.js";
 
-// One photo in the review: what to show, and whether it is cropped.
-export interface ReviewItem { key: number; url: string; cropped: boolean }
+// One photo in the review: what to show, whether it is cropped, and its
+// number: its place among the photos picked, or in the form.
+export interface ReviewItem { key: number; url: string; cropped: boolean; number: number }
 export interface ReviewCropDetail { key: number; trigger: HTMLElement }
 
 // How long scrolling must rest before a swipe that stopped between two
@@ -35,7 +36,7 @@ export class SpPhotoReview extends LitElement {
     button:focus-visible { outline: 3px solid var(--rv-accent); outline-offset: 1px; }
     ha-icon { --mdc-icon-size: 24px; }
     .head { position: absolute; top: 0; left: 0; right: 0; z-index: 3; display: flex; align-items: center; gap: 8px; pointer-events: none;
-      padding: calc(6px + env(safe-area-inset-top, 0px)) max(8px, env(safe-area-inset-right, 0px)) 18px max(8px, env(safe-area-inset-left, 0px)); }
+      padding: calc(6px + env(safe-area-inset-top, 0px)) calc(16px + env(safe-area-inset-right, 0px)) 18px calc(16px + env(safe-area-inset-left, 0px)); }
     .head > * { pointer-events: auto; }
     .round { display: grid; place-items: center; flex: 0 0 44px; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: rgba(0, 0, 0, .38); color: #fff; cursor: pointer; transition: background-color .15s ease; }
     .round:hover:not(:disabled) { background: rgba(255, 255, 255, .16); }
@@ -50,15 +51,16 @@ export class SpPhotoReview extends LitElement {
       padding: calc(56px + env(safe-area-inset-top, 0px)) env(safe-area-inset-right, 0px) 8px env(safe-area-inset-left, 0px); }
     .slide img { display: block; width: 100%; height: 100%; object-fit: contain; user-select: none; -webkit-user-drag: none; }
     .nav { position: absolute; top: calc(50% - 56px); z-index: 2; display: none; }
-    .nav.prev { left: max(12px, env(safe-area-inset-left, 0px)); }
-    .nav.next { right: max(12px, env(safe-area-inset-right, 0px)); }
+    .nav.prev { left: calc(16px + env(safe-area-inset-left, 0px)); }
+    .nav.next { right: calc(16px + env(safe-area-inset-right, 0px)); }
     @media (hover: hover) { dialog.multi .nav { display: grid; } }
     .error { position: absolute; z-index: 3; left: 50%; transform: translateX(-50%); top: calc(60px + env(safe-area-inset-top, 0px)); width: min(92%, 420px); margin: 0;
       padding: 10px 12px; border-radius: 8px; background: #3a2a12; color: #ffe2b8; font-size: 13px; }
     .foot { display: flex; align-items: center; gap: 12px; background: var(--rv-panel);
-      padding: 10px max(12px, env(safe-area-inset-right, 0px)) calc(10px + env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px)); }
-    .thumbs { list-style: none; margin: 0; padding: 3px; display: flex; gap: 6px; flex: 1 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+      padding: 10px calc(16px + env(safe-area-inset-right, 0px)) calc(10px + env(safe-area-inset-bottom, 0px)) calc(16px + env(safe-area-inset-left, 0px)); }
+    .thumbs { list-style: none; margin: 0 0 0 -3px; padding: 3px; display: flex; gap: 6px; flex: 1 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
     .thumbs::-webkit-scrollbar { display: none; }
+    .thumbs li { margin: 0; }
     .thumbs button { display: block; width: 48px; height: 48px; padding: 0; border: 0; border-radius: 8px; overflow: hidden; background: #222; cursor: pointer; opacity: .55; transition: opacity .15s ease; }
     .thumbs button[aria-current="true"] { opacity: 1; box-shadow: 0 0 0 2px var(--rv-accent); }
     .thumbs img { display: block; width: 100%; height: 100%; object-fit: cover; }
@@ -181,9 +183,13 @@ export class SpPhotoReview extends LitElement {
   protected render() {
     const l = this.l; const items = this.items; const count = items.length;
     const index = Math.min(this._index, Math.max(0, count - 1)); const current = items[index];
-    const cropLabel = current?.cropped ? l.t("care_photos.crop_again", { index: index + 1 }) : l.t("care_photos.crop_item", { index: index + 1 });
+    const number = current?.number ?? index + 1;
+    const cropLabel = current?.cropped ? l.t("care_photos.crop_again", { index: number }) : l.t("care_photos.crop_item", { index: number });
     const closeLabel = this.mode === "new" ? l.tn(count, "photo_review.discard_one", "photo_review.discard_other") : l.t("photo_review.close");
-    const alt = (item: ReviewItem, i: number) => l.t(item.cropped ? "photo_review.alt_cropped" : "care_photos.position", { index: i + 1, count });
+    // A photo opened from the form is named as the form names it.
+    const alt = (item: ReviewItem, i: number) => this.mode === "edit"
+      ? l.t(item.cropped ? "care_photos.item_picked_cropped" : "care_photos.item_picked", { index: item.number })
+      : l.t(item.cropped ? "photo_review.alt_cropped" : "care_photos.position", { index: i + 1, count });
     return html`<dialog class=${count > 1 ? "multi" : ""} aria-label=${l.t("photo_review.title")}
         @cancel=${(e: Event) => { e.preventDefault(); this._emit("review-close"); }} @keydown=${(e: KeyboardEvent) => this._keydown(e)}>
       <div class="head">

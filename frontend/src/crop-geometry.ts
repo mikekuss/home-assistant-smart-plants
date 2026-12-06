@@ -144,9 +144,9 @@ export function resized(rect: Rect, corner: Corner, point: Point, turned: Size, 
 }
 
 // The view that shows the cut-out as large as fits, centred, `pad` pixels
-// from the stage's edges.
-export function fitView(rect: Rect, stage: Size, pad: number): View {
-  const scale = Math.max(1e-4, Math.min((stage.width - 2 * pad) / rect.width, (stage.height - 2 * pad) / rect.height));
+// from the stage's sides and `padY` from its top and bottom.
+export function fitView(rect: Rect, stage: Size, pad: number, padY = pad): View {
+  const scale = Math.max(1e-4, Math.min((stage.width - 2 * pad) / rect.width, (stage.height - 2 * padY) / rect.height));
   return { scale, x: (stage.width - rect.width * scale) / 2 - rect.x * scale, y: (stage.height - rect.height * scale) / 2 - rect.y * scale };
 }
 

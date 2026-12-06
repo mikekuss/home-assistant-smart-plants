@@ -6,6 +6,11 @@ import { cropPreview, prepareImage } from "./image.js";
 import type { PrepareOptions, WorkingCopy } from "./image.js";
 import { capabilities, click, deferred, harness, sample, settle } from "./test-helpers.js";
 import type { CareEvent, PlantRecord } from "./types.js";
+import { render } from "lit";
+import { renderPhotoPicker } from "./views/care-photos.js";
+import type { PickedPhoto } from "./views/care-photos.js";
+import { ENGLISH } from "./localize.js";
+import { PhotoSource } from "./care-photos.js";
 
 // The browser's image decoder is missing from the test DOM: preparing a
 // photo hands over a working copy and returns the file, or a stand-in for
@@ -37,10 +42,35 @@ class FakeXhr {
   setRequestHeader(): void {}
   send(body: unknown): void { this.body = body; FakeXhr.sent.push(this); }
   abort(): void {}
+  respond(status: number, body: unknown): void { this.status = status; this.responseText = JSON.stringify(body); this.onload?.(); }
+}
+
+// Prepares photos only when the test says so, and counts how many run at once.
+interface PrepareCall { file: File; options: PrepareOptions; done: boolean; resolve: () => Promise<void>; reject: (message: string) => void }
+function manualPrepare() {
+  const calls: PrepareCall[] = []; let active = 0; let peak = 0;
+  vi.mocked(prepareImage).mockImplementation((file: File, _l?: unknown, options: PrepareOptions = {}) => new Promise<File>((resolve, reject) => {
+    active++; peak = Math.max(peak, active);
+    const call: PrepareCall = { file, options, done: false,
+      resolve: async () => { call.done = true; active--; resolve(await prepared(file, undefined, call.options)); },
+      reject: message => { call.done = true; active--; reject(new Error(message)); } };
+    calls.push(call);
+  }));
+  return { calls, next: () => calls.find(call => !call.done)!, peak: () => peak };
+}
+
+// The plant the current test's backend holds.
+let current: PlantRecord | null = null;
+const META = { w: 1600, h: 1200, thumbhash: "b9gVDYT4V2eGeXd7hXeIeQd5hG+4", added_at: "2026-11-12T10:00:00Z", v: "aaaaaaaaaaaaaaa1" };
+// The server's answer to a stored photo.
+function stored(xhr: FakeXhr) {
+  const plant = current!; const key = new URL(xhr.url, "http://localhost").searchParams.get("photo_key")!;
+  const event = plant.care_events![0]!; event.photos = [...event.photos ?? [], key]; plant.revision++;
+  xhr.respond(200, { plant: structuredClone(plant), event: structuredClone(event), care_photos: { [key]: META } });
 }
 
 function backend() {
-  const plant: PlantRecord = { ...structuredClone(sample), care_events: [] };
+  const plant: PlantRecord = { ...structuredClone(sample), care_events: [] }; current = plant;
   const h = harness([plant], msg => {
     switch (msg.type) {
       case "smart_plants/panel/info": return { ...capabilities, care_photo_limits: LIMITS };
@@ -279,6 +309,204 @@ describe("picked photos with a mouse", () => {
   });
 });
 
+describe("the order, the queue and the limits", () => {
+  it("keeps the order of the review when Add comes while a crop is being made", async () => {
+    pointer(true);
+    const prep = manualPrepare();
+    const panel = await open();
+    await pick(panel, [webp("a.webp"), webp("b.webp")]);
+    await prep.next().resolve(); await flush(); await prep.next().resolve(); await flush(); await settle(panel);
+    await press(panel, reviewRoot(panel).querySelector<HTMLButtonElement>(".crop"));
+    await square(panel);
+    await press(panel, reviewRoot(panel).querySelector<HTMLButtonElement>(".done"));
+    expect(labels(panel)).toEqual(["Photo 1, preparing", "Photo 2, not uploaded yet"]);
+    expect(record(panel).disabled).toBe(true);
+    await prep.next().resolve(); await flush(); await settle(panel);
+    expect(labels(panel)).toEqual(["Photo 1, cropped, not uploaded yet", "Photo 2, not uploaded yet"]);
+    record(panel).click(); await flush(); await settle(panel);
+    stored(FakeXhr.sent[0]!); await flush(); await settle(panel);
+    expect(FakeXhr.sent.map(xhr => (xhr.body as File).name)).toEqual(["cropped-a.webp", "b.webp"]);
+    expect(prep.peak()).toBe(1);
+  });
+
+  it("finishes a crop although the form moved on meanwhile, so Record care is not left waiting", async () => {
+    pointer(false);
+    const prep = manualPrepare();
+    const panel = await open();
+    await pick(panel, [webp()]);
+    await prep.next().resolve(); await flush(); await settle(panel);
+    await press(panel, root(panel).querySelector<HTMLButtonElement>("#care-form .photo-previews button.crop"));
+    await square(panel);
+    expect(record(panel).disabled).toBe(true);
+    // A point picked on the history chart opens the form again with the photos it has.
+    (panel as unknown as { _logCareAt(kind: string, t: number): void })._logCareAt("watering", Date.now()); await settle(panel);
+    await prep.next().resolve(); await flush(); await settle(panel);
+    expect(labels(panel)).toEqual(["Photo 1, cropped, not uploaded yet"]);
+    expect(record(panel).disabled).toBe(false);
+  });
+
+  it("makes only the newest of two quick crops, one decode at a time", async () => {
+    pointer(false);
+    const prep = manualPrepare();
+    const panel = await open();
+    await pick(panel, [webp()]);
+    await prep.next().resolve(); await flush(); await settle(panel);
+    const crop = () => root(panel).querySelector<HTMLButtonElement>("#care-form .photo-previews button.crop");
+    await press(panel, crop());
+    await square(panel);
+    await press(panel, crop());
+    const editorRoot = editor(panel)!.shadowRoot!;
+    editorRoot.querySelector<HTMLButtonElement>("button[aria-label='Portrait, 3:4']")!.click(); await settle(editor(panel)!);
+    await press(panel, editorRoot.querySelector<HTMLButtonElement>(".apply"));
+    // The square crop is already decoding; the 3:4 one waits for it.
+    expect(prep.calls.filter(call => !call.done)).toHaveLength(1);
+    await prep.next().resolve(); await flush(); await settle(panel);
+    expect(labels(panel)).toEqual(["Photo 1, preparing"]);
+    expect(prep.next().options.crop?.aspect).toBe("3:4");
+    await prep.next().resolve(); await flush(); await settle(panel);
+    expect(labels(panel)).toEqual(["Photo 1, cropped, not uploaded yet"]);
+    expect(prep.peak()).toBe(1);
+  });
+
+  it("skips a crop that a newer one replaced before it was decoded", async () => {
+    pointer(true);
+    const prep = manualPrepare();
+    const panel = await open();
+    await pick(panel, [webp("a.webp"), webp("b.webp")]);
+    await prep.next().resolve(); await flush(); await settle(panel);
+    // Photo 2 is still being prepared when photo 1 is cropped twice.
+    for (const aspect of ["Square, 1:1", "Portrait, 3:4"]) {
+      await press(panel, reviewRoot(panel).querySelector<HTMLButtonElement>(".crop"));
+      const editorRoot = editor(panel)!.shadowRoot!; await settle(editor(panel)!);
+      editorRoot.querySelector<HTMLButtonElement>(`button[aria-label='${aspect}']`)!.click(); await settle(editor(panel)!);
+      await press(panel, editorRoot.querySelector<HTMLButtonElement>(".apply"));
+    }
+    await prep.next().resolve(); await flush(); await settle(panel);
+    await prep.next().resolve(); await flush(); await settle(panel);
+    expect(prep.calls.filter(call => call.file.name === "a.webp").map(call => call.options.crop?.aspect ?? null)).toEqual([null, "3:4"]);
+    expect(prep.calls.every(call => call.done)).toBe(true);
+    expect(prep.peak()).toBe(1);
+  });
+
+  it("counts photos in the form and in the review against the entry's limit, and a second pick waits its turn", async () => {
+    pointer(true);
+    const prep = manualPrepare();
+    const panel = await open();
+    await pick(panel, [webp("a.webp"), webp("b.webp"), webp("c.webp")]);
+    await press(panel, reviewRoot(panel).querySelector<HTMLButtonElement>(".done"));
+    expect(labels(panel)).toEqual(["Photo 1, preparing", "Photo 2, preparing", "Photo 3, preparing"]);
+    // A second pick while those are still being prepared: one more fits.
+    await pick(panel, [webp("d.webp"), webp("e.webp"), webp("f.webp")]);
+    await settle(review(panel)!);
+    expect(reviewRoot(panel).querySelectorAll(".slide img")).toHaveLength(1);
+    expect(root(panel).querySelector("#care-form [role=alert]")!.textContent).toBe("Only 4 photos fit on one entry. 2 photos were not added.");
+    await press(panel, reviewRoot(panel).querySelector<HTMLButtonElement>(".done"));
+    expect(root(panel).querySelector("#care-form .photo-add input")).toBeNull();
+    for (let i = 0; i < 4; i++) { expect(prep.calls.filter(call => !call.done)).toHaveLength(1); await prep.next().resolve(); await flush(); await settle(panel); }
+    expect(prep.calls.map(call => call.file.name)).toEqual(["a.webp", "b.webp", "c.webp", "d.webp"]);
+    expect(labels(panel)).toEqual([1, 2, 3, 4].map(n => `Photo ${n}, not uploaded yet`));
+    expect(prep.peak()).toBe(1);
+  });
+
+  it("keeps the photo as it was when a crop can't be made", async () => {
+    pointer(false);
+    const prep = manualPrepare();
+    const panel = await open();
+    await pick(panel, [webp()]);
+    await prep.next().resolve(); await flush(); await settle(panel);
+    await press(panel, root(panel).querySelector<HTMLButtonElement>("#care-form .photo-previews button.crop"));
+    await square(panel);
+    prep.next().reject("This file could not be decoded as an image."); await flush(); await settle(panel);
+    expect(labels(panel)).toEqual(["Photo 1, not uploaded yet"]);
+    expect(root(panel).querySelector("#care-form [role=alert]")!.textContent).toBe("“leaf.webp” couldn't be cropped and stays as it was: This file could not be decoded as an image.");
+    expect(root(panel).querySelector("#care-form .photo-previews button.crop")!.getAttribute("aria-label")).toBe("Crop photo 1");
+    record(panel).click(); await flush(); await settle(panel);
+    expect((FakeXhr.sent[0]!.body as File).name).toBe("leaf.webp");
+  });
+
+  it("uploads the cropped photo again after a failed upload, and offers no crop then", async () => {
+    pointer(false);
+    const panel = await open();
+    await pick(panel, [webp()]);
+    await press(panel, root(panel).querySelector<HTMLButtonElement>("#care-form .photo-previews button.crop"));
+    await square(panel); await flush(); await settle(panel);
+    record(panel).click(); await flush(); await settle(panel);
+    FakeXhr.sent[0]!.respond(500, { error: { code: "unknown_error" } }); await flush(); await settle(panel);
+    const retry = [...root(panel).querySelectorAll<HTMLButtonElement>("#care-form .photo-alert button")].find(b => b.textContent?.trim() === "Retry upload")!;
+    expect(root(panel).querySelector("#care-form .photo-previews button.crop")).toBeNull();
+    await press(panel, retry);
+    expect(FakeXhr.sent).toHaveLength(2);
+    expect((FakeXhr.sent[1]!.body as File).name).toBe("cropped-leaf.webp");
+    stored(FakeXhr.sent[1]!); await flush(); await settle(panel);
+    expect(status(panel)).toBe("Watering saved with 1 photo.");
+  });
+});
+
+describe("the review and the editor", () => {
+  it("names a photo opened from the form by its place in the form, and shows the prepared photo once ready", async () => {
+    pointer(true);
+    const prep = manualPrepare();
+    const panel = await open();
+    await pick(panel, [webp("a.webp"), webp("b.webp")]);
+    await settle(review(panel)!);
+    const before = reviewRoot(panel).querySelector(".slide img")!.getAttribute("src");
+    await prep.next().resolve(); await flush(); await settle(panel); await settle(review(panel)!);
+    expect(reviewRoot(panel).querySelector(".slide img")!.getAttribute("src")).not.toBe(before);
+    await prep.next().resolve(); await flush(); await settle(panel);
+    await press(panel, reviewRoot(panel).querySelector<HTMLButtonElement>(".done"));
+    await press(panel, root(panel).querySelector<HTMLButtonElement>("#care-form button[aria-label='Open photo 2 to crop it']"));
+    await settle(review(panel)!);
+    expect(reviewRoot(panel).querySelector(".crop")!.getAttribute("aria-label")).toBe("Crop photo 2");
+    expect(reviewRoot(panel).querySelector(".slide img")!.getAttribute("alt")).toBe("Photo 2, not uploaded yet");
+  });
+
+  it("says when a photo is still being prepared for cropping, and when it can't be cropped", async () => {
+    pointer(true);
+    const prep = manualPrepare();
+    const panel = await open();
+    await pick(panel, [webp()]);
+    await settle(review(panel)!);
+    await press(panel, reviewRoot(panel).querySelector<HTMLButtonElement>(".crop"));
+    await settle(review(panel)!);
+    expect(reviewRoot(panel).querySelector("[aria-live]")!.textContent).toBe("Preparing photo 1 for cropping…");
+    expect(reviewRoot(panel).querySelector(".crop")!.getAttribute("aria-busy")).toBe("true");
+    // This browser makes no working copy.
+    const call = prep.next(); call.options = {}; await call.resolve(); await flush(); await settle(panel); await settle(review(panel)!);
+    expect(editor(panel)).toBeNull();
+    expect(reviewRoot(panel).querySelector("[role=alert]")!.textContent).toBe("Photo 1 can't be cropped in this browser.");
+  });
+
+  it("closes the editor and returns focus when its photo leaves the form", async () => {
+    pointer(false);
+    const panel = await open();
+    await pick(panel, [webp()]);
+    const crop = root(panel).querySelector<HTMLButtonElement>("#care-form .photo-previews button.crop")!;
+    await press(panel, crop);
+    expect(editor(panel)).not.toBeNull();
+    const key = (panel as unknown as { _carePicked: PickedPhoto[] })._carePicked[0]!.key;
+    (panel as unknown as { _removePicked(key: number): void })._removePicked(key); await flush(); await settle(panel);
+    expect(editor(panel)).toBeNull();
+    expect(root(panel).activeElement === null || root(panel).activeElement === crop || !crop.isConnected).toBe(true);
+  });
+
+  it("offers neither crop nor open on photos already saved with an entry", () => {
+    const container = document.createElement("div"); document.body.append(container);
+    const source = new PhotoSource(webp()); source.setWork(workingCopy());
+    const picked: PickedPhoto = { key: 1, photoKey: "a".repeat(32), file: webp(), url: "blob:a", status: "picked", progress: 0, announced: 0, position: 0, error: "", source };
+    const event = { schema_version: 2, id: EVENT_ID, kind: "repotting", provenance: "manual", task_id: null, occurred_at: "2026-11-12T10:00:00+01:00", local_date: "2026-11-12",
+      created_at: "2026-11-12T09:00:00Z", updated_at: "2026-11-12T09:00:00Z", payload: { container: null, medium: null, note: null }, photos: ["b".repeat(32)] } as CareEvent;
+    for (const touch of [true, false]) {
+      render(renderPhotoPicker({ l: ENGLISH, hass: undefined, plantId: "plant-1", event, photos: {}, removed: new Set(), picked: [picked], preparing: 0, full: "", multiple: true, accept: "image/*",
+        disabled: false, dropping: false, onPick: () => undefined, onRemovePicked: () => undefined, onToggleStored: () => undefined, touch, onCrop: () => undefined, onOpen: () => undefined }), container);
+      const [saved, fresh] = [...container.querySelectorAll(".photo-previews li")];
+      expect(saved!.querySelectorAll("button.crop, button.open")).toHaveLength(0);
+      expect(saved!.querySelector("button.remove")!.getAttribute("aria-label")).toBe("Remove photo 1");
+      expect(fresh!.querySelectorAll(touch ? "button.open" : "button.crop")).toHaveLength(1);
+      expect(fresh!.querySelectorAll(touch ? "button.crop" : "button.open")).toHaveLength(0);
+    }
+  });
+});
+
 describe("the crop editor", () => {
   async function mountEditor(crop: CropApplyDetail["crop"] = null) {
     const element = new SpPhotoCrop();
@@ -297,7 +525,7 @@ describe("the crop editor", () => {
     expect(shadow.querySelector("dialog")!.getAttribute("aria-labelledby")).toBe("crop-title");
     expect(shadow.querySelector(".frame")!.getAttribute("aria-label")).toBe("Crop area, 2048 × 1536 pixels");
     expect([...shadow.querySelectorAll(".corner")].map(c => c.getAttribute("aria-label"))).toEqual(["Top left corner", "Top right corner", "Bottom left corner", "Bottom right corner"]);
-    expect(shadow.querySelector(".result")!.textContent).toBe("Whole photo2048 × 1536 px");
+    expect(shadow.querySelector(".result")!.textContent).toBe("Whole photoup to 2048 × 1536 px");
     expect(shadow.querySelector("button[aria-pressed='true']")!.textContent).toBe("Free");
     expect(shadow.activeElement).toBe(shadow.querySelector(".frame"));
     shadow.querySelector<HTMLButtonElement>(".apply")!.click();
@@ -331,7 +559,7 @@ describe("the crop editor", () => {
 
   it("resizes from a focused corner, zooms with plus and minus, resets, and cancels with Escape", async () => {
     const { element, shadow, events } = await mountEditor({ rotation: 0, aspect: "free", x: 0.25, y: 0.25, width: 0.5, height: 0.5 });
-    expect(shadow.querySelector(".result")!.textContent).toBe("Cropped1600 × 1200 px");
+    expect(shadow.querySelector(".result")!.textContent).toBe("Croppedup to 1600 × 1200 px");
     key(shadow.querySelector(".corner.se")!, "ArrowRight"); await settle(element);
     key(shadow.querySelector(".frame")!, "+"); await settle(element);
     shadow.querySelector<HTMLButtonElement>(".apply")!.click();

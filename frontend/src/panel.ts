@@ -188,11 +188,6 @@ const DISCARD_LOOKUP_MS = 30_000;
 const SPROUT_MS = 2500;
 // Photos that could not be uploaded to a saved entry, offered again.
 interface PhotoRetry { plantId: string; eventId: string; kind: string; photos: PickedPhoto[]; total: number; message: string }
-// A photo picked on a touch screen, in the review until Add puts it into the
-// form: the original's address for the screen, a quick picture of its crop,
-// and the upload file once prepared. `added` once Add was pressed before it
-// was ready; it then counts among the photos being prepared.
-interface StagedPhoto { key: number; source: PhotoSource; url: string; preview: string; prepared: File | null; added: boolean }
 interface PhotoReview { mode: "new" | "edit"; keys: number[]; trigger: HTMLElement | null; error: string; announcement: string }
 // What a run of uploads stored, and whether it was stopped.
 interface UploadRun { plant: PlantRecord | null; event: CareEvent | null; uploaded: number; aborted: boolean }
@@ -438,7 +433,7 @@ export class SmartPlantsPanel extends LitElement {
   private _pickQueue: Promise<void> = Promise.resolve();
   // Touch screens: photos just picked wait in the review; a photo of the
   // form can be opened there again. The crop editor shows one photo.
-  @state() private _staged: StagedPhoto[] = [];
+  @state() private _staged: PickedPhoto[] = [];
   @state() private _review: PhotoReview | null = null;
   @state() private _cropping: { key: number; trigger: HTMLElement | null } | null = null;
   @state() private _cropWaiting: number | null = null;
@@ -495,6 +490,8 @@ export class SmartPlantsPanel extends LitElement {
     if (this._viewer && this._careHistory && !photoCount(this._careHistory.events.find(item => item.id === this._viewer?.eventId))) this._closeViewer();
     // A review whose photos are all gone closes.
     if (this._review && !this._reviewItems().length) this._finishReview(this._review.mode === "new" ? "discard" : "done");
+    // A photo that left while its crop editor was open closes the editor.
+    if (this._cropping && !this._sourceOf(this._cropping.key)) this._closeCrop();
     if (changed.has("hass")) {
       if (this.hass?.states) this._states = Object.fromEntries(Object.entries(this.hass.states).filter(([id, s]) => validState(s) && s.entity_id === id));
       this._syncImage();
@@ -1230,8 +1227,7 @@ export class SmartPlantsPanel extends LitElement {
     return { room: Math.min(entryRoom, plantRoom), full: "" };
   }
   private _clearPicked(): void {
-    for (const photo of this._carePicked) { URL.revokeObjectURL(photo.url); photo.source?.release(); }
-    for (const staged of this._staged) this._dropStaged(staged);
+    for (const photo of [...this._carePicked, ...this._staged]) this._dropEntry(photo);
     this._staged = []; this._review = null; this._cropping = null; this._cropWaiting = null;
     this._carePicked = []; this._photoDrop = false; this._notePending = null; this._savedNote = null;
   }
@@ -1304,12 +1300,13 @@ export class SmartPlantsPanel extends LitElement {
   }
   private _removePicked(key: number): void {
     const photo = this._carePicked.find(item => item.key === key);
-    if (photo) { URL.revokeObjectURL(photo.url); photo.source?.release(); }
+    if (photo) this._dropEntry(photo);
     this._carePicked = this._carePicked.filter(item => item.key !== key);
     this._photoAlert = "";
   }
-  // Photos being prepared again after a crop. Saving waits for them too.
-  private _recropping(): number { return this._carePicked.filter(photo => photo.preparing).length; }
+  // Photos added from the review that aren't ready yet, and photos being
+  // prepared again after a crop. Saving waits for them too.
+  private _recropping(): number { return this._carePicked.filter(photo => photo.preparing || photo.pending).length; }
   private _photosPreparing(): number { return this._preparingNow() + this._recropping(); }
   // Why photos beyond the room left were not added.
   private _refused(dropped: number, limits: CarePhotoLimits, edited: CareEvent | undefined): string {
@@ -1318,6 +1315,15 @@ export class SmartPlantsPanel extends LitElement {
     const entryRoom = limits.per_entry - kept - this._carePicked.length;
     const plantRoom = limits.per_plant - this._plantPhotoCount() + this._careRemoved.size - this._carePicked.length;
     return entryRoom <= plantRoom ? l.tn(dropped, "care_photos.too_many_one", "care_photos.too_many_other", { max: limits.per_entry }) : l.t("care_photos.plant_full", { max: limits.per_plant });
+  }
+  // A photo in the review or in the form.
+  private _entry(key: number): PickedPhoto | undefined {
+    return this._staged.find(photo => photo.key === key) ?? this._carePicked.find(photo => photo.key === key);
+  }
+  // Lets go of a photo that leaves the review or the form.
+  private _dropEntry(photo: PickedPhoto): void {
+    photo.source?.release(); URL.revokeObjectURL(photo.url);
+    if (photo.preview) URL.revokeObjectURL(photo.preview);
   }
   // Touch screens: picked photos open in the review, full-window, where each
   // can be cropped before Add puts them into the form. They are prepared in
@@ -1333,78 +1339,79 @@ export class SmartPlantsPanel extends LitElement {
     this._photoAlert = ""; this._formRetry = false; this._photoStatus = "";
     if (take.length < files.length) this._photoAlert = room > 0 ? this._refused(files.length - take.length, limits, edited) : full;
     if (!take.length) return Promise.resolve();
-    const staged: StagedPhoto[] = take.map(file => ({ key: ++this._pickKey, source: new PhotoSource(file), url: URL.createObjectURL(file), preview: "", prepared: null, added: false }));
-    for (const item of this._staged) this._dropStaged(item);
-    this._staged = staged;
+    for (const photo of this._staged) this._dropEntry(photo);
+    // Until a photo is ready, the review shows the original.
+    this._staged = take.map(file => ({ key: ++this._pickKey, photoKey: newPhotoKey(), file, url: URL.createObjectURL(file), status: "picked", progress: 0, announced: 0, position: 0, error: "",
+      source: new PhotoSource(file), pending: true }));
     const trigger = this.shadowRoot?.querySelector<HTMLElement>("#care-form .photo-add input[type=file]") ?? null;
-    this._review = { mode: "new", keys: staged.map(item => item.key), trigger, error: "", announcement: "" };
-    const run = this._pickQueue.then(async () => { for (const item of staged) await this._prepareStaged(item, gen); });
+    this._review = { mode: "new", keys: this._staged.map(photo => photo.key), trigger, error: "", announcement: "" };
+    return Promise.all(this._staged.map(photo => this._queuePrepare(photo.key, photo.source!))).then(() => undefined);
+  }
+  // Prepares a photo of the review or the form for upload: the first time
+  // with the working copy from the same decode, after a crop again from the
+  // original. Every preparation waits in the same queue as picked photos, so
+  // only one photo is decoded at a time, and one that a newer crop replaced
+  // is skipped before it decodes.
+  private _queuePrepare(key: number, source: PhotoSource): Promise<void> {
+    const generation = source.generation;
+    const run = this._pickQueue.then(() => this._prepareEntry(key, source, generation));
     this._pickQueue = run.catch(() => undefined);
     return run;
   }
-  // Prepares a photo in the review: the upload file and, the first time, the
-  // working copy from the same decode. A crop starts it again; only the
-  // newest run counts.
-  private async _prepareStaged(item: StagedPhoto, gen: number): Promise<void> {
-    const source = item.source; const original = source.original;
-    if (!original || gen !== this._formGen) { this._dropStaged(item); return; }
-    if (item.prepared) return;
-    const generation = source.generation; const l = this._l;
+  private async _prepareEntry(key: number, source: PhotoSource, generation: number): Promise<void> {
+    const original = source.original; const l = this._l;
+    const stale = () => source.released || source.generation !== generation || this._entry(key)?.source !== source;
+    if (!original || stale()) return;
+    const crop = source.crop;
     let prepared: File;
-    try { prepared = await prepareImage(original, l, { crop: source.crop, onWorkingCopy: source.work ? undefined : copy => source.setWork(copy) }); }
+    try { prepared = await prepareImage(original, l, { crop, onWorkingCopy: source.work ? undefined : copy => source.setWork(copy) }); }
     catch (e) {
       source.settle();
-      if (gen !== this._formGen || source.released || generation !== source.generation) { if (gen !== this._formGen) this._dropStaged(item); return; }
-      this._stagedFailed(item, gen, l.t("care_photos.unusable", { name: original.name, reason: (e as Error).message }));
+      if (!stale()) this._prepareFailed(key, source, original.name, (e as Error).message);
       return;
     }
     source.settle();
-    if (gen !== this._formGen) { this._dropStaged(item); return; }
-    if (source.released || generation !== source.generation) return;
-    item.prepared = prepared;
-    if (item.added) this._adoptStaged(item, gen);
+    const photo = this._entry(key);
+    if (stale() || !photo || photo.status !== "picked") return;
+    source.applied = crop;
+    URL.revokeObjectURL(photo.url); if (photo.preview) URL.revokeObjectURL(photo.preview);
+    this._updatePhoto(key, { file: prepared, url: URL.createObjectURL(prepared), preview: "", pending: false, preparing: false });
   }
-  private _dropStaged(item: StagedPhoto): void {
-    item.source.release(); URL.revokeObjectURL(item.url);
-    if (item.preview) URL.revokeObjectURL(item.preview);
-  }
-  // A photo that can't be used leaves the review, or the photos being
-  // prepared; the alert line names it.
-  private _stagedFailed(item: StagedPhoto, gen: number, message: string): void {
-    this._dropStaged(item);
-    if (item.added) { if (this._preparingGen === gen) this._preparing = Math.max(0, this._preparing - 1); }
-    else {
-      this._staged = this._staged.filter(staged => staged !== item);
-      const review = this._review;
-      if (review?.mode === "new" && review.keys.includes(item.key)) this._review = { ...review, keys: review.keys.filter(key => key !== item.key), error: message };
+  // A photo that can't be used leaves the review or the form. A crop that
+  // can't be made leaves the photo as it was, and the alert line says so.
+  private _prepareFailed(key: number, source: PhotoSource, name: string, reason: string): void {
+    const photo = this._entry(key); if (!photo) return;
+    if (!photo.pending) {
+      if (photo.preview) URL.revokeObjectURL(photo.preview);
+      source.crop = source.applied; source.generation++;
+      this._updatePhoto(key, { preparing: false, preview: "" });
+      this._photoAlert = this._l.t("photo_crop.failed", { name, reason });
+      return;
     }
+    const message = this._l.t("care_photos.unusable", { name, reason });
+    this._dropEntry(photo);
+    this._staged = this._staged.filter(item => item.key !== key);
+    this._carePicked = this._carePicked.filter(item => item.key !== key);
+    const review = this._review;
+    if (review?.keys.includes(key)) this._review = { ...review, keys: review.keys.filter(item => item !== key), error: message };
     this._photoAlert = [this._photoAlert, message].filter(Boolean).join(" ");
   }
-  // A prepared photo from the review joins the form, if it still has room.
-  private _adoptStaged(item: StagedPhoto, gen: number): void {
-    if (this._preparingGen === gen) this._preparing = Math.max(0, this._preparing - 1);
-    const limits = this._photoLimits(); const prepared = item.prepared;
-    if (!limits || !prepared || gen !== this._formGen) { this._dropStaged(item); return; }
-    const room = this._photoRoom(limits, this._editedEvent());
-    if (room.room <= 0) { this._dropStaged(item); this._photoAlert = room.full; return; }
-    URL.revokeObjectURL(item.url); if (item.preview) URL.revokeObjectURL(item.preview);
-    this._carePicked = [...this._carePicked, { key: item.key, photoKey: newPhotoKey(), file: prepared, url: URL.createObjectURL(prepared), status: "picked", progress: 0, announced: 0, position: 0, error: "", source: item.source }];
-  }
-  // Add puts the reviewed photos into the form: the ready ones at once, the
-  // others as they are ready. Close drops them. Focus goes back to where the
-  // review was opened from.
+  // Add puts the reviewed photos into the form in their order, those not
+  // ready yet with a seedling until they are. Close drops them. Focus goes
+  // back to where the review was opened from.
   private _finishReview(how: "add" | "discard" | "done"): void {
     const review = this._review; if (!review) return;
     this._review = null; this._cropWaiting = null;
+    if (this._cropping) this._closeCrop();
     if (review.mode === "new") {
       const staged = this._staged; this._staged = [];
-      const gen = this._formGen;
-      for (const item of staged) {
-        if (how !== "add") { this._dropStaged(item); continue; }
-        item.added = true;
-        if (item.prepared) { if (this._preparingGen === gen) this._preparing++; this._adoptStaged(item, gen); }
-        else if (this._preparingGen === gen) this._preparing++;
-      }
+      // The room was checked when they were picked; it is checked again in case it changed.
+      const limits = this._photoLimits(); const edited = this._editedEvent();
+      const { room, full } = how === "add" && limits ? this._photoRoom(limits, edited) : { room: 0, full: "" };
+      const fit = Math.max(0, room);
+      for (const photo of staged.slice(fit)) this._dropEntry(photo);
+      if (how === "add" && limits && fit < staged.length) this._photoAlert = fit ? this._refused(staged.length - fit, limits, edited) : full;
+      if (fit) this._carePicked = [...this._carePicked, ...staged.slice(0, fit)];
     }
     const trigger = review.trigger;
     void this.updateComplete.then(() => {
@@ -1416,28 +1423,41 @@ export class SmartPlantsPanel extends LitElement {
     if (this._formBusy) return;
     this._review = { mode: "edit", keys: [key], trigger, error: "", announcement: "" };
   }
+  // The photos the review shows, with the number the form gives them.
   private _reviewItems(): ReviewItem[] {
-    return (this._review?.keys ?? []).flatMap(key => {
-      const staged = this._staged.find(item => item.key === key);
-      if (staged) return [{ key, url: staged.preview || staged.url, cropped: !!staged.source.crop }];
-      const photo = this._carePicked.find(item => item.key === key);
-      return photo?.source && !photo.source.released ? [{ key, url: photo.url, cropped: !!photo.source.crop }] : [];
+    const review = this._review; if (!review) return [];
+    const stored = this._editedEvent()?.photos?.length ?? 0;
+    return review.keys.flatMap((key, index) => {
+      const photo = this._entry(key);
+      if (!photo?.source || photo.source.released) return [];
+      if (review.mode === "edit" && photo.pending) return [];
+      const number = review.mode === "new" ? index + 1 : stored + this._carePicked.indexOf(photo) + 1;
+      return [{ key, url: photo.preview || photo.url, cropped: !!photo.source.crop, number }];
     });
   }
   private _sourceOf(key: number): PhotoSource | null {
-    return this._staged.find(item => item.key === key)?.source ?? this._carePicked.find(item => item.key === key)?.source ?? null;
+    const source = this._entry(key)?.source;
+    return source && !source.released ? source : null;
   }
-  // Opens the crop editor; in the review a photo whose working copy is still
-  // being made opens once it is there.
+  private _reviewNumber(key: number): number {
+    return this._reviewItems().find(item => item.key === key)?.number ?? 1;
+  }
+  // Opens the crop editor. In the review a photo whose working copy is still
+  // being made says so and opens once it is there; a photo that can't get
+  // one says that instead.
   private async _requestCrop(key: number, trigger: HTMLElement): Promise<void> {
     const source = this._sourceOf(key);
-    if (!source || source.released || this._formBusy) return;
+    if (!source || this._formBusy) return;
     if (!source.work) {
+      const index = this._reviewNumber(key);
       this._cropWaiting = key;
+      if (this._review) this._review = { ...this._review, announcement: this._l.t("photo_review.crop_waiting", { index }) };
       await source.ready;
       if (this._cropWaiting !== key) return;
       this._cropWaiting = null;
-      if (!source.work || !this._review?.keys.includes(key)) return;
+      const review = this._review;
+      if (!review?.keys.includes(key) || source.released) return;
+      if (!source.work) { this._review = { ...review, error: this._l.t("photo_review.crop_unavailable", { index }) }; return; }
     }
     this._cropping = { key, trigger };
   }
@@ -1445,59 +1465,30 @@ export class SmartPlantsPanel extends LitElement {
     const trigger = this._cropping?.trigger; this._cropping = null;
     void this.updateComplete.then(() => { if (trigger?.isConnected) trigger.focus({ preventScroll: true }); });
   }
-  // A new crop: the screen shows it at once from the working copy, and the
-  // upload is made again from the original, in the background. Saving waits
-  // for it.
+  // A new crop: the review shows it at once from the working copy, and the
+  // upload is made again from the original, after the photos before it in
+  // the queue. The form shows the photo under a seedling meanwhile, and
+  // saving waits for it.
   private _applyCrop(key: number, crop: PhotoCrop | null): void {
-    const source = this._sourceOf(key);
+    const source = this._sourceOf(key); const photo = this._entry(key);
     this._closeCrop();
-    if (!source || source.released || sameCrop(source.crop, crop)) return;
+    if (!source || !photo || sameCrop(source.crop, crop)) return;
     source.crop = crop; source.generation++;
-    const generation = source.generation; const gen = this._formGen;
-    const review = this._review; const position = review ? review.keys.indexOf(key) + 1 : 0;
-    if (review && position) this._review = { ...review, announcement: this._l.t(crop ? "photo_review.cropped" : "photo_review.uncropped", { index: position }) };
-    const staged = this._staged.find(item => item.key === key);
-    if (staged) {
-      staged.prepared = null;
-      if (staged.preview) { URL.revokeObjectURL(staged.preview); staged.preview = ""; }
-      this.requestUpdate();
-      void this._showCrop(key, source, generation);
-      void this._prepareStaged(staged, gen);
-      return;
-    }
-    this._updatePhoto(key, { preparing: true });
-    void this._showCrop(key, source, generation);
-    void this._recrop(key, source, gen);
+    const review = this._review;
+    if (review?.keys.includes(key)) this._review = { ...review, announcement: this._l.t(crop ? "photo_review.cropped" : "photo_review.uncropped", { index: this._reviewNumber(key) }) };
+    if (photo.preview) URL.revokeObjectURL(photo.preview);
+    this._updatePhoto(key, { preview: "", preparing: !photo.pending });
+    void this._showCrop(key, source, source.generation);
+    void this._queuePrepare(key, source);
   }
   private async _showCrop(key: number, source: PhotoSource, generation: number): Promise<void> {
     const work = source.work; const crop = source.crop;
     if (!work || !crop) return;
     let blob: Blob | null = null;
     try { blob = await cropPreview(work, crop); } catch { blob = null; }
-    if (!blob || source.released || source.generation !== generation) return;
-    const staged = this._staged.find(item => item.key === key);
-    if (staged) { staged.preview = URL.createObjectURL(blob); this.requestUpdate(); return; }
-    const photo = this._carePicked.find(item => item.key === key);
-    if (!photo?.preparing) return;
-    URL.revokeObjectURL(photo.url);
-    this._updatePhoto(key, { url: URL.createObjectURL(blob) });
-  }
-  private async _recrop(key: number, source: PhotoSource, gen: number): Promise<void> {
-    const generation = source.generation; const original = source.original; const l = this._l;
-    if (!original) return;
-    let prepared: File | null = null; let error = "";
-    try { prepared = await prepareImage(original, l, { crop: source.crop }); }
-    catch (e) { error = l.t("care_photos.unusable", { name: original.name, reason: (e as Error).message }); }
-    if (gen !== this._formGen || source.released || source.generation !== generation) return;
-    const photo = this._carePicked.find(item => item.key === key);
-    if (!photo || photo.status !== "picked") return;
-    URL.revokeObjectURL(photo.url);
-    if (!prepared) {
-      source.release();
-      this._carePicked = this._carePicked.filter(item => item.key !== key);
-      this._photoAlert = error; return;
-    }
-    this._updatePhoto(key, { file: prepared, url: URL.createObjectURL(prepared), preparing: false });
+    const photo = this._entry(key);
+    if (!blob || source.released || source.generation !== generation || !photo || !(photo.preparing || photo.pending)) return;
+    this._updatePhoto(key, { preview: URL.createObjectURL(blob) });
   }
   private _renderReview() {
     const review = this._review; if (!review) return nothing;
@@ -1521,6 +1512,7 @@ export class SmartPlantsPanel extends LitElement {
   private _updatePhoto(key: number, patch: Partial<PickedPhoto>): void {
     const apply = (photos: PickedPhoto[]) => photos.some(photo => photo.key === key) ? photos.map(photo => photo.key === key ? { ...photo, ...patch } : photo) : photos;
     this._carePicked = apply(this._carePicked);
+    this._staged = apply(this._staged);
     if (this._photoRetry) this._photoRetry = { ...this._photoRetry, photos: apply(this._photoRetry.photos) };
   }
   // The upload's progress on its preview; the status line, which screen
@@ -1585,8 +1577,8 @@ export class SmartPlantsPanel extends LitElement {
     // The photos the entry had before, so only the new ones sprout in.
     const had = new Set(typeof eventId === "string" ? this._careHistory?.events.find(item => item.id === eventId)?.photos ?? [] : []);
     // The originals are let go once the upload starts: no crop from here on.
-    for (const photo of photos) photo.source?.release();
-    const run = photos.map((photo, index) => ({ ...photo, source: undefined, preparing: false, position: photo.position || index + 1 }));
+    for (const photo of photos) { photo.source?.release(); if (photo.preview) URL.revokeObjectURL(photo.preview); }
+    const run = photos.map((photo, index) => ({ ...photo, source: undefined, preparing: false, preview: "", position: photo.position || index + 1 }));
     let plant: PlantRecord | null = null; let event: CareEvent | null = null; let stop: unknown = null; let reason = "";
     const failed: PickedPhoto[] = []; let uploaded = 0;
     const stopped = (): UploadRun => {
@@ -1594,7 +1586,7 @@ export class SmartPlantsPanel extends LitElement {
       return { plant, event, uploaded, aborted: true };
     };
     if (gen !== this._formGen) return stopped();
-    for (const photo of run) this._updatePhoto(photo.key, { status: "waiting", progress: 0, announced: 0, position: photo.position, error: "", source: undefined, preparing: false });
+    for (const photo of run) this._updatePhoto(photo.key, { status: "waiting", progress: 0, announced: 0, position: photo.position, error: "", source: undefined, preparing: false, preview: "" });
     const keep = (message: string, uncertain: boolean): UploadRun => {
       if (this._uploadAbort === abort) this._uploadAbort = undefined;
       for (const item of run) this._updatePhoto(item.key, { status: "picked", progress: 0, announced: 0, position: 0 });
@@ -1789,12 +1781,13 @@ export class SmartPlantsPanel extends LitElement {
   private _renderPhotoMessages() {
     const l = this._l; const retry = this._photoRetry; const question = this._lowDisk;
     const waiting = !this._formBusy && !this._photoStatus;
+    const ready = this._carePicked.filter(photo => !photo.pending).length;
     // As many as the placeholders show: photos without room are refused anyway.
     const limits = this._photoLimits();
     const preparing = (limits ? Math.min(this._preparingNow(), this._photoRoom(limits, this._editedEvent()).room) : this._preparingNow()) + this._recropping();
     const status = this._photoStatus || [
       preparing ? l.tn(preparing, "care_photos.preparing_one", "care_photos.preparing_other") : "",
-      waiting && this._carePicked.length ? l.tn(this._carePicked.length, "care_photos.after_save_one", "care_photos.after_save_other") : "",
+      waiting && ready ? l.tn(ready, "care_photos.after_save_one", "care_photos.after_save_other") : "",
       waiting && this._careRemoved.size ? l.t("care_photos.removed_on_save") : "",
     ].filter(Boolean).join(" ");
     const saved = !!status && status === this._photoSavedText;

@@ -49,6 +49,8 @@ export class PhotoSource {
   original: File | null;
   work: WorkingCopy | null = null;
   crop: PhotoCrop | null = null;
+  // The crop the current upload file was made with.
+  applied: PhotoCrop | null = null;
   generation = 0;
   // Settles once the working copy is there, or can't be made.
   readonly ready: Promise<void>;
