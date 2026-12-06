@@ -9,6 +9,9 @@ import { validCareEvent } from "./validation.js";
 import { prepareImage } from "./image.js";
 import { capabilities, click, deferred, harness, manualVisibility, sample, settle } from "./test-helpers.js";
 import type { CareEvent, PlantRecord } from "./types.js";
+import { render } from "lit";
+import { renderPhotoPicker, renderThumbGrid } from "./views/care-photos.js";
+import type { PickedPhoto, PickerOptions } from "./views/care-photos.js";
 
 // Photos are prepared by the browser's image decoder, which the test DOM
 // lacks; the picked file goes up as it is.
@@ -983,5 +986,145 @@ describe("undo with photos", () => {
     expect(h.calls.some(c => c.type === "smart_plants/care/delete")).toBe(false);
     undo.action(); await settle(panel); await settle(panel);
     expect(h.calls.filter(c => c.type === "smart_plants/care/delete")).toHaveLength(1);
+  });
+});
+
+describe("how photos in the care form look", () => {
+  const picked = (key: number, patch: Partial<PickedPhoto> = {}): PickedPhoto => ({ key, photoKey: hex(key), file: webp(), url: `blob:photo-${key}`, status: "picked", progress: 0, announced: 0, position: 0, error: "", ...patch });
+  const draw = (patch: Partial<PickerOptions>) => {
+    const container = document.createElement("div"); document.body.append(container);
+    render(renderPhotoPicker({ l: ENGLISH, hass: undefined, plantId: "plant-1", event: undefined, photos: {}, removed: new Set(), picked: [], preparing: 0, full: "", multiple: true, accept: "image/*", disabled: false, dropping: false,
+      onPick: () => undefined, onRemovePicked: () => undefined, onToggleStored: () => undefined, ...patch }), container);
+    return container;
+  };
+  const tile = (container: HTMLElement, index: number) => container.querySelectorAll<HTMLElement>(".photo-previews li")[index]!;
+  const leaves = (item: HTMLElement) => item.querySelectorAll(".vine .vl.on").length;
+
+  it("shows a seedling for each photo being prepared, after the picked ones, without a remove button", () => {
+    const container = draw({ picked: [picked(1)], preparing: 2 });
+    const items = [...container.querySelectorAll<HTMLElement>(".photo-previews li")];
+    expect(items.map(item => item.className)).toEqual(["picked", "preparing", "preparing"]);
+    expect(items.map(item => item.querySelector("[role=img]")!.getAttribute("aria-label"))).toEqual(["Photo 1, not uploaded yet", "Photo 2, preparing", "Photo 3, preparing"]);
+    for (const item of items.slice(1)) {
+      expect(item.querySelector("button")).toBeNull();
+      expect(item.querySelector("svg.sprout")?.getAttribute("aria-hidden")).toBe("true");
+      expect(item.querySelector("img")).toBeNull();
+    }
+    expect(draw({ picked: [picked(1)], preparing: 0 }).querySelectorAll("li.preparing")).toHaveLength(0);
+    expect(draw({ preparing: 1 }).querySelector(".photo-previews [role=img]")?.getAttribute("aria-label")).toBe("Photo 1, preparing");
+  });
+
+  it("grows the vine with the upload and adds a leaf at 25, 50 and 75 %", () => {
+    const at = (progress: number) => tile(draw({ picked: [picked(1, { status: "uploading", progress, announced: announcedProgress(progress), position: 1 })] }), 0);
+    const start = at(0);
+    expect(start.querySelectorAll(".vine .vl")).toHaveLength(3);
+    expect([...start.querySelectorAll(".vine .vl")].every(leaf => leaf.namespaceURI === "http://www.w3.org/2000/svg")).toBe(true);
+    expect(leaves(start)).toBe(0);
+    expect(start.querySelector(".vine .grow")!.getAttribute("stroke-dashoffset")).toBe("100");
+    expect(start.querySelector(".vine")!.getAttribute("aria-hidden")).toBe("true");
+    expect([0.24, 0.25, 0.5, 0.74, 0.75, 1].map(progress => leaves(at(progress)))).toEqual([0, 1, 2, 2, 3, 3]);
+    const third = at(0.3);
+    expect(third.querySelector(".vine .grow")!.getAttribute("stroke-dashoffset")).toBe("70");
+    expect(third.querySelector(".pct")?.textContent).toBe("30%");
+    expect(third.querySelector("[role=img]")!.getAttribute("aria-label")).toBe("Photo 1, uploading, 25%");
+    expect(third.querySelector(".state, button.remove")).toBeNull();
+  });
+
+  it("marks an uploaded photo with a leaf badge and no remove button", () => {
+    const done = tile(draw({ picked: [picked(1, { status: "done", progress: 1, announced: 1, position: 1 })] }), 0);
+    expect(done.className).toBe("done");
+    expect(done.querySelector(".badge ha-icon")?.getAttribute("icon")).toBe("mdi:leaf");
+    expect(done.querySelector(".badge")?.getAttribute("aria-hidden")).toBe("true");
+    expect(done.querySelector(".vine, .pct, button")).toBeNull();
+    expect(done.querySelector("[role=img]")!.getAttribute("aria-label")).toBe("Photo 1, uploaded");
+  });
+
+  it("keeps a failed photo's vine where it stopped, with its alert icon and remove button", () => {
+    const failed = tile(draw({ picked: [picked(1, { status: "failed", progress: 0.6, announced: 0.5, position: 1, error: "x" })], disabled: true }), 0);
+    expect(failed.className).toBe("failed");
+    expect(leaves(failed)).toBe(2);
+    expect(failed.querySelector(".pct")).toBeNull();
+    expect(failed.querySelector(".flag ha-icon")?.getAttribute("icon")).toBe("mdi:alert-circle-outline");
+    expect(failed.querySelector("[role=img]")!.getAttribute("aria-label")).toBe("Photo 1, upload failed");
+    const remove = failed.querySelector<HTMLButtonElement>("button.remove")!;
+    expect(remove.getAttribute("aria-label")).toBe("Remove photo 1");
+    expect(remove.disabled).toBe(false);
+  });
+
+  it("lets the thumbnails of an entry sprout in one after another only when asked", () => {
+    const options = { l: ENGLISH, hass: undefined, plantId: "plant-1", event: careEvent({ photos: [hex(1), hex(2)] }), photos: { [hex(1)]: meta(1), [hex(2)]: meta(2) }, kind: "Repotting", onOpen: () => undefined };
+    const container = document.createElement("div"); document.body.append(container);
+    render(renderThumbGrid(options), container);
+    expect(container.querySelector(".photo-grid")!.classList.contains("sprouting")).toBe(false);
+    render(renderThumbGrid({ ...options, sprouting: true }), container);
+    expect(container.querySelector(".photo-grid")!.classList.contains("sprouting")).toBe(true);
+    expect([...container.querySelectorAll<HTMLElement>("button.thumb")].map(button => button.style.getPropertyValue("--i").trim())).toEqual(["0", "1"]);
+  });
+});
+
+describe("the care form while photos are prepared and saved", () => {
+  const OTHER_ID = "0a3ad4c1-3a3b-4d1c-9fd3-2f3c7c0f4a11";
+  const placeholders = (panel: SmartPlantsPanel) => [...root(panel).querySelectorAll<HTMLElement>("#care-form .photo-previews li.preparing")];
+  const labels = (panel: SmartPlantsPanel) => [...root(panel).querySelectorAll("#care-form .photo-previews [role=img]")].map(item => item.getAttribute("aria-label"));
+
+  it("shows a placeholder for each photo until it is ready, only as many as still fit", async () => {
+    fakeXhr(); vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
+    const { h } = photoBackend([]);
+    const prepare = vi.mocked(prepareImage);
+    const first = deferred<File>(); const second = deferred<File>();
+    prepare.mockImplementationOnce(() => first.promise).mockImplementationOnce(() => second.promise);
+    const panel = await mount(h);
+    await click(panel, "Aloe"); await click(panel, "Care"); await click(panel, "Log care");
+    await pick(panel, [webp(), webp()]);
+    expect(placeholders(panel)).toHaveLength(2);
+    expect(labels(panel)).toEqual(["Photo 1, preparing", "Photo 2, preparing"]);
+    expect(root(panel).querySelector("#care-form .photo-previews li.preparing button")).toBeNull();
+    expect(status(panel)).toBe("Preparing 2 photos…");
+    first.resolve(webp()); await flush(); await settle(panel);
+    expect(labels(panel)).toEqual(["Photo 1, not uploaded yet", "Photo 2, preparing"]);
+    second.resolve(webp()); await flush(); await settle(panel);
+    expect(placeholders(panel)).toHaveLength(0);
+    expect(labels(panel)).toEqual(["Photo 1, not uploaded yet", "Photo 2, not uploaded yet"]);
+    // Six more for an entry that takes four: placeholders only for the two that fit.
+    const slow = deferred<File>(); prepare.mockImplementationOnce(() => slow.promise);
+    await pick(panel, [webp(), webp(), webp(), webp(), webp(), webp()]);
+    expect(placeholders(panel)).toHaveLength(2);
+    slow.resolve(webp()); await flush(); await settle(panel); await flush(); await settle(panel);
+    expect(placeholders(panel)).toHaveLength(0);
+    expect(labels(panel)).toHaveLength(4);
+  });
+
+  it("puts a leaf before the saved line and lets only the new entry's thumbnails sprout in, once", async () => {
+    fakeXhr(); vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
+    const timers: Array<() => void> = [];
+    const setTimer = window.setTimeout.bind(window);
+    vi.spyOn(window, "setTimeout").mockImplementation(((handler: () => void, delay?: number) => {
+      if (delay === 2500) { timers.push(handler); return 0; }
+      return setTimer(handler, delay);
+    }) as typeof window.setTimeout);
+    const { h, uploadReply } = photoBackend([careEvent({ id: OTHER_ID, occurred_at: "2026-11-01T10:00:00+01:00", local_date: "2026-11-01", photos: [hex(1)] })], { [hex(1)]: meta(1) });
+    FakeXhr.onSend = uploadReply;
+    const panel = await mount(h);
+    await click(panel, "Aloe"); await click(panel, "Care"); await click(panel, "Log care");
+    await pick(panel, [webp(), webp()]);
+    expect(root(panel).querySelector("#care-form .photo-status ha-icon")).toBeNull();
+    await click(panel, "Record care"); await flush(); await settle(panel);
+    expect(status(panel)).toBe("Watering saved with 2 photos.");
+    const line = root(panel).querySelector("#care-form .photo-status")!;
+    expect(line.classList.contains("saved")).toBe(true);
+    expect(line.querySelector("ha-icon")?.getAttribute("icon")).toBe("mdi:leaf");
+    expect(line.querySelector("ha-icon")?.getAttribute("aria-hidden")).toBe("true");
+    const grids = () => [...root(panel).querySelectorAll<HTMLElement>(".care-history .photo-grid")];
+    const sprouting = () => grids().filter(grid => grid.classList.contains("sprouting"));
+    expect(grids()).toHaveLength(2);
+    expect(sprouting()).toHaveLength(1);
+    expect([...sprouting()[0]!.querySelectorAll("button.thumb")].map(b => b.getAttribute("aria-label")?.split(":")[0])).toEqual(["Open photo 1 of 2", "Open photo 2 of 2"]);
+    expect(sprouting()[0]!.querySelector("button.thumb")?.getAttribute("aria-label")).toContain("Watering");
+    expect(timers).toHaveLength(1);
+    timers[0]!(); await settle(panel);
+    expect(sprouting()).toHaveLength(0);
+    // A later message in the status line has no leaf.
+    await pick(panel, [webp()]);
+    expect(root(panel).querySelector("#care-form .photo-status ha-icon")).toBeNull();
   });
 });

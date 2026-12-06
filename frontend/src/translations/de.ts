@@ -1382,6 +1382,7 @@ export const de: Catalog = {
   "care_photos.item_uploading": "Foto {index}, wird hochgeladen, {percent}",
   "care_photos.item_done": "Foto {index}, hochgeladen",
   "care_photos.item_failed": "Foto {index}, Hochladen fehlgeschlagen",
+  "care_photos.item_preparing": "Foto {index}, wird vorbereitet",
   "care_photos.remove_item": "Foto {index} entfernen",
   "care_photos.keep_item": "Foto {index} behalten",
   "care_photos.after_save_one": "{count} Foto wird nach dem Speichern des Eintrags hochgeladen.",

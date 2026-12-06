@@ -49,6 +49,49 @@ test("a photo picked in the care form uploads after the entry is saved", async (
   await expect(form.getByRole("list", { name: "Photos for this entry" })).toHaveCount(0);
 });
 
+// Photos are prepared through createImageBitmap; this holds them there until released.
+const holdPreparing = (page: Page) => page.evaluate(() => {
+  const w = window as unknown as { __releasePreparing: () => void };
+  const original = window.createImageBitmap.bind(window);
+  const gate = new Promise<void>(resolve => { w.__releasePreparing = resolve; });
+  window.createImageBitmap = (async (...args: Parameters<typeof createImageBitmap>) => { await gate; return original(...args); }) as typeof createImageBitmap;
+});
+const releasePreparing = (page: Page) => page.evaluate(() => (window as unknown as { __releasePreparing: () => void }).__releasePreparing());
+const holdUpload = (page: Page) => page.evaluate(() => { (window as unknown as { __smartPlantsHarness: { holdNext: Record<string, boolean> } }).__smartPlantsHarness.holdNext.care_photo_upload = true; });
+const releaseUpload = (page: Page) => page.evaluate(() => (window as unknown as { __smartPlantsHarness: { release(key: string): void } }).__smartPlantsHarness.release("care_photo_upload"));
+
+test("a photo shows a seedling while it is prepared and a vine while it uploads", async ({ page }, info) => {
+  await page.goto(`${url}?seed&carephotos`);
+  await button(page, "Office Aloe").click();
+  await tab(page, "Care").click();
+  await button(page, "Log care").first().click();
+  const form = page.locator("smart-plants-panel #care-form");
+  const list = form.getByRole("list", { name: "Photos for this entry" });
+  await holdPreparing(page);
+  await form.locator(".photo-add input[type=file]").setInputFiles({ name: "leaf.png", mimeType: "image/png", buffer: PNG });
+  await expect(list.getByRole("img", { name: "Photo 1, preparing" })).toBeVisible();
+  await expect(form.locator(".photo-previews li.preparing svg.sprout")).toBeVisible();
+  await expect(form.locator(".photo-previews li.preparing button")).toHaveCount(0);
+  await expect(form.getByRole("status").filter({ hasText: "Preparing 1 photo…" })).toBeVisible();
+  await audit(page, info, "care-photo-preparing");
+  await releasePreparing(page);
+  await expect(list.getByRole("img", { name: "Photo 1, not uploaded yet" })).toBeVisible();
+  await expect(form.locator(".photo-previews li.preparing")).toHaveCount(0);
+  await holdUpload(page);
+  await button(page, "Record care").click();
+  await expect(list.getByRole("img", { name: "Photo 1, uploading, 50%" })).toBeVisible();
+  await expect(form.getByRole("status").filter({ hasText: "Uploading photo 1 of 1, 50%" })).toBeVisible();
+  await expect(form.locator(".photo-previews .vine")).toBeVisible();
+  await expect(form.locator(".photo-previews .pct")).toHaveText(/^5\d%$/);
+  await expect(form.locator(".photo-previews .vine .vl.on")).toHaveCount(2);
+  await audit(page, info, "care-photo-uploading");
+  await releaseUpload(page);
+  await expect(form.getByRole("status").filter({ hasText: "Watering saved with 1 photo." })).toBeVisible();
+  await expect(form.locator(".photo-status.saved ha-icon")).toHaveAttribute("icon", "mdi:leaf");
+  await expect(page.locator("smart-plants-panel .care-history .photo-grid.sprouting")).toHaveCount(1);
+  await expect(page.locator("smart-plants-panel .care-history .photo-grid.sprouting")).toHaveCount(0, { timeout: 5000 });
+});
+
 test("the viewer shows one entry's photos, moves by key and closes with Escape", async ({ page }, info) => {
   await page.goto(`${url}?seed&carephotos`);
   await button(page, "Office Aloe").click();

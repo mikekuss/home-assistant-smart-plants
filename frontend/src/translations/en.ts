@@ -1381,6 +1381,7 @@ export const en = {
   "care_photos.item_uploading": "Photo {index}, uploading, {percent}",
   "care_photos.item_done": "Photo {index}, uploaded",
   "care_photos.item_failed": "Photo {index}, upload failed",
+  "care_photos.item_preparing": "Photo {index}, preparing",
   "care_photos.remove_item": "Remove photo {index}",
   "care_photos.keep_item": "Keep photo {index}",
   "care_photos.after_save_one": "{count} photo uploads after the entry is saved.",

@@ -177,6 +177,9 @@ interface PhotoNote { occurredAt: string; text: string }
 const NEW_NOTE = "new-note";
 // How long Discard waits for the server to say whether a note was stored.
 const DISCARD_LOOKUP_MS = 30_000;
+// How long the thumbnails of an entry just saved with photos may sprout in:
+// long enough for the history to show them, short enough to happen once.
+const SPROUT_MS = 2500;
 // Photos that could not be uploaded to a saved entry, offered again.
 interface PhotoRetry { plantId: string; eventId: string; kind: string; photos: PickedPhoto[]; total: number; message: string }
 // What a run of uploads stored, and whether it was stopped.
@@ -414,6 +417,11 @@ export class SmartPlantsPanel extends LitElement {
   // picked in. Batches run one after another so each sees the room left.
   @state() private _preparing = 0;
   private _preparingGen = 0;
+  // The status line's text when it says the entry was saved with its photos,
+  // and the entry whose thumbnails sprout in once in the care history.
+  private _photoSavedText = "";
+  @state() private _sproutEvent: string | null = null;
+  private _sproutTimer: number | undefined;
   private _pickQueue: Promise<void> = Promise.resolve();
   @state() private _allSourceSensors = false;
   private _base: PlantRecord | null = null;
@@ -1211,6 +1219,7 @@ export class SmartPlantsPanel extends LitElement {
     const question = this._lowDisk; this._lowDisk = null; question?.answer(false);
     this._clearPicked(); this._clearPhotoRetry(); this._careRemoved = new Set(); this._photoStatus = ""; this._photoAlert = ""; this._lowDiskEntry = null;
     this._viewer = null; this._viewerReturn = null;
+    window.clearTimeout(this._sproutTimer); this._sproutEvent = null; this._photoSavedText = "";
   }
   private _editedEvent(): CareEvent | undefined {
     return this._careEditingId ? this._careHistory?.events.find(event => event.id === this._careEditingId) : undefined;
@@ -1227,8 +1236,11 @@ export class SmartPlantsPanel extends LitElement {
     // closed form never hold up this one.
     if (this._preparingGen !== gen) { this._preparingGen = gen; this._preparing = 0; this._pickQueue = Promise.resolve(); }
     this._preparing += files.length;
-    const run = this._pickQueue.then(() => this._preparePicked(files, gen)).finally(() => {
-      if (this._preparingGen === gen) this._preparing = Math.max(0, this._preparing - files.length);
+    // Each photo counts until it is ready, left out or given up; whatever the
+    // batch did not get to stops counting when it ends.
+    const batch = { left: files.length };
+    const run = this._pickQueue.then(() => this._preparePicked(files, gen, batch)).finally(() => {
+      if (this._preparingGen === gen) this._preparing = Math.max(0, this._preparing - batch.left);
     });
     this._pickQueue = run.catch(() => undefined);
     return run;
@@ -1236,8 +1248,9 @@ export class SmartPlantsPanel extends LitElement {
   private _preparingNow(): number {
     return this._preparingGen === this._formGen ? this._preparing : 0;
   }
-  private async _preparePicked(files: File[], gen: number): Promise<void> {
+  private async _preparePicked(files: File[], gen: number, batch: { left: number }): Promise<void> {
     const limits = this._photoLimits(); if (!limits || this._formBusy || gen !== this._formGen) return;
+    const handled = () => { batch.left--; if (this._preparingGen === gen) this._preparing = Math.max(0, this._preparing - 1); };
     const l = this._l; const context = this._context; const editing = this._careEditingId;
     const problems: string[] = []; let dropped = 0; let full = "";
     this._photoAlert = ""; this._formRetry = false; this._photoStatus = "";
@@ -1245,12 +1258,13 @@ export class SmartPlantsPanel extends LitElement {
     const moved = () => gen !== this._formGen || context !== this._context || editing !== this._careEditingId || !(this._careFormOpen || this._careEditingId);
     for (const file of files) {
       const room = this._photoRoom(limits, this._editedEvent());
-      if (room.room <= 0) { dropped++; full = room.full; continue; }
+      if (room.room <= 0) { dropped++; full = room.full; handled(); continue; }
       let prepared: File;
       try { prepared = await prepareImage(file, l); }
-      catch (e) { if (moved()) return; problems.push(l.t("care_photos.unusable", { name: file.name, reason: (e as Error).message })); continue; }
+      catch (e) { if (moved()) return; problems.push(l.t("care_photos.unusable", { name: file.name, reason: (e as Error).message })); handled(); continue; }
       if (moved()) return;
       this._carePicked = [...this._carePicked, { key: ++this._pickKey, photoKey: newPhotoKey(), file: prepared, url: URL.createObjectURL(prepared), status: "picked", progress: 0, announced: 0, position: 0, error: "" }];
+      handled();
     }
     if (dropped) problems.push(full === l.t("care_photos.entry_full", { max: limits.per_entry }) ? l.tn(dropped, "care_photos.too_many_one", "care_photos.too_many_other", { max: limits.per_entry }) : full);
     this._photoAlert = problems.join(" ");
@@ -1277,7 +1291,7 @@ export class SmartPlantsPanel extends LitElement {
     const announced = announcedProgress(fraction);
     const before = [...this._carePicked, ...this._photoRetry?.photos ?? []].find(item => item.key === photo.key);
     this._updatePhoto(photo.key, { progress: fraction, announced });
-    if (before?.announced !== announced) this._photoStatus = this._l.t("care_photos.uploading", { index: photo.position, count: total, percent: this._l.percent(announced) });
+    if (before?.announced !== announced) this._photoStatus = this._l.t("care_photos.uploading", { index: photo.position, count: total, percent: this._l.percent(Math.round(announced * 100)) });
   }
   // Asks whether photos may go on a disk with little free space; the
   // question waits in the form until it is answered.
@@ -1411,8 +1425,17 @@ export class SmartPlantsPanel extends LitElement {
     } else {
       this._photoRetry = null;
       this._photoStatus = l.tn(photoCount(event ?? undefined) || uploaded, "care_photos.saved_one", "care_photos.saved_other", { kind });
+      this._photoSavedText = this._photoStatus;
     }
+    if (uploaded && typeof target === "string") this._sprout(target);
     return { plant, event, uploaded, aborted: false };
+  }
+  // The thumbnails of the entry photos were just added to sprout in once; the
+  // mark is gone again before a later visit to the care history.
+  private _sprout(eventId: string): void {
+    window.clearTimeout(this._sproutTimer);
+    this._sproutEvent = eventId;
+    this._sproutTimer = window.setTimeout(() => { this._sproutEvent = null; }, SPROUT_MS);
   }
   // Uploads the failed photos again, each with the key it had: one that was
   // stored although its answer was lost comes back as it is.
@@ -1504,14 +1527,19 @@ export class SmartPlantsPanel extends LitElement {
     return { l: this._l, hass: this.hass, plantId: plant.id, event, photos: this._careHistory?.care_photos ?? {}, kind: this._eventTitle(plant, event),
       onOpen: (item: CareEvent, index: number, trigger: HTMLElement) => this._openViewer(item, index, trigger) };
   }
+  private _historyThumbOptions(plant: PlantRecord, event: CareEvent) {
+    return { ...this._thumbOptions(plant, event), sprouting: this._sproutEvent === event.id };
+  }
   // The photo part of the care form: Add photo and the previews inside the
   // form's fields; progress, results, the low disk question and failed
   // uploads after them, where they stay usable while the form is locked.
   private _renderFormPhotos(plant: PlantRecord, edited: CareEvent | undefined, disabled: boolean) {
     const limits = this._photoLimits(); if (!limits) return nothing;
-    const { full } = this._photoRoom(limits, edited);
+    const { room, full } = this._photoRoom(limits, edited);
+    // A placeholder for each photo being prepared that still has room.
+    const preparing = Math.min(this._preparingNow(), room);
     return renderPhotoPicker({ l: this._l, hass: this.hass, plantId: plant.id, event: edited, photos: this._careHistory?.care_photos ?? {}, removed: this._careRemoved,
-      picked: this._carePicked, full, multiple: multiplePickAllowed(), accept: imageAccept(), disabled, dropping: this._photoDrop,
+      picked: this._carePicked, preparing, full, multiple: multiplePickAllowed(), accept: imageAccept(), disabled, dropping: this._photoDrop,
       onPick: files => void this._pickPhotos(files), onRemovePicked: key => this._removePicked(key), onToggleStored: id => this._toggleStoredPhoto(id) });
   }
   private _renderPhotoMessages() {
@@ -1523,7 +1551,8 @@ export class SmartPlantsPanel extends LitElement {
       waiting && this._carePicked.length ? l.tn(this._carePicked.length, "care_photos.after_save_one", "care_photos.after_save_other") : "",
       waiting && this._careRemoved.size ? l.t("care_photos.removed_on_save") : "",
     ].filter(Boolean).join(" ");
-    return html`<p class="small photo-status" role="status">${status}</p>
+    const saved = !!status && status === this._photoSavedText;
+    return html`<p class=${saved ? "small photo-status saved" : "small photo-status"} role="status">${saved ? html`<ha-icon aria-hidden="true" icon="mdi:leaf"></ha-icon>` : nothing}${status}</p>
       ${(this._photoAlert && this._formRetry) || this._notePending ? html`<div class="photo-alert" role="alert"><p>${[this._photoAlert, this._notePending ? l.t("care_photos.note_unknown") : ""].filter(Boolean).join(" ")}</p>
         ${this._notePending ? html`<button type="button" class="btn text sm" ?disabled=${this._formBusy || this._blocked || !!this._conflict} @click=${() => { const plant = this._view.kind === "detail" ? this._plantById(this._view.plantId) : undefined; if (plant) void this._discardPendingNote(plant); }}>${l.t("care_photos.discard")}</button>` : nothing}
         <button type="button" class="btn tonal sm" ?disabled=${this._formBusy || this._blocked || !!this._conflict} @click=${() => { const plant = this._view.kind === "detail" ? this._plantById(this._view.plantId) : undefined; if (plant) void this._saveCare(plant); }}>${l.t("care_photos.retry")}</button></div>`
@@ -1804,7 +1833,7 @@ export class SmartPlantsPanel extends LitElement {
           const when = l.recordedDateTime(event.occurred_at);
           const entryFull = !!limits && photoCount(event) >= limits.per_entry;
           return html`<li class="li"><span class="ic tonal" aria-hidden="true"><ha-icon .icon=${CARE_ICONS[event.kind]}></ha-icon></span>
-            <span class="li-main"><span class="li-title">${eventTitle(event)}</span><span class="li-sub"><time datetime=${event.occurred_at}>${when}</time>${event.provenance === "sensor" ? ` · ${l.t("care.from_sensor")}` : nothing}${extra.map(part => html` · <span class="prose">${part}</span>`)}</span>${renderThumbGrid(this._thumbOptions(plant, event))}</span>
+            <span class="li-main"><span class="li-title">${eventTitle(event)}</span><span class="li-sub"><time datetime=${event.occurred_at}>${when}</time>${event.provenance === "sensor" ? ` · ${l.t("care.from_sensor")}` : nothing}${extra.map(part => html` · <span class="prose">${part}</span>`)}</span>${renderThumbGrid(this._historyThumbOptions(plant, event))}</span>
             <ha-dropdown @wa-select=${(e: CustomEvent<{ item: { value: string } }>) => {
               const value = e.detail.item.value;
               if (value === "edit" || value === "add_photos") { this._careTaskId = null; this._editCare(event); this._goTo("care", value === "add_photos" ? "#care-form .photo-add input, #care-form .photo-add" : "#care-form select, #care-form input"); }
