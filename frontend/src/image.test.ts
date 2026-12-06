@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { IMAGE_UPLOAD_MAX_BYTES, headerSize, imageAccept, prepareImage, validateImage } from "./image.js";
+import { IMAGE_UPLOAD_MAX_BYTES, cropPreview, headerSize, imageAccept, prepareImage, validateImage } from "./image.js";
+import type { WorkingCopy } from "./image.js";
 import { pngFile } from "./test-helpers.js";
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
@@ -318,5 +319,91 @@ describe("HEIC photos from an iPhone", () => {
     const accept = imageAccept({ userAgent, maxTouchPoints }).split(",");
     expect(accept).toEqual(expect.arrayContaining(["image/jpeg", "image/png", "image/webp"]));
     expect(accept.includes("image/heic")).toBe(heic); expect(accept.includes(".heic")).toBe(heic);
+  });
+});
+
+describe("cropping a photo before upload", () => {
+  // A canvas that records what is drawn: its size, the transform the photo
+  // is drawn with, and the encoded files.
+  function recorder() {
+    const draws: { canvas: [number, number]; transform: number[] | null; args: unknown[] }[] = []; const encoded: [string, number, number][] = [];
+    let transform: number[] | null = null; let canvas: HTMLCanvasElement | null = null;
+    const context = {
+      fillStyle: "", fillRect: vi.fn(), imageSmoothingEnabled: false, imageSmoothingQuality: "low",
+      setTransform: vi.fn((...m: number[]) => { transform = m.join() === "1,0,0,1,0,0" ? null : m; }),
+      drawImage: vi.fn((...args: unknown[]) => { draws.push({ canvas: [canvas!.width, canvas!.height], transform, args }); }),
+    };
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (this: HTMLCanvasElement) { canvas = this; return context as unknown as CanvasRenderingContext2D; });
+    vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(function (this: HTMLCanvasElement, done: BlobCallback, type?: string) {
+      encoded.push([type ?? "", this.width, this.height]); done(new Blob([new Uint8Array(1000)], { type: type ?? "image/png" }));
+    });
+    return { draws, encoded, context };
+  }
+
+  it("cuts the crop out of the original, turned and scaled in one pass", async () => {
+    const close = vi.fn(); const bitmap = { width: 4000, height: 3000, close };
+    vi.stubGlobal("createImageBitmap", vi.fn(async () => bitmap));
+    const { draws, encoded } = recorder();
+    // A quarter turn, then the middle of the turned 3000 × 4000 photo: 1500 × 2000, kept at its size.
+    const crop = { rotation: 1 as const, aspect: "3:4" as const, x: 0.25, y: 0.25, width: 0.5, height: 0.5 };
+    const result = await prepareImage(jpegFile(12), undefined, { crop });
+    expect(encoded).toEqual([["image/webp", 1500, 2000]]);
+    expect(result.type).toBe("image/webp"); expect(result.name).toBe("IMG_0001.webp");
+    const draw = draws.at(-1)!;
+    expect(draw.args).toEqual([bitmap, 0, 0]);
+    // The original's top left lands at the turned photo's top right, less the cut-out's offset.
+    expect(draw.transform).toEqual([0, 1, -1, 0, 3000 - 750, -1000]);
+    // A larger cut-out is scaled to 2048 pixels on its longer side.
+    await prepareImage(jpegFile(12), undefined, { crop: { ...crop, x: 0, y: 0, width: 1, height: 1 } });
+    expect(encoded.at(-1)).toEqual(["image/webp", 1536, 2048]);
+    const s = 2048 / 4000;
+    expect(draws.at(-1)!.transform!.map(value => value + 0)).toEqual([0, s, -s, 0, 3000 * s, 0]);
+    expect(close).toHaveBeenCalledTimes(2);
+  });
+
+  it("encodes a cropped photo again even when the original would go up as it is", async () => {
+    vi.stubGlobal("createImageBitmap", vi.fn(async () => ({ width: 800, height: 600, close: vi.fn() })));
+    const { encoded } = recorder();
+    const file = pngFile();
+    await expect(prepareImage(file)).resolves.toBe(file);
+    expect(encoded).toEqual([]);
+    const result = await prepareImage(file, undefined, { crop: { rotation: 0, aspect: "1:1", x: 0.125, y: 0, width: 0.75, height: 1 } });
+    expect(result).not.toBe(file);
+    expect(encoded).toEqual([["image/webp", 600, 600]]);
+  });
+
+  it("gives the editor a working copy of at most 2048 pixels from the same decode", async () => {
+    const decode = vi.fn(async () => ({ width: 4000, height: 3000, close: vi.fn() })); vi.stubGlobal("createImageBitmap", decode);
+    const { draws } = recorder();
+    let copy: WorkingCopy | null = null;
+    await prepareImage(jpegFile(12), undefined, { onWorkingCopy: made => { copy = made; } });
+    expect(decode).toHaveBeenCalledOnce();
+    expect(copy).toMatchObject({ width: 2048, height: 1536, original: { width: 4000, height: 3000 } });
+    expect(draws[0]).toMatchObject({ canvas: [2048, 1536], transform: null });
+    copy!.release();
+    expect([copy!.image.width, copy!.image.height]).toEqual([0, 0]);
+    // Without a crop, the upload is drawn exactly as before.
+    expect(draws.at(-1)).toMatchObject({ canvas: [2048, 1536], transform: null });
+    expect(draws.at(-1)!.args.slice(1)).toEqual([0, 0, 2048, 1536]);
+  });
+
+  it("keeps a small photo going up as it is and still hands over its working copy", async () => {
+    vi.stubGlobal("createImageBitmap", vi.fn(async () => ({ width: 800, height: 600, close: vi.fn() })));
+    const { encoded } = recorder();
+    const file = pngFile(); const copies: WorkingCopy[] = [];
+    await expect(prepareImage(file, undefined, { onWorkingCopy: copy => copies.push(copy) })).resolves.toBe(file);
+    expect(copies.map(copy => [copy.width, copy.height])).toEqual([[800, 600]]);
+    expect(encoded).toEqual([]);
+  });
+
+  it("draws a quick picture of the crop from the working copy", async () => {
+    const { draws, encoded } = recorder();
+    const image = document.createElement("canvas");
+    const copy: WorkingCopy = { image, width: 2048, height: 1536, original: { width: 4096, height: 3072 }, release: () => undefined };
+    const blob = await cropPreview(copy, { rotation: 2, aspect: "free", x: 0, y: 0, width: 0.5, height: 0.5 });
+    expect(blob).not.toBeNull();
+    expect(encoded).toEqual([["image/webp", 1024, 768]]);
+    expect(draws.at(-1)!.args).toEqual([image, 0, 0]);
+    expect(draws.at(-1)!.transform).toEqual([-1, 0, 0, -1, 2048, 1536]);
   });
 });

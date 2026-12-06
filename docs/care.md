@@ -39,6 +39,20 @@ Home Assistant and says when one is reached.
   care** waits. Picked photos then show as previews you can remove before saving. They upload
   after the entry is saved, one after another, with the progress on each preview and in the form.
   The form stays open as before.
+- **Crop a photo:** a photo can be cropped until its entry is saved. On a phone or tablet, picked
+  photos first open full screen, one after another by swiping or with the small previews below.
+  The crop button at the top right opens the crop editor for the photo shown; **Add** puts the
+  photos into the form, and the close button at the top left discards them. Tap a photo in the
+  form that isn't uploaded yet to open it again, with **Done**. On a computer, photos go straight
+  into the form; point at a photo, or move to it with Tab, to show its crop button at the bottom
+  left. In the editor the frame stays in place: pinch or use the mouse wheel to zoom the photo,
+  drag it to move it, and drag a corner to resize the frame. **Free**, **1:1**, **4:3** and
+  **3:4** set the frame's shape, the rotate button turns the photo a quarter, and **Reset** shows
+  the whole photo again. The size of the result is shown next to **Apply**. With the keyboard,
+  the arrow keys move the frame or a selected corner (with Shift in larger steps), plus and
+  minus zoom, and **Esc** cancels. The crop is cut from the original photo in the browser, so it
+  is as sharp as the original allows; until it is ready the photo shows a seedling and **Record
+  care** waits. Saved photos can't be cropped.
 - **Add photos later:** the entry's **⋮** menu has **Add photos**. It opens the entry in the form
   with its photos.
 - **Remove a photo:** open it and select **⋮** > **Remove photo**, or remove it in the edit form and

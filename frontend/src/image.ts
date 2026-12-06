@@ -1,5 +1,7 @@
 import { ENGLISH } from "./localize.js";
 import type { Localizer } from "./localize.js";
+import { cropRegion, placement } from "./crop-geometry.js";
+import type { PhotoCrop, Size } from "./crop-geometry.js";
 
 // Local-only preflight. The server remains authoritative for decoding and sanitization.
 export interface ImageInfo { format: string; bytes: number; width: number; height: number }
@@ -160,11 +162,67 @@ function canEncodeWebp(): boolean {
   return webpEncoding;
 }
 
+// A copy of a photo at most IMAGE_MAX_DIMENSION pixels on its longer side,
+// upright, for cropping on screen. `original` is the size of the photo the
+// upload is made from. `release` frees its memory.
+export interface WorkingCopy { image: HTMLCanvasElement; width: number; height: number; original: Size; release: () => void }
+
+export interface PrepareOptions {
+  // Cut this out of the original, turned as it says. A cropped photo is
+  // always encoded again, whatever its size.
+  crop?: PhotoCrop | null;
+  // Receives a working copy made from the same decode, before the upload is
+  // encoded; it isn't called when the copy can't be made.
+  onWorkingCopy?: ((copy: WorkingCopy) => void) | undefined;
+}
+
+// Draws the photo, or the cut-out of the crop, scaled by `scale`.
+function drawPhoto(context: CanvasRenderingContext2D, source: CanvasImageSource, size: Size, crop: PhotoCrop | null, scale: number, width: number, height: number): void {
+  if (!crop) { context.drawImage(source, 0, 0, width, height); return; }
+  const region = cropRegion(crop, size);
+  context.setTransform(...placement(size, crop.rotation, scale, -region.x * scale, -region.y * scale));
+  context.drawImage(source, 0, 0);
+  context.setTransform(1, 0, 0, 1, 0, 0);
+}
+
+function workingCopy(source: CanvasImageSource, width: number, height: number): WorkingCopy | null {
+  const scale = Math.min(1, IMAGE_MAX_DIMENSION / Math.max(width, height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(width * scale)); canvas.height = Math.max(1, Math.round(height * scale));
+  const context = canvas.getContext("2d");
+  if (!context) { canvas.width = 0; canvas.height = 0; return null; }
+  context.imageSmoothingEnabled = true; context.imageSmoothingQuality = "high";
+  context.drawImage(source, 0, 0, canvas.width, canvas.height);
+  return { image: canvas, width: canvas.width, height: canvas.height, original: { width, height }, release: () => { canvas.width = 0; canvas.height = 0; } };
+}
+
+// A quick picture of the crop from the working copy, for the screen while the
+// upload is made from the original. Null when the browser can't make one.
+export async function cropPreview(copy: WorkingCopy, crop: PhotoCrop, longest = 1024): Promise<Blob | null> {
+  const size = { width: copy.width, height: copy.height };
+  const region = cropRegion(crop, size);
+  const scale = Math.min(1, longest / Math.max(region.width, region.height));
+  const canvas = document.createElement("canvas");
+  try {
+    canvas.width = Math.max(1, Math.round(region.width * scale)); canvas.height = Math.max(1, Math.round(region.height * scale));
+    const context = canvas.getContext("2d");
+    if (!context) return null;
+    const webp = canEncodeWebp();
+    if (!webp) { context.fillStyle = "#fff"; context.fillRect(0, 0, canvas.width, canvas.height); }
+    context.imageSmoothingEnabled = true; context.imageSmoothingQuality = "high";
+    drawPhoto(context, copy.image, size, crop, scale, canvas.width, canvas.height);
+    return await encode(canvas, webp ? "image/webp" : "image/jpeg", 0.85);
+  } finally { canvas.width = 0; canvas.height = 0; }
+}
+
 // Returns a file that fits IMAGE_UPLOAD_MAX_BYTES and IMAGE_MAX_DIMENSION: the
 // original when it already does, otherwise a scaled copy re-encoded as WebP
 // (JPEG where the browser can't encode WebP), stepping down through
-// UPLOAD_DIMENSIONS and UPLOAD_QUALITIES. HEIC photos are always re-encoded.
-export async function prepareImage(file: File, l: Localizer = ENGLISH): Promise<File> {
+// UPLOAD_DIMENSIONS and UPLOAD_QUALITIES. HEIC photos are always re-encoded,
+// and so is a cropped photo: its cut-out is drawn from the original, turned
+// and scaled in one pass.
+export async function prepareImage(file: File, l: Localizer = ENGLISH, options: PrepareOptions = {}): Promise<File> {
+  const crop = options.crop ?? null;
   const format = await sniff(file, IMAGE_MAX_INPUT_BYTES, l, true);
   const heic = format === "image/heic";
   // Decoding a huge photo can run a phone out of memory, so the size the
@@ -176,21 +234,28 @@ export async function prepareImage(file: File, l: Localizer = ENGLISH): Promise<
   try {
     if (!validSize(width, height)) throw new Error(l.t("image_error.decode"));
     if (width * height > IMAGE_MAX_INPUT_PIXELS) throw new Error(l.t("image_error.too_many_pixels"));
+    if (options.onWorkingCopy) {
+      const copy = workingCopy(source, width, height);
+      if (copy) options.onWorkingCopy(copy);
+    }
     // A file that already fits goes up as it is, so a transparent PNG keeps
     // its transparency here even where the browser can only encode JPEG.
     // The server checks the upload's type against its content, so a file
     // reported without a usable type gets the type its bytes show.
-    if (!heic && width <= IMAGE_MAX_DIMENSION && height <= IMAGE_MAX_DIMENSION && file.size <= IMAGE_UPLOAD_MAX_BYTES) {
+    if (!crop && !heic && width <= IMAGE_MAX_DIMENSION && height <= IMAGE_MAX_DIMENSION && file.size <= IMAGE_UPLOAD_MAX_BYTES) {
       return file.type === format ? file : new File([file], file.name, { type: format, lastModified: file.lastModified });
     }
     const target = document.createElement("canvas"); canvas = target;
     let webp = canEncodeWebp(); let drawn = 0;
+    const size = { width, height };
+    const region = crop ? cropRegion(crop, size) : size;
+    const regionLongest = Math.max(region.width, region.height);
     for (const longest of UPLOAD_DIMENSIONS) {
-      const scale = Math.min(1, longest / Math.max(width, height));
+      const scale = Math.min(1, longest / regionLongest);
       // A photo already smaller than this step would come out the same again.
-      if (Math.max(width, height) * scale === drawn) continue;
-      drawn = Math.max(width, height) * scale;
-      target.width = Math.max(1, Math.round(width * scale)); target.height = Math.max(1, Math.round(height * scale));
+      if (regionLongest * scale === drawn) continue;
+      drawn = regionLongest * scale;
+      target.width = Math.max(1, Math.round(region.width * scale)); target.height = Math.max(1, Math.round(region.height * scale));
       const context = target.getContext("2d");
       if (!context) throw new Error(l.t("image_error.resize"));
       const draw = () => {
@@ -198,7 +263,7 @@ export async function prepareImage(file: File, l: Localizer = ENGLISH): Promise<
         // turn black in it, so a JPEG gets a white background. WebP keeps them.
         if (!webp) { context.fillStyle = "#fff"; context.fillRect(0, 0, target.width, target.height); }
         context.imageSmoothingEnabled = true; context.imageSmoothingQuality = "high";
-        context.drawImage(source, 0, 0, target.width, target.height);
+        drawPhoto(context, source, size, crop, scale, target.width, target.height);
       };
       draw();
       for (const quality of UPLOAD_QUALITIES) {

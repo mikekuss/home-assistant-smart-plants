@@ -13,6 +13,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   care and on the retired plant's page, and open a full-screen viewer with **Download** and
   **Remove photo**. A **With photos** chip filters the history. Plants without photos look as
   before, apart from the **Add photo** button in the care form.
+  Photos can be cropped and turned before the entry is saved: on a phone, picked photos open
+  full screen first, with a crop button; on a computer, a crop button shows on the photo.
 
 ### Fixed
 
