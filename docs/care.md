@@ -33,9 +33,11 @@ Home Assistant and says when one is reached.
 
 - **Add photos while logging:** select **Add photo** above **Record care**. This works for every
   care type and for **Mark as done…** on a care task. On a phone, the phone's own chooser offers
-  the camera and the gallery; on a computer you can also drop photos on the form. Picked photos
-  show as previews you can remove before saving. They upload after the entry is saved, one after
-  another, with the progress in the form. The form stays open as before.
+  the camera and the gallery; on a computer you can also drop photos on the form. The browser
+  first scales each picked photo down, which can take a few seconds for a large one; meanwhile the
+  form says "Preparing 1 photo…" and **Record care** waits. Picked photos then show as previews
+  you can remove before saving. They upload after the entry is saved, one after another, with the
+  progress in the form. The form stays open as before.
 - **Add photos later:** the entry's **⋮** menu has **Add photos**. It opens the entry in the form
   with its photos.
 - **Remove a photo:** open it and select **⋮** > **Remove photo**, or remove it in the edit form and

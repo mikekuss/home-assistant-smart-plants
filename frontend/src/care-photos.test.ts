@@ -6,6 +6,7 @@ import { api, ApiError, parseCarePhotos } from "./api.js";
 import { allowsMultiplePick, announcedProgress, carePhotoError, freeMegabytes, parseCarePhotoLimits } from "./care-photos.js";
 import { ENGLISH, createLocalizer } from "./localize.js";
 import { validCareEvent } from "./validation.js";
+import { prepareImage } from "./image.js";
 import { capabilities, click, deferred, harness, manualVisibility, sample, settle } from "./test-helpers.js";
 import type { CareEvent, PlantRecord } from "./types.js";
 
@@ -47,6 +48,8 @@ afterEach(async () => {
   await flush();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  // A test that stopped early must not leave a one-off preparation behind.
+  vi.mocked(prepareImage).mockReset().mockImplementation(async (file: File) => file);
 });
 
 describe("care photo data", () => {
@@ -331,6 +334,75 @@ describe("photos in the care form", () => {
     // The form stays open for the next entry, without the photos.
     expect(root(panel).querySelector("#care-form")).not.toBeNull();
     expect(root(panel).querySelector(".photo-previews")).toBeNull();
+  });
+
+  it("waits for photos still being prepared before saving, and drops them when the form moves on", async () => {
+    fakeXhr(); vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
+    const { h, uploadReply } = photoBackend([]);
+    FakeXhr.onSend = uploadReply;
+    const prepare = vi.mocked(prepareImage);
+    const slow = deferred<File>(); prepare.mockImplementationOnce(() => slow.promise);
+    const panel = await mount(h);
+    await click(panel, "Aloe"); await click(panel, "Care"); await click(panel, "Log care");
+    const record = () => [...root(panel).querySelectorAll<HTMLButtonElement>("#care-form .actions button")].find(b => b.textContent?.trim() === "Record care")!;
+    await pick(panel, [webp()]);
+    expect(status(panel)).toBe("Preparing 1 photo…");
+    expect(record().disabled).toBe(true);
+    // Pressing the button anyway saves nothing yet.
+    record().click(); await flush(); await settle(panel);
+    expect(h.calls.filter(c => c.type === "smart_plants/care/add")).toHaveLength(0);
+    slow.resolve(webp()); await flush(); await settle(panel);
+    expect(record().disabled).toBe(false);
+    expect(status(panel)).toBe("1 photo uploads after the entry is saved.");
+    await click(panel, "Record care"); await flush(); await settle(panel);
+    expect(h.calls.filter(c => c.type === "smart_plants/care/add")).toHaveLength(1);
+    expect(FakeXhr.sent).toHaveLength(1);
+    // A photo still being prepared when the form closes does not join the next form.
+    const late = deferred<File>(); prepare.mockImplementationOnce(() => late.promise);
+    await pick(panel, [webp()]);
+    root(panel).querySelector<HTMLButtonElement>("#care-form button[aria-label='Close form']")!.click(); await settle(panel);
+    await click(panel, "Log care");
+    expect(record().disabled).toBe(false);
+    late.resolve(webp()); await flush(); await settle(panel);
+    expect(root(panel).querySelector(".photo-previews")).toBeNull();
+    expect(status(panel)).toBe("");
+  });
+
+  it("lets a new form pick photos at once while a closed form's photos are still being prepared", async () => {
+    fakeXhr(); vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
+    const { h } = photoBackend([]);
+    const prepare = vi.mocked(prepareImage);
+    const stale = deferred<File>(); prepare.mockImplementationOnce(() => stale.promise);
+    const panel = await mount(h);
+    await click(panel, "Aloe"); await click(panel, "Care"); await click(panel, "Log care");
+    await pick(panel, [webp(), webp()]);
+    root(panel).querySelector<HTMLButtonElement>("#care-form button[aria-label='Close form']")!.click(); await settle(panel);
+    await click(panel, "Log care");
+    // The new form doesn't wait for the old batch.
+    await pick(panel, [webp()]); await flush(); await settle(panel);
+    expect(root(panel).querySelectorAll(".photo-previews [role=img]")).toHaveLength(1);
+    expect(status(panel)).toBe("1 photo uploads after the entry is saved.");
+    // The old batch's failure is not reported in the new form, and its other photo is not prepared.
+    const calls = prepare.mock.calls.length;
+    stale.reject(new Error("broken")); await flush(); await settle(panel);
+    expect(prepare.mock.calls.length).toBe(calls);
+    expect(root(panel).querySelector("#care-form [role=alert]")).toBeNull();
+    expect(root(panel).querySelectorAll(".photo-previews [role=img]")).toHaveLength(1);
+  });
+
+  it("counts photos picked while earlier ones are still being prepared against the entry's limit", async () => {
+    fakeXhr(); vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
+    const { h } = photoBackend([]);
+    const prepare = vi.mocked(prepareImage);
+    const slow = deferred<File>(); prepare.mockImplementationOnce(() => slow.promise);
+    const panel = await mount(h);
+    await click(panel, "Aloe"); await click(panel, "Care"); await click(panel, "Log care");
+    await pick(panel, [webp(), webp(), webp()]);
+    await pick(panel, [webp(), webp(), webp()]);
+    expect(status(panel)).toBe("Preparing 6 photos…");
+    slow.resolve(webp()); await flush(); await settle(panel); await flush(); await settle(panel);
+    expect(root(panel).querySelectorAll(".photo-previews [role=img]")).toHaveLength(4);
+    expect(root(panel).querySelector("#care-form [role=alert]")?.textContent).toContain("2 photos were not added");
   });
 
   it("names a failed photo and uploads it again on Retry", async () => {

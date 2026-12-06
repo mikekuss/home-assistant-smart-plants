@@ -1385,6 +1385,8 @@ export const en = {
   "care_photos.keep_item": "Keep photo {index}",
   "care_photos.after_save_one": "{count} photo uploads after the entry is saved.",
   "care_photos.after_save_other": "{count} photos upload after the entry is saved.",
+  "care_photos.preparing_one": "Preparing {count} photo…",
+  "care_photos.preparing_other": "Preparing {count} photos…",
   "care_photos.removed_on_save": "Removed photos are deleted when you save.",
   "care_photos.uploading": "Uploading photo {index} of {count}, {percent}",
   "care_photos.saved_one": "{kind} saved with {count} photo.",

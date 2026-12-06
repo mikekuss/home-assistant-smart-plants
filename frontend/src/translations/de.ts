@@ -1386,6 +1386,8 @@ export const de: Catalog = {
   "care_photos.keep_item": "Foto {index} behalten",
   "care_photos.after_save_one": "{count} Foto wird nach dem Speichern des Eintrags hochgeladen.",
   "care_photos.after_save_other": "{count} Fotos werden nach dem Speichern des Eintrags hochgeladen.",
+  "care_photos.preparing_one": "{count} Foto wird vorbereitet …",
+  "care_photos.preparing_other": "{count} Fotos werden vorbereitet …",
   "care_photos.removed_on_save": "Entfernte Fotos werden beim Speichern gelöscht.",
   "care_photos.uploading": "Foto {index} von {count} wird hochgeladen, {percent}",
   "care_photos.saved_one": "{kind} mit {count} Foto gespeichert.",

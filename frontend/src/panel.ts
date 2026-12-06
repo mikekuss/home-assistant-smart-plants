@@ -410,6 +410,11 @@ export class SmartPlantsPanel extends LitElement {
   // Changes with each new form (closed, reopened, another entry); a save
   // that belongs to an older form stops at its next step.
   private _formGen = 0;
+  // Picked photos still being scaled for upload, for the form they were
+  // picked in. Batches run one after another so each sees the room left.
+  @state() private _preparing = 0;
+  private _preparingGen = 0;
+  private _pickQueue: Promise<void> = Promise.resolve();
   @state() private _allSourceSensors = false;
   private _base: PlantRecord | null = null;
   private _baseArea = "";
@@ -1213,19 +1218,38 @@ export class SmartPlantsPanel extends LitElement {
   // Prepares picked or dropped photos for upload. Photos beyond the room
   // left and files that can't be used are named in the alert line; the rest
   // join the previews and upload when the entry is saved.
-  private async _pickPhotos(files: File[]): Promise<void> {
-    const limits = this._photoLimits(); if (!limits || this._formBusy) return;
+  // Saving waits until they are ready: a photo that finished after the save
+  // would otherwise join the next entry.
+  private _pickPhotos(files: File[]): Promise<void> {
+    if (!files.length || !this._photoLimits() || this._formBusy) return Promise.resolve();
+    const gen = this._formGen;
+    // A new form starts its own queue, so photos still being prepared for a
+    // closed form never hold up this one.
+    if (this._preparingGen !== gen) { this._preparingGen = gen; this._preparing = 0; this._pickQueue = Promise.resolve(); }
+    this._preparing += files.length;
+    const run = this._pickQueue.then(() => this._preparePicked(files, gen)).finally(() => {
+      if (this._preparingGen === gen) this._preparing = Math.max(0, this._preparing - files.length);
+    });
+    this._pickQueue = run.catch(() => undefined);
+    return run;
+  }
+  private _preparingNow(): number {
+    return this._preparingGen === this._formGen ? this._preparing : 0;
+  }
+  private async _preparePicked(files: File[], gen: number): Promise<void> {
+    const limits = this._photoLimits(); if (!limits || this._formBusy || gen !== this._formGen) return;
     const l = this._l; const context = this._context; const editing = this._careEditingId;
     const problems: string[] = []; let dropped = 0; let full = "";
     this._photoAlert = ""; this._formRetry = false; this._photoStatus = "";
+    // The form closed or moved to another entry while a photo was prepared.
+    const moved = () => gen !== this._formGen || context !== this._context || editing !== this._careEditingId || !(this._careFormOpen || this._careEditingId);
     for (const file of files) {
       const room = this._photoRoom(limits, this._editedEvent());
       if (room.room <= 0) { dropped++; full = room.full; continue; }
       let prepared: File;
       try { prepared = await prepareImage(file, l); }
-      catch (e) { problems.push(l.t("care_photos.unusable", { name: file.name, reason: (e as Error).message })); continue; }
-      // The form closed or moved to another entry while the photo was prepared.
-      if (context !== this._context || editing !== this._careEditingId || !(this._careFormOpen || this._careEditingId)) return;
+      catch (e) { if (moved()) return; problems.push(l.t("care_photos.unusable", { name: file.name, reason: (e as Error).message })); continue; }
+      if (moved()) return;
       this._carePicked = [...this._carePicked, { key: ++this._pickKey, photoKey: newPhotoKey(), file: prepared, url: URL.createObjectURL(prepared), status: "picked", progress: 0, announced: 0, position: 0, error: "" }];
     }
     if (dropped) problems.push(full === l.t("care_photos.entry_full", { max: limits.per_entry }) ? l.tn(dropped, "care_photos.too_many_one", "care_photos.too_many_other", { max: limits.per_entry }) : full);
@@ -1493,7 +1517,9 @@ export class SmartPlantsPanel extends LitElement {
   private _renderPhotoMessages() {
     const l = this._l; const retry = this._photoRetry; const question = this._lowDisk;
     const waiting = !this._formBusy && !this._photoStatus;
+    const preparing = this._preparingNow();
     const status = this._photoStatus || [
+      preparing ? l.tn(preparing, "care_photos.preparing_one", "care_photos.preparing_other") : "",
       waiting && this._carePicked.length ? l.tn(this._carePicked.length, "care_photos.after_save_one", "care_photos.after_save_other") : "",
       waiting && this._careRemoved.size ? l.t("care_photos.removed_on_save") : "",
     ].filter(Boolean).join(" ");
@@ -1511,6 +1537,7 @@ export class SmartPlantsPanel extends LitElement {
   }
   private async _saveCare(plant: PlantRecord): Promise<void> {
     const history = this._careHistory;
+    if (this._preparingNow()) return;
     if (!this.hass || !history || history.revision !== plant.revision || this._formBusy || this._blocked || this._conflict) {
       this._careError = this._l.t("care.error_refresh_save"); return;
     }
@@ -1762,7 +1789,7 @@ export class SmartPlantsPanel extends LitElement {
         ${this._careKind === "fertilizing" ? html`<label>${l.t("care.unit")}<select aria-label=${l.t("care.unit")} .value=${this._careFields.unit ?? ""} @change=${(e: Event) => this._careFields = { ...this._careFields, unit: (e.target as HTMLSelectElement).value }}><option value="">${l.t("care.no_amount")}</option><option value="g">g</option><option value="mL">mL</option></select></label>` : nothing}
         ${this._careKind === "watering" ? html`<p class="small muted">${l.t("care.no_irrigation")}</p>` : nothing}
         ${this._renderFormPhotos(plant, editedEvent, formLocked)}
-        <div class="actions"><button type="button" class="primary" @click=${() => void this._saveCare(plant)}>${this._careEditingId ? l.t("care.save_changes") : l.t("care.record")}</button>
+        <div class="actions"><button type="button" class="primary" ?disabled=${this._preparingNow() > 0} @click=${() => void this._saveCare(plant)}>${this._careEditingId ? l.t("care.save_changes") : l.t("care.record")}</button>
         ${this._careEditingId ? html`<button type="button" @click=${() => this._cancelCareEdit()}>${l.t("care.cancel_editing")}</button>` : nothing}</div>
       </fieldset>${limits ? this._renderPhotoMessages() : nothing}</div></section>` : nothing}
       <section class="sp-card care-history" aria-labelledby="care-heading"><div class="card-h"><h3 id="care-heading">${l.t("care.heading")}</h3>
