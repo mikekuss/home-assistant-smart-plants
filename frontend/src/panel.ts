@@ -421,6 +421,7 @@ export class SmartPlantsPanel extends LitElement {
   // and the entry whose thumbnails sprout in once in the care history.
   private _photoSavedText = "";
   @state() private _sproutEvent: string | null = null;
+  private _sproutPhotos: ReadonlySet<string> = new Set();
   private _sproutTimer: number | undefined;
   private _pickQueue: Promise<void> = Promise.resolve();
   @state() private _allSourceSensors = false;
@@ -1219,7 +1220,7 @@ export class SmartPlantsPanel extends LitElement {
     const question = this._lowDisk; this._lowDisk = null; question?.answer(false);
     this._clearPicked(); this._clearPhotoRetry(); this._careRemoved = new Set(); this._photoStatus = ""; this._photoAlert = ""; this._lowDiskEntry = null;
     this._viewer = null; this._viewerReturn = null;
-    window.clearTimeout(this._sproutTimer); this._sproutEvent = null; this._photoSavedText = "";
+    window.clearTimeout(this._sproutTimer); this._sproutEvent = null; this._sproutPhotos = new Set(); this._photoSavedText = "";
   }
   private _editedEvent(): CareEvent | undefined {
     return this._careEditingId ? this._careHistory?.events.find(event => event.id === this._careEditingId) : undefined;
@@ -1344,6 +1345,8 @@ export class SmartPlantsPanel extends LitElement {
     const l = this._l; const total = options.total ?? photos.length; const gen = options.gen ?? this._formGen;
     const abort = new AbortController(); this._uploadAbort = abort;
     let target = eventId;
+    // The photos the entry had before, so only the new ones sprout in.
+    const had = new Set(typeof eventId === "string" ? this._careHistory?.events.find(item => item.id === eventId)?.photos ?? [] : []);
     const run = photos.map((photo, index) => ({ ...photo, position: photo.position || index + 1 }));
     let plant: PlantRecord | null = null; let event: CareEvent | null = null; let stop: unknown = null; let reason = "";
     const failed: PickedPhoto[] = []; let uploaded = 0;
@@ -1427,15 +1430,16 @@ export class SmartPlantsPanel extends LitElement {
       this._photoStatus = l.tn(photoCount(event ?? undefined) || uploaded, "care_photos.saved_one", "care_photos.saved_other", { kind });
       this._photoSavedText = this._photoStatus;
     }
-    if (uploaded && typeof target === "string") this._sprout(target);
+    if (uploaded && typeof target === "string") this._sprout(target, (event?.photos ?? []).filter(id => !had.has(id)));
     return { plant, event, uploaded, aborted: false };
   }
   // The thumbnails of the entry photos were just added to sprout in once; the
   // mark is gone again before a later visit to the care history.
-  private _sprout(eventId: string): void {
+  private _sprout(eventId: string, photoIds: string[]): void {
     window.clearTimeout(this._sproutTimer);
-    this._sproutEvent = eventId;
-    this._sproutTimer = window.setTimeout(() => { this._sproutEvent = null; }, SPROUT_MS);
+    if (!photoIds.length) { this._sproutEvent = null; return; }
+    this._sproutPhotos = new Set(photoIds); this._sproutEvent = eventId;
+    this._sproutTimer = window.setTimeout(() => { this._sproutEvent = null; this._sproutPhotos = new Set(); }, SPROUT_MS);
   }
   // Uploads the failed photos again, each with the key it had: one that was
   // stored although its answer was lost comes back as it is.
@@ -1528,7 +1532,7 @@ export class SmartPlantsPanel extends LitElement {
       onOpen: (item: CareEvent, index: number, trigger: HTMLElement) => this._openViewer(item, index, trigger) };
   }
   private _historyThumbOptions(plant: PlantRecord, event: CareEvent) {
-    return { ...this._thumbOptions(plant, event), sprouting: this._sproutEvent === event.id };
+    return { ...this._thumbOptions(plant, event), sprouting: this._sproutEvent === event.id ? this._sproutPhotos : undefined };
   }
   // The photo part of the care form: Add photo and the previews inside the
   // form's fields; progress, results, the low disk question and failed
@@ -1545,7 +1549,9 @@ export class SmartPlantsPanel extends LitElement {
   private _renderPhotoMessages() {
     const l = this._l; const retry = this._photoRetry; const question = this._lowDisk;
     const waiting = !this._formBusy && !this._photoStatus;
-    const preparing = this._preparingNow();
+    // As many as the placeholders show: photos without room are refused anyway.
+    const limits = this._photoLimits();
+    const preparing = limits ? Math.min(this._preparingNow(), this._photoRoom(limits, this._editedEvent()).room) : this._preparingNow();
     const status = this._photoStatus || [
       preparing ? l.tn(preparing, "care_photos.preparing_one", "care_photos.preparing_other") : "",
       waiting && this._carePicked.length ? l.tn(this._carePicked.length, "care_photos.after_save_one", "care_photos.after_save_other") : "",

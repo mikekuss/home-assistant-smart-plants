@@ -75,11 +75,11 @@ export const carePhotoStyles = css`
   @keyframes sp-pop { 0% { transform: scale(0) rotate(-40deg); } 70% { transform: scale(1.2) rotate(8deg); } 100% { transform: scale(1) rotate(0); } }
   @keyframes sp-ring { to { opacity: 0; } }
   /* The thumbnails of an entry just saved sprout in once, one after another. */
-  .photo-grid.sprouting button.thumb { animation: sp-sprout-in .5s cubic-bezier(.2, .9, .3, 1.3) backwards; animation-delay: calc(var(--i, 0) * 110ms); }
+  .photo-grid.sprouting button.thumb.fresh { animation: sp-sprout-in .5s cubic-bezier(.2, .9, .3, 1.3) backwards; animation-delay: calc(var(--i, 0) * 110ms); }
   @keyframes sp-sprout-in { from { opacity: 0; transform: scale(.4) translateY(10px); } }
   /* With reduced motion every state still shows, without movement. */
   @media (prefers-reduced-motion: reduce) {
-    .photo-previews li.preparing, .photo-previews img, .photo-previews .sprout .plant, .photo-previews .sprout .l1, .photo-previews .sprout .l2, .photo-previews .badge, .photo-grid.sprouting button.thumb { animation: none; }
+    .photo-previews li.preparing, .photo-previews img, .photo-previews .sprout .plant, .photo-previews .sprout .l1, .photo-previews .sprout .l2, .photo-previews .badge, .photo-grid.sprouting button.thumb.fresh { animation: none; }
     .photo-previews img, .photo-previews .vine .grow, .photo-previews .vine .vl { transition: none; }
     .photo-previews .done .preview::after { animation: none; opacity: 0; }
   }
@@ -106,7 +106,8 @@ export interface ThumbOptions {
   kind: string;
   onOpen: (event: CareEvent, index: number, trigger: HTMLElement) => void;
   // The entry was just saved with photos: its thumbnails sprout in once.
-  sprouting?: boolean;
+  // The photos just added to this entry, which sprout in once.
+  sprouting?: ReadonlySet<string> | undefined;
 }
 
 function thumb(o: ThumbOptions, photoId: string): TemplateResult {
@@ -122,7 +123,8 @@ const openLabel = (o: ThumbOptions, index: number, count: number) =>
 export function renderThumbGrid(o: ThumbOptions): TemplateResult | typeof nothing {
   const ids = o.event.photos ?? [];
   if (!ids.length) return nothing;
-  return html`<span class=${o.sprouting ? "photo-grid sprouting" : "photo-grid"}>${repeat(ids, id => id, (id, index) => html`<button type="button" class="thumb" style=${`--i: ${index}`} aria-label=${openLabel(o, index, ids.length)}
+  const fresh = ids.filter(id => o.sprouting?.has(id));
+  return html`<span class=${fresh.length ? "photo-grid sprouting" : "photo-grid"}>${repeat(ids, id => id, (id, index) => html`<button type="button" class=${fresh.includes(id) ? "thumb fresh" : "thumb"} style=${`--i: ${Math.max(0, fresh.indexOf(id))}`} aria-label=${openLabel(o, index, ids.length)}
     @click=${(e: Event) => o.onOpen(o.event, index, e.currentTarget as HTMLElement)}>${thumb(o, id)}</button>`)}</span>`;
 }
 

@@ -402,10 +402,44 @@ describe("photos in the care form", () => {
     await click(panel, "Aloe"); await click(panel, "Care"); await click(panel, "Log care");
     await pick(panel, [webp(), webp(), webp()]);
     await pick(panel, [webp(), webp(), webp()]);
-    expect(status(panel)).toBe("Preparing 6 photos…");
+    // Only 4 fit, so the form names 4, as many as the placeholders show.
+    expect(status(panel)).toBe("Preparing 4 photos…");
     slow.resolve(webp()); await flush(); await settle(panel); await flush(); await settle(panel);
     expect(root(panel).querySelectorAll(".photo-previews [role=img]")).toHaveLength(4);
     expect(root(panel).querySelector("#care-form [role=alert]")?.textContent).toContain("2 photos were not added");
+  });
+
+  it("keeps Record care waiting until every photo of a batch is ready or refused, and frees it when the form closes", async () => {
+    fakeXhr(); vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
+    const { h } = photoBackend([]);
+    const prepare = vi.mocked(prepareImage);
+    const first = deferred<File>(), broken = deferred<File>(), late = deferred<File>();
+    prepare.mockImplementationOnce(() => first.promise).mockImplementationOnce(() => broken.promise).mockImplementationOnce(() => late.promise);
+    const panel = await mount(h);
+    await click(panel, "Aloe"); await click(panel, "Care"); await click(panel, "Log care");
+    const record = () => [...root(panel).querySelectorAll<HTMLButtonElement>("#care-form .actions button")].find(b => b.textContent?.trim() === "Record care")!;
+    const placeholders = () => root(panel).querySelectorAll(".photo-previews li.preparing").length;
+    await pick(panel, [webp(), webp(), webp()]);
+    expect(status(panel)).toBe("Preparing 3 photos…");
+    expect(placeholders()).toBe(3);
+    first.resolve(webp()); await flush(); await settle(panel);
+    expect(status(panel)).toContain("Preparing 2 photos…");
+    expect(placeholders()).toBe(2);
+    expect(record().disabled).toBe(true);
+    broken.reject(new Error("broken")); await flush(); await settle(panel);
+    expect(status(panel)).toContain("Preparing 1 photo…");
+    expect(placeholders()).toBe(1);
+    expect(record().disabled).toBe(true);
+    // The form closes while the last photo is still being prepared.
+    root(panel).querySelector<HTMLButtonElement>("#care-form button[aria-label='Close form']")!.click(); await settle(panel);
+    await click(panel, "Log care");
+    expect(record().disabled).toBe(false);
+    expect(placeholders()).toBe(0);
+    await pick(panel, [webp()]); await flush(); await settle(panel);
+    late.resolve(webp()); await flush(); await settle(panel);
+    expect(root(panel).querySelectorAll(".photo-previews [role=img]")).toHaveLength(1);
+    expect(record().disabled).toBe(false);
+    expect(status(panel)).toBe("1 photo uploads after the entry is saved.");
   });
 
   it("names a failed photo and uploads it again on Retry", async () => {
@@ -1056,9 +1090,15 @@ describe("how photos in the care form look", () => {
     const container = document.createElement("div"); document.body.append(container);
     render(renderThumbGrid(options), container);
     expect(container.querySelector(".photo-grid")!.classList.contains("sprouting")).toBe(false);
-    render(renderThumbGrid({ ...options, sprouting: true }), container);
+    render(renderThumbGrid({ ...options, sprouting: new Set([hex(1), hex(2)]) }), container);
     expect(container.querySelector(".photo-grid")!.classList.contains("sprouting")).toBe(true);
-    expect([...container.querySelectorAll<HTMLElement>("button.thumb")].map(button => button.style.getPropertyValue("--i").trim())).toEqual(["0", "1"]);
+    expect([...container.querySelectorAll<HTMLElement>("button.thumb.fresh")].map(button => button.style.getPropertyValue("--i").trim())).toEqual(["0", "1"]);
+    // Photos added to an entry later: only the new one sprouts in.
+    render(renderThumbGrid({ ...options, sprouting: new Set([hex(2)]) }), container);
+    expect([...container.querySelectorAll("button.thumb")].map(button => button.classList.contains("fresh"))).toEqual([false, true]);
+    expect(container.querySelector<HTMLElement>("button.thumb.fresh")!.style.getPropertyValue("--i").trim()).toBe("0");
+    render(renderThumbGrid({ ...options, sprouting: new Set([hex(9)]) }), container);
+    expect(container.querySelector(".photo-grid")!.classList.contains("sprouting")).toBe(false);
   });
 });
 
