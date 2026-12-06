@@ -86,6 +86,33 @@ test("reduced motion turns off the pulse and the fades", async ({ page }) => {
   expect(await running(page)).toBe(0);
 });
 
+// A photo held while it is prepared, so its placeholder stays in the form.
+async function preparingPhoto(page: Page) {
+  await page.goto(`${url}?seed&carephotos`);
+  await page.getByRole("button", { name: "Office Aloe", exact: true }).click();
+  await page.getByRole("tab", { name: "Care", exact: true }).click();
+  await page.getByRole("button", { name: "Log care", exact: true }).first().click();
+  await page.evaluate(() => { window.createImageBitmap = (() => new Promise<ImageBitmap>(() => undefined)) as typeof createImageBitmap; });
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGNk+M/AwMDAxMDAwMDAAAA3cwMB2mTr3QAAAABJRU5ErkJggg==", "base64");
+  await page.locator("smart-plants-panel #care-form .photo-add input[type=file]").setInputFiles({ name: "leaf.png", mimeType: "image/png", buffer: png });
+  const seedling = page.locator("smart-plants-panel #care-form .photo-previews li.preparing svg.sprout");
+  await expect(seedling).toBeVisible();
+  await page.waitForTimeout(400);
+  return seedling;
+}
+
+test("a photo being prepared shows a swaying seedling", async ({ page }) => {
+  await preparingPhoto(page);
+  expect(await running(page)).toBeGreaterThan(0);
+});
+
+test("reduced motion keeps the seedling of a photo being prepared still", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const seedling = await preparingPhoto(page);
+  await expect(seedling.locator(".l1 path")).toBeVisible();
+  expect(await running(page)).toBe(0);
+});
+
 test("the history card keeps its height while a chart loads", async ({ page }, info) => {
   await page.goto(`${url}?seed&history&hold=recorder/statistics_during_period`);
   await page.getByRole("button", { name: "Office Aloe", exact: true }).click();

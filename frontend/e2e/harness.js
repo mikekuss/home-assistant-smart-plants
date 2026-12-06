@@ -691,6 +691,8 @@ class CarePhotoUpload {
       }
       const total = body?.size || 1;
       this.upload.onprogress?.({ lengthComputable: true, loaded: Math.round(total / 2), total });
+      // `holdNext.care_photo_upload` keeps the upload at half way until released.
+      await hold("care_photo_upload");
       await new Promise(resolve => setTimeout(resolve, 20));
       this.upload.onprogress?.({ lengthComputable: true, loaded: total, total });
       if (this.aborted) return;
