@@ -10,7 +10,10 @@ import { render } from "lit";
 import { renderPhotoPicker } from "./views/care-photos.js";
 import type { PickedPhoto } from "./views/care-photos.js";
 import { ENGLISH } from "./localize.js";
-import { PhotoSource } from "./care-photos.js";
+import { CARE_PHOTO_STORED_SIZE, PhotoSource } from "./care-photos.js";
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 // The browser's image decoder is missing from the test DOM: preparing a
 // photo hands over a working copy and returns the file, or a stand-in for
@@ -508,6 +511,11 @@ describe("the review and the editor", () => {
 });
 
 describe("the crop editor", () => {
+  it("shows the size Home Assistant stores the photo at", () => {
+    const constants = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../../custom_components/smart_plants/const.py"), "utf8");
+    expect(Number(/^CARE_PHOTO_LARGE_SIZE = (\d+)$/m.exec(constants)?.[1])).toBe(CARE_PHOTO_STORED_SIZE);
+  });
+
   async function mountEditor(crop: CropApplyDetail["crop"] = null) {
     const element = new SpPhotoCrop();
     element.work = { image: document.createElement("canvas"), width: 1600, height: 1200, original: { width: 3200, height: 2400 }, release: () => undefined };
@@ -523,9 +531,9 @@ describe("the crop editor", () => {
   it("names the frame, the corners and the result size, and starts on the whole photo", async () => {
     const { shadow, events } = await mountEditor();
     expect(shadow.querySelector("dialog")!.getAttribute("aria-labelledby")).toBe("crop-title");
-    expect(shadow.querySelector(".frame")!.getAttribute("aria-label")).toBe("Crop area, 2048 × 1536 pixels");
+    expect(shadow.querySelector(".frame")!.getAttribute("aria-label")).toBe("Crop area, 1600 × 1200 pixels");
     expect([...shadow.querySelectorAll(".corner")].map(c => c.getAttribute("aria-label"))).toEqual(["Top left corner", "Top right corner", "Bottom left corner", "Bottom right corner"]);
-    expect(shadow.querySelector(".result")!.textContent).toBe("Whole photoup to 2048 × 1536 px");
+    expect(shadow.querySelector(".result")!.textContent).toBe("Whole photo1600 × 1200 px");
     expect(shadow.querySelector("button[aria-pressed='true']")!.textContent).toBe("Free");
     expect(shadow.activeElement).toBe(shadow.querySelector(".frame"));
     shadow.querySelector<HTMLButtonElement>(".apply")!.click();
@@ -559,7 +567,7 @@ describe("the crop editor", () => {
 
   it("resizes from a focused corner, zooms with plus and minus, resets, and cancels with Escape", async () => {
     const { element, shadow, events } = await mountEditor({ rotation: 0, aspect: "free", x: 0.25, y: 0.25, width: 0.5, height: 0.5 });
-    expect(shadow.querySelector(".result")!.textContent).toBe("Croppedup to 1600 × 1200 px");
+    expect(shadow.querySelector(".result")!.textContent).toBe("Cropped1600 × 1200 px");
     key(shadow.querySelector(".corner.se")!, "ArrowRight"); await settle(element);
     key(shadow.querySelector(".frame")!, "+"); await settle(element);
     shadow.querySelector<HTMLButtonElement>(".apply")!.click();

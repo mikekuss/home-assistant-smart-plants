@@ -82,7 +82,7 @@ test("on a touch screen picked photos open in a review where each can be cropped
 
   await review.getByRole("button", { name: "Crop photo 1" }).click();
   await editor.getByRole("button", { name: "Square, 1:1" }).click();
-  await expect(editor.getByText("up to 1200 × 1200 px", { exact: true })).toBeVisible();
+  await expect(editor.getByText("1200 × 1200 px", { exact: true })).toBeVisible();
   await editor.getByRole("button", { name: "Rotate 90°" }).click();
   await editor.getByRole("button", { name: "Apply", exact: true }).click();
   await expect(editor).toHaveCount(0);
@@ -294,6 +294,11 @@ async function checkEdges(page: Page, info: TestInfo, name: string, review: bool
   const frameEdge = Math.min(frame.x, width - (frame.x + frame.width));
   const values: Record<string, number> = { cancel: left(cancel, foot), apply: right(apply, foot), reset: right(reset, head), title: left(title, head), frameEdge, cornerEdge };
   for (const key of ["cancel", "apply", "reset", "title"]) expect(values[key], `${name}: ${key}`).toBe(16);
+  // The size of the stored photo stays on one line.
+  const size = editor.locator(".result span").last();
+  await expect(size).toHaveText(/^\d+ × \d+ px$/);
+  values.sizeLine = (await box(size)).height;
+  expect(values.sizeLine).toBeLessThan(24);
   expect(frameEdge).toBeGreaterThanOrEqual(24); expect(cornerEdge).toBeGreaterThanOrEqual(16);
   if (review) {
     const view = page.getByRole("dialog", { name: "Review photos" });

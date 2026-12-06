@@ -34,6 +34,11 @@ export function multiplePickAllowed(): boolean {
   return multiplePick;
 }
 
+// Home Assistant stores a care photo at most this many pixels on its longer
+// side (CARE_PHOTO_LARGE_SIZE in const.py); the crop editor shows the size a
+// photo is stored at.
+export const CARE_PHOTO_STORED_SIZE = 1600;
+
 // Whether the screen has no hover, as on phones and tablets: picked photos
 // then open in a review first, where each can be cropped. With a mouse they
 // go straight into the form, with a crop button that shows on hover.

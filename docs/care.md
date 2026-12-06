@@ -48,8 +48,8 @@ Home Assistant and says when one is reached.
   left. In the editor the frame stays in place: pinch or use the mouse wheel to zoom the photo,
   drag it to move it, and drag a corner to resize the frame. **Free**, **1:1**, **4:3** and
   **3:4** set the frame's shape, the rotate button turns the photo a quarter, and **Reset** shows
-  the whole photo again. Next to **Apply** the editor shows the largest size the result can
-  have; a very detailed photo may be uploaded smaller to stay within 950 KB. With the keyboard,
+  the whole photo again. Next to **Apply** the editor shows the size the photo is stored at:
+  the cut-out, at most 1,600 pixels on its longer side. With the keyboard,
   the arrow keys move the frame or a selected corner (with Shift in larger steps), plus and
   minus zoom, and **Esc** cancels. The crop is cut from the original photo in the browser, so it
   is as sharp as the original allows; until it is ready the photo shows a seedling and **Record

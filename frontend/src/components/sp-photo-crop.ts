@@ -2,7 +2,7 @@ import { LitElement, css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import { ENGLISH } from "../localize.js";
 import type { Localizer, MessageKey } from "../localize.js";
-import { IMAGE_MAX_DIMENSION } from "../image.js";
+import { CARE_PHOTO_STORED_SIZE } from "../care-photos.js";
 import type { WorkingCopy } from "../image.js";
 import {
   CORNERS, CROP_ASPECTS, aspectRatio, cornerByKey, cropFor, fitView, frameOf, isWhole, keyStep, moved, outputSize, placement, resized,
@@ -92,6 +92,7 @@ export class SpPhotoCrop extends LitElement {
     .hint { margin: 0; text-align: center; color: var(--ed-muted); font-size: 12.5px; }
     .actions { display: flex; align-items: center; gap: 12px; }
     .result { flex: 1; min-width: 0; display: grid; text-align: center; line-height: 1.35; color: var(--ed-muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+    .result span { white-space: nowrap; }
     .apply { min-height: 44px; padding: 0 20px; border-radius: 22px; border: 0; background: var(--ed-accent); color: var(--ed-accent-fg); font-weight: 700; cursor: pointer; }
     .apply:focus-visible { outline-color: #fff; outline-offset: 3px; }
     /* A phone held sideways: the photo on the left, the controls in a column on the right. */
@@ -217,7 +218,8 @@ export class SpPhotoCrop extends LitElement {
     const state = this._state ?? wholeState(this._size);
     const crop = cropFor(state, this._size);
     const original = this.work?.original ?? this._size;
-    const out = outputSize(crop, original, IMAGE_MAX_DIMENSION);
+    // The size Home Assistant stores the photo at.
+    const out = outputSize(crop, original, CARE_PHOTO_STORED_SIZE);
     return { crop, ...out, whole: isWhole(state, this._size) };
   }
 

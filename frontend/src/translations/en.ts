@@ -1476,7 +1476,7 @@ export const en = {
   "photo_crop.hint_mouse": "Drag the corners · mouse wheel or trackpad pinch zooms · drag the photo to move it",
   "photo_crop.result": "Cropped",
   "photo_crop.result_whole": "Whole photo",
-  "photo_crop.size": "up to {width} × {height} px",
+  "photo_crop.size": "{width} × {height} px",
   "photo_crop.live": "Crop area {width} × {height} pixels, {left} from left, {top} from top",
   "photo_crop.live_rotated": "Rotated {degrees} degrees",
   "care.confirm_delete_photos_one": "Delete this {kind} record and its photo? This cannot be undone.",

@@ -1477,7 +1477,7 @@ export const de: Catalog = {
   "photo_crop.hint_mouse": "Ecken ziehen · Mausrad oder Trackpad-Zoom zoomt · Foto ziehen verschiebt es",
   "photo_crop.result": "Ausschnitt",
   "photo_crop.result_whole": "Ganzes Foto",
-  "photo_crop.size": "bis zu {width} × {height} px",
+  "photo_crop.size": "{width} × {height} px",
   "photo_crop.live": "Ausschnitt {width} × {height} Pixel, {left} von links, {top} von oben",
   "photo_crop.live_rotated": "Um {degrees} Grad gedreht",
   "care.confirm_delete_photos_one": "Diesen Eintrag „{kind}“ und sein Foto löschen? Dies kann nicht rückgängig gemacht werden.",
