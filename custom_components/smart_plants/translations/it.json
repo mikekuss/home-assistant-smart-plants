@@ -13,14 +13,14 @@
     "step": {
       "user": {
         "title": "Configura Smart Plants",
-        "description": "OpenPlantBook è facoltativo e viene usato direttamente tramite la sua API. Ti servono un account OpenPlantBook e delle credenziali client. [Ottieni le credenziali API di OpenPlantBook]({openplantbook_credentials_url}). Non installare l'integrazione OpenPlantBook di Home Assistant, che è separata. Puoi gestire le piante a mano anche senza credenziali.",
+        "description": "OpenPlantBook è facoltativo. [Ottieni le credenziali API di OpenPlantBook]({openplantbook_credentials_url})",
         "data": {
           "openplantbook_enabled": "Usa OpenPlantBook",
           "openplantbook_client_id": "ID client di OpenPlantBook",
           "openplantbook_client_secret": "Segreto client di OpenPlantBook"
         },
         "data_description": {
-          "openplantbook_enabled": "Cerca su OpenPlantBook la specie di una pianta e usa il suo intervallo di umidità del terreno. Smart Plants funziona anche senza.",
+          "openplantbook_enabled": "Cerca su OpenPlantBook la specie di una pianta e usa il suo intervallo di umidità del terreno.",
           "openplantbook_client_id": "L'ID client delle tue credenziali API di OpenPlantBook.",
           "openplantbook_client_secret": "Il segreto client che corrisponde all'ID client."
         }
@@ -34,7 +34,7 @@
           "openplantbook_client_secret": "Segreto client di OpenPlantBook"
         },
         "data_description": {
-          "openplantbook_enabled": "Cerca su OpenPlantBook la specie di una pianta e usa il suo intervallo di umidità del terreno. Smart Plants funziona anche senza.",
+          "openplantbook_enabled": "Cerca su OpenPlantBook la specie di una pianta e usa il suo intervallo di umidità del terreno.",
           "openplantbook_client_id": "L'ID client delle tue credenziali API di OpenPlantBook.",
           "openplantbook_client_secret": "Il segreto client che corrisponde all'ID client."
         }
@@ -59,13 +59,10 @@
           "openplantbook_client_secret": "Segreto client di OpenPlantBook"
         },
         "data_description": {
-          "preserve_inventory_on_removal": "Se è disattivata, eliminando l'integrazione Smart Plants elimini per sempre anche tutte le piante, il loro registro delle cure e le foto. Attivala prima di eliminare l'integrazione se pensi di reinstallarla.",
-          "forecast_refresh_minutes": "Ogni quanto Smart Plants scarica le previsioni di un'entità meteo seguita da un'attività basata sulle previsioni, da 15 a 180 minuti. Quando l'entità meteo cambia, le previsioni vengono comunque scaricate di nuovo, al massimo una volta ogni 5 minuti.",
-          "openplantbook_enabled": "Cerca su OpenPlantBook la specie di una pianta e usa il suo intervallo di umidità del terreno. Smart Plants funziona anche senza.",
-          "openplantbook_client_id": "L'ID client delle tue credenziali API di OpenPlantBook.",
-          "openplantbook_client_secret": "Il segreto client che corrisponde all'ID client. Il segreto salvato non viene mai mostrato: lascia il campo vuoto per conservarlo."
+          "openplantbook_enabled": "Cerca su OpenPlantBook la specie di una pianta e usa il suo intervallo di umidità del terreno.",
+          "openplantbook_client_id": "L'ID client delle tue credenziali API di OpenPlantBook."
         },
-        "description": "Le credenziali API di OpenPlantBook sono facoltative. Crea un account e delle credenziali client. [Ottieni le credenziali API di OpenPlantBook]({openplantbook_credentials_url}). Smart Plants si collega direttamente: l'integrazione OpenPlantBook di Home Assistant, che è separata, non serve. Gli errori del fornitore non bloccano mai le piante salvate in locale."
+        "description": "OpenPlantBook è facoltativo. [Ottieni le credenziali API di OpenPlantBook]({openplantbook_credentials_url})"
       }
     }
   },
@@ -631,11 +628,9 @@
   "services": {
     "log_care": {
       "name": "Registra cura",
-      "description": "Registra una cura per le piante di Smart Plants o segna come fatte delle attività di cura. Scegli una pianta o una delle sue entità per registrare una cura per la pianta, oppure l'entità di un'attività di cura per segnare come fatta quell'attività. Registrare un'annaffiatura tiene anche spenti «Da annaffiare» e «Troppo bagnata» per 24 ore.",
       "fields": {
         "kind": {
-          "name": "Tipo di cura",
-          "description": "Che cosa è stato fatto. Obbligatorio se scegli una pianta o una delle sue entità. Se scegli un'attività di cura puoi lasciarlo vuoto; se lo imposti, deve corrispondere all'attività."
+          "name": "Tipo di cura"
         },
         "occurred_at": {
           "name": "Data e ora",
@@ -643,17 +638,15 @@
         },
         "note": {
           "name": "Nota",
-          "description": "Nota facoltativa, fino a 500 caratteri. Obbligatoria per il tipo di cura «Nota»."
+          "description": "Obbligatoria per il tipo di cura «Nota»."
         }
       }
     },
     "skip_care_task": {
-      "name": "Salta attività di cura",
-      "description": "Salta la scadenza attuale delle attività di cura di Smart Plants. L'attività torna da fare alla prossima data programmata. Le attività di cura che seguono la lettura di un sensore non si possono saltare."
+      "name": "Salta attività di cura"
     },
     "snooze": {
       "name": "Pausa avvisi",
-      "description": "Mette in pausa gli avvisi delle piante di Smart Plants, per esempio durante una vacanza. Le entità mantengono il loro stato reale; si attiva il loro attributo «Avvisi in pausa», così le automazioni possono restare in silenzio. Una nuova pausa sostituisce la fine di quella in corso. Scegli l'entità «Tutte le piante» per mettere in pausa ogni pianta attiva; una pianta già in pausa più a lungo mantiene la sua fine. La pausa finisce da sola.",
       "fields": {
         "duration": {
           "name": "Durata",
@@ -678,12 +671,10 @@
           "description": "Che cosa elenca il resoconto. I problemi sono tutti i problemi tranne «Da annaffiare»."
         },
         "include_snoozed": {
-          "name": "Includi le piante con avvisi in pausa",
-          "description": "Elenca anche le piante con gli avvisi in pausa, segnalandole come tali."
+          "name": "Includi le piante con avvisi in pausa"
         },
         "language": {
-          "name": "Lingua",
-          "description": "Lingua del titolo e del messaggio. Sono supportati inglese, tedesco e italiano; le altre lingue usano l'inglese. Senza una lingua, il resoconto usa la lingua del sistema."
+          "name": "Lingua"
         }
       }
     }
@@ -804,7 +795,6 @@
   "triggers": {
     "needs_water": {
       "name": "Pianta da annaffiare",
-      "description": "Si attiva quando una o più piante diventano da annaffiare. Per le piante con gli avvisi in pausa si attiva alla fine della pausa. Senza un obiettivo, controlla tutte le piante.",
       "fields": {
         "behavior": {
           "name": "Attiva quando"

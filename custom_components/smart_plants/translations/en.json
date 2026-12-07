@@ -13,14 +13,14 @@
     "step": {
       "user": {
         "title": "Set up Smart Plants",
-        "description": "OpenPlantBook is optional and uses its API directly. You need an OpenPlantBook account and client credentials. [Get OpenPlantBook API credentials]({openplantbook_credentials_url}). Do not install the separate Home Assistant OpenPlantBook integration. Manual plant management works without credentials.",
+        "description": "OpenPlantBook is optional and needs API credentials. [Get OpenPlantBook API credentials]({openplantbook_credentials_url})",
         "data": {
           "openplantbook_enabled": "Use OpenPlantBook",
           "openplantbook_client_id": "OpenPlantBook client ID",
           "openplantbook_client_secret": "OpenPlantBook client secret"
         },
         "data_description": {
-          "openplantbook_enabled": "Search OpenPlantBook for a plant's species and use its moisture range. Smart Plants works without it.",
+          "openplantbook_enabled": "Search for a plant's species and use its moisture range.",
           "openplantbook_client_id": "The client ID of your OpenPlantBook API credentials.",
           "openplantbook_client_secret": "The client secret that belongs to the client ID."
         }
@@ -34,7 +34,7 @@
           "openplantbook_client_secret": "OpenPlantBook client secret"
         },
         "data_description": {
-          "openplantbook_enabled": "Search OpenPlantBook for a plant's species and use its moisture range. Smart Plants works without it.",
+          "openplantbook_enabled": "Search for a plant's species and use its moisture range.",
           "openplantbook_client_id": "The client ID of your OpenPlantBook API credentials.",
           "openplantbook_client_secret": "The client secret that belongs to the client ID."
         }
@@ -59,13 +59,13 @@
           "openplantbook_client_secret": "OpenPlantBook client secret"
         },
         "data_description": {
-          "preserve_inventory_on_removal": "When this is off, deleting the Smart Plants integration also deletes all plants, their care history and photos for good. Turn it on before you delete the integration if you might reinstall it.",
-          "forecast_refresh_minutes": "How often Smart Plants fetches the forecast of a weather entity that a forecast reading task watches, from 15 to 180 minutes. A change of the weather entity still fetches it again, at most once every 5 minutes.",
-          "openplantbook_enabled": "Search OpenPlantBook for a plant's species and use its moisture range. Smart Plants works without it.",
+          "preserve_inventory_on_removal": "If off, removing the integration deletes all plants, care history and photos.",
+          "forecast_refresh_minutes": "How often care tasks with a weather forecast fetch it.",
+          "openplantbook_enabled": "Search for a plant's species and use its moisture range.",
           "openplantbook_client_id": "The client ID of your OpenPlantBook API credentials.",
-          "openplantbook_client_secret": "The client secret that belongs to the client ID. The stored secret is never shown; leave the field empty to keep it."
+          "openplantbook_client_secret": "Leave empty to keep the stored secret."
         },
-        "description": "OpenPlantBook API credentials are optional. Create an account and client credentials. [Get OpenPlantBook API credentials]({openplantbook_credentials_url}). Smart Plants connects directly; the separate Home Assistant OpenPlantBook integration is not required. Provider failures never disable local inventory."
+        "description": "OpenPlantBook is optional and needs API credentials. [Get OpenPlantBook API credentials]({openplantbook_credentials_url})"
       }
     }
   },
@@ -771,11 +771,11 @@
   "services": {
     "log_care": {
       "name": "Log care",
-      "description": "Logs care for Smart Plants plants or marks care tasks as done. Target a plant or one of its entities to log care for the plant, or a care task entity to mark that task as done. Logging watering also keeps Needs water and Too wet off for 24 hours.",
+      "description": "Logs care for a plant or marks a care task as done.",
       "fields": {
         "kind": {
           "name": "Care type",
-          "description": "What was done. Required when you target a plant or one of its entities. When you target a care task, it can be left empty; if set, it must match the task."
+          "description": "What was done. Optional for care tasks."
         },
         "occurred_at": {
           "name": "Time",
@@ -783,17 +783,17 @@
         },
         "note": {
           "name": "Note",
-          "description": "Optional note, up to 500 characters. Required for the Note care type."
+          "description": "Required for the Note care type."
         }
       }
     },
     "skip_care_task": {
       "name": "Skip care task",
-      "description": "Skips the current occurrence of Smart Plants care tasks. The task becomes due again on its next scheduled date. Care tasks that follow a sensor reading cannot be skipped."
+      "description": "Skips the current due date of a care task."
     },
     "snooze": {
       "name": "Snooze alerts",
-      "description": "Snoozes the alerts of Smart Plants plants, for example during a vacation. Entities keep their real states; their Snoozed attribute turns on so automations can stay quiet. Snoozing again replaces the end. Target the All plants entity to snooze every active plant; a plant already snoozed longer keeps its end. The snooze ends by itself.",
+      "description": "Snoozes plant alerts, for example during a vacation. Target All plants to snooze every plant.",
       "fields": {
         "duration": {
           "name": "Duration",
@@ -819,11 +819,11 @@
         },
         "include_snoozed": {
           "name": "Include snoozed plants",
-          "description": "Also list plants whose alerts are snoozed, marked as snoozed."
+          "description": "Also list snoozed plants."
         },
         "language": {
           "name": "Language",
-          "description": "Language of the title and message. English, German and Italian are supported; other languages use English. Without a language, the report uses the system language."
+          "description": "Language of the title and message. Defaults to the system language."
         }
       }
     }
@@ -947,7 +947,7 @@
   "triggers": {
     "needs_water": {
       "name": "Plant needs water",
-      "description": "Triggers when one or more plants start to need water. Snoozed plants trigger when the snooze ends. Without a target, it watches all plants.",
+      "description": "Triggers when a plant starts to need water.",
       "fields": {
         "behavior": {
           "name": "Trigger when"
