@@ -102,7 +102,7 @@ test("single active editor: switching with unsaved changes prompts", async ({ pa
   await openSensors(page);
   await roleRow(page, "Temperature").locator("button.source-toggle").click();
   const editor = page.locator("smart-plants-panel div#temperature-sources-editor");
-  await editor.getByLabel("Not updating after (seconds, 60–604800)", { exact: true }).fill("3600");
+  await editor.getByLabel("Not updating after (s)", { exact: true }).fill("3600");
   await roleRow(page, "Humidity").locator("button.source-toggle").click();
   const alert = page.locator("smart-plants-panel #detail-panel > div.notice[role='alert']");
   await expect(alert).toBeVisible();

@@ -148,7 +148,7 @@ describe("notifications page and dialog", () => {
     expect(onPage(el, ".existing")).toHaveLength(0);
     const empty = onPage(el, ".notify-empty")[0]!;
     expect(empty.querySelector("h2")!.textContent).toBe("No notifications yet");
-    expect(empty.textContent).toContain("a daily report or a message as soon as a plant needs water");
+    expect(empty.textContent).toContain("Get a daily report or a message when a plant needs water.");
     const offer = pageButton(el, "Set one up");
     offer.click(); await settle(el); await settle(dialogElement(el)!); await settle(dialogElement(el)!);
     expect(dialog(el)!.open).toBe(true);

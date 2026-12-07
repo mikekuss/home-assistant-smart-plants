@@ -112,9 +112,9 @@ Open the plant's **Sensors** tab.
   only**, **Average**, **Lowest** or **Highest**), the **Main sensor**, and **Not updating
   after** in seconds.
 
-The picker shows sensors whose device class and unit fit the reading. Tick **Show all sensors,
-including ones that don't look like a match** for others, or type an entity ID and press
-Enter for a sensor that is unavailable right now. A reading takes up to 32 sensors.
+The picker shows sensors whose device class and unit fit the reading. Tick **Show all sensors** for
+others, or type an entity ID under **Entity ID** and press Enter for a sensor that is
+unavailable right now. A reading takes up to 32 sensors.
 
 [Sensors and health](sensors-and-health.md) explains units, combining and staleness.
 
@@ -126,8 +126,8 @@ Open the plant's **Settings** tab.
   field empty for the default, or select **Reset to defaults**. Then select **Save targets**.
   The values are whole numbers from 1 to 99, at least 4 apart.
 - **Other targets** lists the other checks, such as *Temperature stress*. Select **Edit
-  thresholds**, change the values and select **Save thresholds**. **Inherit all built-in
-  defaults** resets a check.
+  thresholds**, change the values and select **Save thresholds**. **Reset to defaults**
+  clears every field of a check.
 
 - **Add winter values**, at the end of **Other targets**, sets other thresholds for the rest
   period or dormant storage. See [Winter values](sensors-and-health.md#winter-values).

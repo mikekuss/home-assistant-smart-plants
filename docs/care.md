@@ -123,7 +123,7 @@ of the rise:
   photos stays as it is. **Undo** after such a replacement removes your entry, with the photos
   it took over, and doesn't bring the detected one back, so the plant has no watering logged
   for that time.
-- The care history marks the entry *logged from the soil moisture sensor*. It has no note, and
+- The care history marks the entry *from sensor*. It has no note, and
   its `provenance` is `sensor` in the WebSocket API. Edit or delete it like any other entry.
 - With several sensors, the value can jump without any water when a sensor drops out, comes
   back, is added or is swapped. Smart Plants then starts watching afresh instead of logging a
@@ -140,11 +140,10 @@ decides by default:
 - **Off** for plants that existed before Smart Plants could detect waterings, whatever their
   placement, because it writes to the care history by itself.
 
-To choose for one plant, open **Settings** > **More details** and set **Log waterings from the
-soil moisture sensor** to **On** or **Off**. **Follow placement** goes back to the default and
+To choose for one plant, open **Settings** > **More details** and set **Detect waterings** to
+**On** or **Off**. **Follow placement** goes back to the default and
 says what it means for the plant right now. A retired plant keeps this choice when you restore
-it. The add-plant wizard asks for the placement in its first step, and the info icon below
-**Placement** explains this.
+it. The add-plant wizard asks for the placement in its first step.
 
 Each plant keeps up to 256 entries. Beyond that, Smart Plants removes the oldest watering
 first, then the oldest note, then the oldest entry that isn't the latest of its type. All

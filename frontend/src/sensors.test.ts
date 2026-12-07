@@ -218,9 +218,9 @@ describe("Sensors section", () => {
     const editor = sensorsSection(el).querySelector(`#${role}-sources-editor`)!;
     const picker = editor.querySelector("select")!;
     expect([...picker.options].map(o => o.value)).toEqual(["", ...entities.slice(0, 3).map(e => e.entity_id)]);
-    expect(editor.textContent).toContain("Unexpected metadata");
+    expect(editor.textContent).toContain("Expects device class");
     expect(editor.textContent).toContain("°C / °F / K");
-    expect(editor.textContent!.match(/Unexpected metadata/g)).toHaveLength(1);
+    expect(editor.textContent!.match(/Expects device class/g)).toHaveLength(1);
   });
 
   it("warns about metadata mismatches on an assigned source", async () => {
@@ -228,7 +228,7 @@ describe("Sensors section", () => {
     const plant = withRoles({ conductivity: { sources: [{ entity_id: "sensor.living_temp", registry_id: "reg-temp" }], primary_entity_id: null, aggregation: "primary", stale_after_seconds: 21600 } });
     const { el } = await mountDetail(plant, [tempEntity()], [tempState()]);
     await click(el, "Change fertilizer level sensors");
-    expect(sensorsSection(el).querySelector("#conductivity-sources-editor")!.textContent).toContain("Unexpected metadata");
+    expect(sensorsSection(el).querySelector("#conductivity-sources-editor")!.textContent).toContain("Expects device class");
   });
 
   it.each(["temperature", "moisture"])("leaves Smart Plants' own sensors out of the %s picker, also with all sensors shown", async role => {
@@ -245,7 +245,7 @@ describe("Sensors section", () => {
   it("refuses one of Smart Plants' own sensors typed as an entity ID and says why", async () => {
     const { el } = await mountDetail(withRoles(), [tempEntity(), ...ownEntities()], [tempState(), ...ownStates()]);
     await addSensor(el, "temperature");
-    const input = field(el.shadowRoot!, "Assign an unavailable or unregistered sensor") as HTMLInputElement;
+    const input = field(el.shadowRoot!, "Entity ID") as HTMLInputElement;
     const enter = async (id: string) => {
       input.value = id; input.dispatchEvent(new Event("input", { bubbles: true }));
       input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); await settle(el);

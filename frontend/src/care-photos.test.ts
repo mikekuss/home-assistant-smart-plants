@@ -605,7 +605,7 @@ describe("photos in the care history", () => {
     const panel = await mount(h);
     await click(panel, "Aloe"); await click(panel, "Care");
     await click(panel, "Delete repotting");
-    expect(confirm).toHaveBeenCalledWith("Delete this repotting record and its 3 photos? This cannot be undone.");
+    expect(confirm).toHaveBeenCalledWith("Delete this repotting and its 3 photos? This can't be undone.");
     expect(h.calls.some(c => c.type === "smart_plants/care/delete")).toBe(false);
   });
 

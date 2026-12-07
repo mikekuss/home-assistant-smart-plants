@@ -86,7 +86,7 @@ test("care suggestions are accessible and fill a new task", async ({ page }, inf
   await button(page, "Office Aloe").click();
   await page.getByRole("tab", { name: "Care", exact: true }).click();
   const plan = page.locator("smart-plants-panel .care-plan");
-  await expect(plan).toContainText("They show up as suggestions when you add a task.");
+  await expect(plan).not.toContainText("OpenPlantBook");
   await plan.getByRole("button", { name: "Add task", exact: true }).click();
   const box = dialog(page).locator(".suggestions");
   await expect(box).toContainText("Suggestions for Aloe vera");
@@ -96,7 +96,7 @@ test("care suggestions are accessible and fill a new task", async ({ page }, inf
   await expect(box.locator("q.clamped")).toHaveCount(0);
   await dialogButton(page, "Add Prune task").click();
   await expect(dialog(page).getByRole("textbox", { name: "Instructions (optional)", exact: true })).toHaveValue(/^Remove dead or damaged leaves/);
-  await expect(dialog(page)).toContainText("From OpenPlantBook. Edit the text to make it your own.");
+  await expect(dialog(page)).toContainText("From OpenPlantBook");
   await audit(page, info, "care-task-from-suggestion");
   await dialogButton(page, "Add task").click();
   await expect(dialog(page)).toHaveCount(0);
@@ -108,7 +108,7 @@ test("care suggestions are accessible and fill a new task", async ({ page }, inf
 test("rest period editor sets the months and shows the rest row", async ({ page }, info) => {
   await openCare(page);
   await page.locator("smart-plants-panel .care-plan .card-h ha-dropdown").evaluate(menu => menu.dispatchEvent(new CustomEvent("wa-select", { detail: { item: { value: "rest" } } })));
-  await expect(dialog(page)).toContainText("Watering alerts are not affected.");
+  await expect(dialog(page)).toContainText("Months with little growth, for example winter for outdoor plants.");
   await dialogButton(page, "Save").click();
   await expect(dialog(page)).toContainText("Pick the rest months.");
   await audit(page, info, "rest-editor-error");

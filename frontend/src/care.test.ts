@@ -31,7 +31,7 @@ describe("manual watering", () => {
     const h = harness([structuredClone(sample)], msg => msg.type === "smart_plants/care/list" ? { revision: 1, events: [event], summary: { watering_count: 1, last_watered_at: event.occurred_at, last_watered_local_date: event.local_date } } : undefined);
     const panel = new SmartPlantsPanel(); panel.hass = h.hass; document.body.append(panel);
     await settle(panel); await click(panel, "Aloe"); await click(panel, "Care");
-    expect(panel.shadowRoot?.querySelector(".care-history .li-sub")?.textContent).toContain("logged from the soil moisture sensor");
+    expect(panel.shadowRoot?.querySelector(".care-history .li-sub")?.textContent).toContain("from sensor");
   });
   it("records a dated event, renders history and retains its note across a revision conflict", async () => {
     const plant = structuredClone(sample);

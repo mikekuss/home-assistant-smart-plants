@@ -116,9 +116,7 @@ test("tabs follow the keyboard and every tab passes axe", async ({ page }, info)
   await expand(page, "More details");
   await expect(page.getByLabel("Needs water below", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Too wet above", { exact: true })).toBeVisible();
-  await expect(page.getByRole("combobox", { name: "Log waterings from the soil moisture sensor", exact: true })).toBeVisible();
-  await page.locator("smart-plants-panel").getByText("What placement changes", { exact: true }).click();
-  await expect(page.locator("smart-plants-panel").getByText(/^Placement also decides/)).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Detect waterings", exact: true })).toBeVisible();
   await audit(page, info, "tab-settings-expanded");
 });
 
@@ -144,7 +142,7 @@ test("a stopped moisture sensor raises an alert on the Sensors tab", async ({ pa
   const alert = page.locator("smart-plants-panel .stale-alert");
   await expect(alert).toBeVisible();
   await expect(alert).toContainText("Missing sensor is not reporting.");
-  await expect(alert).toContainText("Check the sensor's battery or connection.");
+  await expect(alert).toContainText("Check its battery or connection.");
   await audit(page, info, "sensors-stale-alert");
 });
 
@@ -222,7 +220,7 @@ test("the history card charts soil moisture with its target range, waterings and
   await expect(card).toContainText("Target: 20–60%");
   await expect(card).toContainText("Watering logged");
   await expect(card.locator("sp-history-chart line.marker")).toHaveCount(1);
-  await expect(card.locator(".history-rate")).toHaveText(/Dropping about 2\.9% per day since the last watering\. At this rate it reaches the minimum of 20% in about 7 days\./);
+  await expect(card.locator(".history-rate")).toHaveText(/Dropping about 2\.9% per day\. Reaches 20% in about 7 days\./);
   await expect(card.getByRole("group", { name: "Reading" })).toHaveCount(0);
   await audit(page, info, "history-chart");
 
@@ -256,7 +254,7 @@ test("the history card explains a missing recorder and stays out of plants witho
   await page.evaluate(() => { (window as unknown as { __smartPlantsHarness: { failures: Record<string, string> } }).__smartPlantsHarness.failures["recorder/statistics_during_period"] = "unknown_command"; });
   await button(page, "Office Aloe").click();
   const card = page.locator("smart-plants-panel .history-card");
-  await expect(card).toContainText("History is not available because Home Assistant's Recorder is not running.");
+  await expect(card).toContainText("History needs the Recorder integration.");
   await expect(card.getByRole("button", { name: "Open in Home Assistant" })).toHaveCount(0);
   await audit(page, info, "history-unavailable");
 });

@@ -25,6 +25,8 @@ function choosePhoto(el: SmartPlantsPanel): void {
 }
 // The dialog's Cancel button; the Settings rows have their own Cancel buttons.
 function dialogCancel(el: SmartPlantsPanel): HTMLButtonElement { return el.shadowRoot!.querySelector<HTMLButtonElement>("dialog .actions button")!; }
+// The confirm button of the open dialog, which can share its name with the button that opened it.
+function dialogConfirm(el: SmartPlantsPanel): HTMLButtonElement { return el.shadowRoot!.querySelector<HTMLButtonElement>("dialog .actions button.primary")!; }
 async function cancelDialog(el: SmartPlantsPanel): Promise<void> { dialogCancel(el).click(); await settle(el); }
 // Opens the soil moisture sensor list (pick) or how its sensors combine.
 async function openMoisture(el: SmartPlantsPanel, mode: "pick" | "combine"): Promise<void> {
@@ -247,7 +249,7 @@ describe("detail saves and conflict review", () => {
       return undefined;
     });
     const el = await detail(h.hass, "Sensors");
-    await openMoisture(el, "combine"); await fill(el, "Not updating after (seconds, 60–604800)", "3600");
+    await openMoisture(el, "combine"); await fill(el, "Not updating after (s)", "3600");
     await click(el, "Settings"); await fill(el, "Ideal", "40"); await click(el, "Save targets");
     expect(h.calls.filter(c => c.type === "smart_plants/moisture/configure")).toHaveLength(1);
     expect(plant.roles.moisture.sources).toEqual([missing]); expect(plant.revision).toBe(2);
@@ -255,9 +257,9 @@ describe("detail saves and conflict review", () => {
     await click(el, "Refresh");
     expect(field(el.shadowRoot!, "Ideal").value).toBe("40");
     await click(el, "Sensors"); await openMoisture(el, "combine");
-    expect(field(el.shadowRoot!, "Not updating after (seconds, 60–604800)").value).toBe("3600");
+    expect(field(el.shadowRoot!, "Not updating after (s)").value).toBe("3600");
     await openMoisture(el, "pick");
-    expect(el.shadowRoot?.textContent).toContain("Missing registered sensor");
+    expect(el.shadowRoot?.textContent).toContain("Sensor missing. Replace it.");
     expect(el.shadowRoot?.querySelector('a[href="/config/repairs"]')).not.toBeNull();
     // Troubleshooting shows the evaluation that found no current reading.
     expect(el.shadowRoot?.querySelector("dl.moisture-evaluation")?.textContent).toContain("Assigned registered source is missing.");
@@ -274,7 +276,7 @@ describe("detail saves and conflict review", () => {
   });
   it("saves identity, taxonomy and native area independently with revisions", async () => {
     const h = harness(); const el = await detail(h.hass);
-    await fill(el, "Name", "Renamed"); await fill(el, "Placement", "balcony"); await click(el, "Save placement and date");
+    await fill(el, "Name", "Renamed"); await fill(el, "Placement", "balcony"); await click(el, "Save details");
     expect(h.calls.find(c => c.type === "smart_plants/plants/update")).toEqual({ type: "smart_plants/plants/update", plant_id: sample.id, expected_revision: 1, name: "Renamed", acquired_at: null, placement: { mode: "balcony", exposure: null, rain_exposure: null, container: null }, watering_detection: null });
     await fill(el, "Category", "succulent"); await fill(el, "Tags (comma-separated)", "pot, pot, terrace"); await click(el, "Save category and tags");
     expect(h.calls.filter(c => c.type === "smart_plants/plants/update").at(-1)).toEqual({ type: "smart_plants/plants/update", plant_id: sample.id, expected_revision: 1, category: "succulent", tags: ["pot", "terrace"] });
@@ -284,33 +286,29 @@ describe("detail saves and conflict review", () => {
   });
   it("sets per plant whether waterings are logged from the soil sensor", async () => {
     const h = harness(); const el = await detail(h.hass);
-    const detection = () => field(el.shadowRoot!, "Log waterings from the soil moisture sensor") as HTMLSelectElement;
+    const detection = () => field(el.shadowRoot!, "Detect waterings") as HTMLSelectElement;
     const follow = () => [...detection().options].find(o => o.value === "")!.textContent;
     // Without a placement the plant follows it, which means off.
     expect(detection().value).toBe(""); expect(follow()).toBe("Follow placement (off)");
     await fill(el, "Placement", "indoor"); expect(follow()).toBe("Follow placement (on)");
-    await fill(el, "Placement", "outdoor"); await fill(el, "Log waterings from the soil moisture sensor", "on");
-    await click(el, "Save placement and date");
+    await fill(el, "Placement", "outdoor"); await fill(el, "Detect waterings", "on");
+    await click(el, "Save details");
     expect(h.calls.find(c => c.type === "smart_plants/plants/update")).toMatchObject({ placement: { mode: "outdoor" }, watering_detection: true });
-    // The info icon under Placement explains what it changes.
-    const tip = el.shadowRoot!.querySelector<HTMLDetailsElement>("details.info-tip")!;
-    expect(tip.querySelector("summary")?.textContent).toContain("What placement changes");
-    expect(tip.querySelector("p")?.textContent).toContain("Indoors and in a greenhouse it does.");
     document.body.replaceChildren();
     const off = await detail(harness([{ ...sample, watering_detection: false }]).hass);
     // happy-dom doesn't apply a `selected` attribute set after the option is
     // inserted, which browsers do, so check the attribute the panel renders.
-    expect(field(off.shadowRoot!, "Log waterings from the soil moisture sensor").querySelector("option[selected]")?.getAttribute("value")).toBe("off");
+    expect(field(off.shadowRoot!, "Detect waterings").querySelector("option[selected]")?.getAttribute("value")).toBe("off");
   });
   it("keeps an unsaved watering detection choice when the plant changes elsewhere, and lists it in a conflict", async () => {
     let current = structuredClone(sample);
     const h = harness([sample], msg => msg.type === "smart_plants/plants/list" ? { plants: [current] } : undefined);
     const el = await detail(h.hass);
-    await fill(el, "Log waterings from the soil moisture sensor", "off");
+    await fill(el, "Detect waterings", "off");
     // A watering logged elsewhere updates the record; the choice stays.
     current = { ...current, revision: 2, watering_detection: null };
     h.events.get("disconnected")!(); h.events.get("ready")!(); await settle(el);
-    expect(field(el.shadowRoot!, "Log waterings from the soil moisture sensor").value).toBe("off");
+    expect(field(el.shadowRoot!, "Detect waterings").value).toBe("off");
     document.body.replaceChildren();
     let plant = { ...structuredClone(sample), watering_detection: null as boolean | null }; const writes: Record<string, unknown>[] = [];
     const h2 = harness([plant], msg => {
@@ -339,7 +337,7 @@ describe("detail saves and conflict review", () => {
     const dated = { ...sample, acquired_at: "2024-03-01" };
     const h = harness([dated]); const el = await detail(h.hass);
     expect(field(el.shadowRoot!, "Date acquired (optional)").value).toBe("2024-03-01");
-    await fill(el, "Name", "Renamed"); await click(el, "Save placement and date");
+    await fill(el, "Name", "Renamed"); await click(el, "Save details");
     expect(h.calls.find(c => c.type === "smart_plants/plants/update")).toMatchObject({ name: "Renamed", acquired_at: "2024-03-01T00:00:00.000Z" });
   });
   it("refreshes conflicts, explains changed fields, retains dirty fields and requires explicit review/reapply", async () => {
@@ -373,7 +371,7 @@ describe("detail saves and conflict review", () => {
     let area = "kitchen";
     const h = harness([sample], msg => msg.type === "config/device_registry/list" ? [{ id: "device", area_id: area, identifiers: [["smart_plants", sample.id]] }] : undefined); const el = await detail(h.hass);
     expect(field(el.shadowRoot!, "Home Assistant area").value).toBe("kitchen"); area = "garden"; await click(el, "Refresh");
-    expect(el.shadowRoot?.textContent).toContain("Garden · also sets the device area"); expect(el.shadowRoot?.textContent).toContain("area changed"); expect(h.calls.some(c => c.type === "smart_plants/plants/set_area")).toBe(false);
+    expect(el.shadowRoot?.textContent).toContain("Garden"); expect(el.shadowRoot?.textContent).toContain("area changed"); expect(h.calls.some(c => c.type === "smart_plants/plants/set_area")).toBe(false);
   });
   it("fails closed for absent or malformed optional moisture roles", async () => {
     for (const roles of [undefined, { moisture: null }, { moisture: { ...role, threshold_overrides: { min: false, target: null, max: null } } }]) {
@@ -392,13 +390,13 @@ describe("detail saves and conflict review", () => {
     }); const el = await detail(h.hass, "Sensors"); await openMoisture(el, "pick");
     const options = () => [...(field(el.shadowRoot!, "Add moisture sensor") as HTMLSelectElement).options].map(o => o.value);
     expect(options()).toContain("sensor.soil"); expect(options()).not.toContain("sensor.odd");
-    const all = field(el.shadowRoot!, "Show all sensors, including ones that don't look like a match") as HTMLInputElement; all.checked = true; all.dispatchEvent(new Event("change")); await settle(el); expect(options()).toContain("sensor.odd");
-    await fill(el, "Add moisture sensor", "sensor.odd"); expect(el.shadowRoot?.textContent).toContain("Unexpected metadata");
+    const all = field(el.shadowRoot!, "Show all sensors") as HTMLInputElement; all.checked = true; all.dispatchEvent(new Event("change")); await settle(el); expect(options()).toContain("sensor.odd");
+    await fill(el, "Add moisture sensor", "sensor.odd"); expect(el.shadowRoot?.textContent).toContain("Expects a value in %");
     await fill(el, "Add moisture sensor", "sensor.soil");
     // The first sensor added to an empty reading is its main sensor.
     await openMoisture(el, "combine"); expect(field(el.shadowRoot!, "Main sensor").value).toBe("sensor.odd");
     expect([...(field(el.shadowRoot!, "Main sensor") as HTMLSelectElement).options].map(o => o.textContent)).toEqual(["None", "sensor.odd", "Soil probe · sensor.soil"]);
-    await fill(el, "Main sensor", "sensor.soil"); await fill(el, "Combine readings", "average"); await fill(el, "Not updating after (seconds, 60–604800)", "3600");
+    await fill(el, "Main sensor", "sensor.soil"); await fill(el, "Combine readings", "average"); await fill(el, "Not updating after (s)", "3600");
     await click(el, "Settings"); await fill(el, "Ideal", "40"); await click(el, "Save targets");
     expect(h.calls.find(c => c.type === "smart_plants/moisture/configure")).toEqual({ type: "smart_plants/moisture/configure", plant_id: sample.id, expected_revision: 1, moisture: { sources: [{ entity_id: "sensor.odd", registry_id: "uuid-2" }, { entity_id: "sensor.soil", registry_id: "uuid-1" }], primary_entity_id: "sensor.soil", aggregation: "average", stale_after_seconds: 3600, threshold_overrides: { min: null, target: 40, max: null } } });
   });
@@ -428,7 +426,7 @@ describe("detail saves and conflict review", () => {
   it("preserves removed UUID identity despite reused entity ID and links repairs; renames resolve by UUID", async () => {
     const plant = { ...sample, roles: { moisture: { ...role, sources: [{ entity_id: "sensor.soil", registry_id: "gone" }, { entity_id: "sensor.old", registry_id: "uuid-renamed" }], primary_entity_id: "sensor.old" } } };
     const h = harness([plant], msg => msg.type === "config/entity_registry/list" ? [entity, { ...entity, id: "uuid-renamed", entity_id: "sensor.renamed" }] : undefined); const el = await detail(h.hass, "Sensors"); await openMoisture(el, "pick");
-    expect(el.shadowRoot?.textContent).toContain("Missing registered sensor"); expect(el.shadowRoot?.querySelector('a[href="/config/repairs"]')).not.toBeNull(); expect(el.shadowRoot?.textContent).toContain("sensor.renamed");
+    expect(el.shadowRoot?.textContent).toContain("Sensor missing. Replace it."); expect(el.shadowRoot?.querySelector('a[href="/config/repairs"]')).not.toBeNull(); expect(el.shadowRoot?.textContent).toContain("sensor.renamed");
     await click(el, "Remove sensor.soil"); await click(el, "Save soil moisture sensors");
     expect(h.calls.find(c => c.type === "smart_plants/moisture/configure")).toMatchObject({ moisture: { sources: [{ entity_id: "sensor.renamed", registry_id: "uuid-renamed" }], primary_entity_id: "sensor.renamed" } });
   });
@@ -458,7 +456,7 @@ describe("reviewed species and accessible destructive actions", () => {
   });
   it("contains dialog keyboard focus, handles Escape/cancel and restores the trigger", async () => {
     const h = harness(); const el = await detail(h.hass); const trigger = button(el.shadowRoot!, "Delete"); trigger.focus(); await click(el, "Delete");
-    const dialog = el.shadowRoot!.querySelector("dialog")!; const cancel = dialogCancel(el); const confirm = button(el.shadowRoot!, "Permanently delete plant");
+    const dialog = el.shadowRoot!.querySelector("dialog")!; const cancel = dialogCancel(el); const confirm = dialogConfirm(el); expect(confirm.textContent?.trim()).toBe("Delete");
     expect(el.shadowRoot?.activeElement).toBe(cancel); cancel.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true, cancelable: true })); expect(el.shadowRoot?.activeElement).toBe(confirm);
     confirm.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true })); expect(el.shadowRoot?.activeElement).toBe(cancel);
     dialog.dispatchEvent(new Event("cancel", { cancelable: true })); await settle(el); expect(el.shadowRoot?.querySelector("dialog")).toBeNull(); expect(el.shadowRoot?.activeElement).toBe(trigger); expect(h.calls.some(c => c.type === "smart_plants/plants/delete")).toBe(false);
@@ -471,7 +469,7 @@ describe("reviewed species and accessible destructive actions", () => {
       if (msg.type === "smart_plants/plants/reenable") { plant = { ...plant, revision: 3, lifecycle_state: "active" }; return { plant }; }
       if (msg.type === "smart_plants/plants/delete") { deleted = true; return {}; }
       return undefined;
-    }); const el = await detail(h.hass); await click(el, "Pause"); await click(el, "Resume"); await click(el, "Delete plant"); await click(el, "Permanently delete plant");
+    }); const el = await detail(h.hass); await click(el, "Pause"); await click(el, "Resume"); await click(el, "Delete plant"); dialogConfirm(el).click(); await settle(el);
     expect(h.calls.find(c => c.type === "smart_plants/plants/delete")).toMatchObject({ expected_revision: 3 }); await settle(overviewOf(el)); expect(panelText(el)).toContain("No plants yet");
   });
   it("invalidates a species preview on revision change and never applies a stale token", async () => {

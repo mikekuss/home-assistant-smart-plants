@@ -36,8 +36,8 @@ test("the Automations card lists the plant's automations and those for all plant
   await expect(own.getByRole("link", { name: /^Water reminder for Office Aloe/ })).toHaveAttribute("href", "/config/automation/edit/1761000000101");
   const allPlants = card(page).getByRole("list", { name: "For all plants", exact: true });
   await expect(allPlants.getByRole("listitem").locator(".li-title")).toHaveText(["Smart Plants: plant needs water"]);
-  await expect(card(page)).toContainText("Automations that only use a template, the plant's area or a sensor assigned to the plant aren't listed.");
-  await expect(card(page)).not.toContainText("Pick Smart Plants triggers");
+  await expect(card(page)).not.toContainText("aren't listed");
+  await expect(card(page)).not.toContainText("Use this plant in an automation");
   await expect(card(page).getByRole("link", { name: "Create automation", exact: true })).toBeVisible();
   await audit(page, info, "automations-card");
 
@@ -59,7 +59,7 @@ test("the Automations card lists the plant's automations and those for all plant
 
 test("the Automations card keeps its intro text without automations and speaks German", async ({ page }, info) => {
   await openPlant(page, "?seed");
-  await expect(card(page)).toContainText("Pick Smart Plants triggers such as “Plant needs water” in the automation editor");
+  await expect(card(page)).toContainText("Use this plant in an automation or set up a notification.");
   await expect(card(page).getByRole("list")).toHaveCount(0);
   await expect(card(page).getByRole("link", { name: "Open device", exact: true })).toBeVisible();
 
@@ -67,7 +67,7 @@ test("the Automations card keeps its intro text without automations and speaks G
   const german = card(page, "Automatisierungen");
   await expect(german.getByRole("list", { name: "Automatisierungen", exact: true }).getByRole("listitem").locator(".li-sub")).toHaveText(["Zuletzt ausgeführt gestern", "Noch nie ausgeführt", "Zuletzt ausgeführt vor 20 Minuten", "In YAML definiert · Zuletzt ausgeführt vor 3 Tagen", "Zuletzt ausgeführt vor 2 Stunden"]);
   await expect(german.getByRole("list", { name: "Für alle Pflanzen", exact: true })).toContainText("Smart Plants: plant needs water");
-  await expect(german).toContainText("werden nicht aufgeführt.");
+  await expect(german).not.toContainText("werden nicht aufgeführt.");
   await german.getByRole("button", { name: "Alle anzeigen (7)", exact: true }).click();
   await expect(german.getByRole("link", { name: /^Holiday watering check/ }).locator(".cchip")).toHaveText("Aus");
   await expect(german.getByRole("link", { name: /^Mist on dry air/ }).locator(".cchip")).toHaveText("Nicht verfügbar");

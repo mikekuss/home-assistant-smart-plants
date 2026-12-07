@@ -141,7 +141,7 @@ describe("plant page", () => {
     expect(tabPanel(el).querySelectorAll("ul.list li")).toHaveLength(1);
     expect(button(root(el), "Notes").getAttribute("aria-pressed")).toBe("true");
     await click(el, "Pruning");
-    expect(tabPanel(el).textContent).toContain("No entries of this type yet.");
+    expect(tabPanel(el).textContent).toContain("No entries.");
     expect(root(el).querySelector("#care-form")).toBeNull();
     await click(el, "Log care");
     expect(root(el).querySelector("#care-form select")).not.toBeNull();
@@ -186,9 +186,17 @@ describe("plant page", () => {
     await click(el, "Settings");
     const card = tabPanel(el).querySelector("#targets-heading")!.closest("section")!;
     expect([...card.querySelectorAll("label")].map(l => [...l.childNodes].filter(n => n.nodeType === Node.TEXT_NODE).map(n => n.textContent).join("").trim())).toEqual(["Needs water below", "Ideal", "Too wet above"]);
-    expect(card.textContent).toContain("Values are Smart Plants defaults");
+    expect(card.textContent).not.toContain("Values from the species.");
     expect(tabPanel(el).textContent).toContain("Pause monitoring");
     expect(tabPanel(el).textContent).not.toMatch(/aggregation|lifecycle/i);
+  });
+  it("says when unchanged soil moisture targets come from the species", async () => {
+    const plant = plantWithSensors();
+    const moisture = plant.roles!.moisture!;
+    moisture.threshold_defaults = { ...moisture.threshold_defaults, min: { value: 25, source: "provider", provider: "openplantbook", provider_ref: "aloe" } };
+    const { el } = await mount(plant);
+    await click(el, "Settings");
+    expect(tabPanel(el).querySelector("#targets-heading")!.closest("section")!.textContent).toContain("Values from the species.");
   });
   it("downloads technical diagnostics without the plant name and pauses from the menu", async () => {
     const plant = { ...plantWithSensors(), name: "Private Name" };
@@ -245,7 +253,7 @@ describe("plant history", () => {
     expect(chart.band).toEqual({ min: 20, max: 60, target: 40 });
     expect(chart.summary).toMatch(/^Soil moisture, last 7 days: from /);
     expect(chart.bandLabel).toBe("Target: 20–60%");
-    expect(history(el)!.querySelector(".history-rate")!.textContent).toMatch(/Dropping about 6(\.\d)?% per day since the last watering\. At this rate it reaches the minimum of 20% in about 6 days\./);
+    expect(history(el)!.querySelector(".history-rate")!.textContent).toMatch(/Dropping about 6(\.\d)?% per day\. Reaches 20% in about 6 days\./);
     // One sensor: no reading chips, but the range switch.
     expect(history(el)!.querySelector("[aria-label='Reading']")).toBeNull();
     expect([...history(el)!.querySelectorAll(".seg button")].map(b => b.getAttribute("aria-pressed"))).toEqual(["false", "true", "false", "false"]);
@@ -273,14 +281,14 @@ describe("plant history", () => {
     const noReading = (p: PlantRecord): PlantOverview => ({ ...overviewFor(p), roles: { moisture: { ...overviewFor(p).roles.moisture!, value: null, state: "unavailable" } } });
     const { el, h } = await mount(plant, noReading, msg => msg.type === "config/entity_registry/list" ? registry(plant) : msg.type === "recorder/statistics_during_period" ? reply() : undefined);
     await settle(el);
-    expect(history(el)!.textContent).toContain("Home Assistant has not recorded any values for this period yet.");
+    expect(history(el)!.textContent).toContain("No data for this period.");
     reply = () => Promise.reject({ code: "unknown_command" });
     await click(el, "24 h"); await settle(el);
-    expect(history(el)!.textContent).toContain("History is not available because Home Assistant's Recorder is not running.");
+    expect(history(el)!.textContent).toContain("History needs the Recorder integration.");
     expect(history(el)!.textContent).not.toContain("Open in Home Assistant");
     reply = () => Promise.reject({ code: "home_assistant_error" });
     await click(el, "30 days"); await settle(el);
-    expect(history(el)!.querySelector("[role=alert]")!.textContent).toBe("The history could not be loaded.");
+    expect(history(el)!.querySelector("[role=alert]")!.textContent).toBe("Couldn't load history.");
     reply = () => statistics(moistureId);
     const before = requests(h).length;
     await click(el, "Try again"); await settle(el);
@@ -423,7 +431,7 @@ describe("plant page errors and focus", () => {
     expect(alert?.textContent).toContain("Plant status is unavailable");
     const readings = panel.shadowRoot!.querySelector("section[aria-labelledby=readings-heading]")!;
     // A failed read is no plant without sensors.
-    expect(readings.textContent).toContain("Readings are unavailable");
+    expect(readings.textContent).toContain("Couldn't load readings.");
     expect(readings.textContent).not.toContain("Assign");
     fail = false;
     const retry = [...alert!.querySelectorAll("button")].find(b => b.textContent?.trim() === "Try again")!;

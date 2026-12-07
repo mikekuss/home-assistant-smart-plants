@@ -29,6 +29,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The care form no longer explains under a watering that care entries never operate irrigation;
   the care documentation covers it.
 - **Saved.** at the top of the page goes away after a few seconds.
+- Shorter, plainer texts across the panel and setup.
 
 ### Fixed
 

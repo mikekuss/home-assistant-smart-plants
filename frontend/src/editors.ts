@@ -23,14 +23,10 @@ export function thresholdKeyLabel(l: Localizer, key: typeof keys[number]): strin
 export function areaEditor(l: Localizer, area: string, areas: HAArea[], change: (v: string) => void) {
   return selectField(l, l.t("area.label"), area, [{ value: "", label: l.t("area.none") }, ...(area && !areas.some(a => a.area_id === area) ? [{ value: area, label: l.t("area.missing_option", { area }) }] : []), ...areas.map(a => ({ value: a.area_id, label: a.name }))], change);
 }
-// Info icon that explains what Placement changes besides the description.
-export function placementInfo(l: Localizer, text: string) {
-  return html`<details class="info-tip"><summary><ha-icon aria-hidden="true" icon="mdi:information-outline"></ha-icon>${l.t("placement.info_label")}</summary><p>${text}</p></details>`;
-}
 export function placementEditor(l: Localizer, p: PlantPlacement | null, change: (v: PlantPlacement | null) => void) {
   const patch = (part: Partial<PlantPlacement>) => change({ mode: "indoor", exposure: null, rain_exposure: null, container: null, ...p, ...part });
   const unspecified = l.t("common.not_specified");
-  return html`${selectField(l, l.t("placement.label"), p?.mode ?? "", [{ value: "", label: unspecified }, ...placements.map(v => ({ value: v, label: placementLabel(l, v) }))], v => v ? patch({ mode: v }) : change(null))}${placementInfo(l, l.t("placement.info"))}
+  return html`${selectField(l, l.t("placement.label"), p?.mode ?? "", [{ value: "", label: unspecified }, ...placements.map(v => ({ value: v, label: placementLabel(l, v) }))], v => v ? patch({ mode: v }) : change(null))}
     ${p ? html`${selectField(l, l.t("exposure.label"), p.exposure ?? "", ["", "full_sun", "partial_sun", "shade"].map(v => ({ value: v, label: v ? exposureLabel(l, v) : unspecified })), v => patch({ exposure: v || null }))}
     ${selectField(l, l.t("rain_exposure.label"), p.rain_exposure ?? "", ["", "none", "partial", "full"].map(v => ({ value: v, label: v ? rainExposureLabel(l, v) : unspecified })), v => patch({ rain_exposure: v || null }))}
     ${selectField(l, l.t("container.label"), p.container === null ? "" : String(p.container), [{ value: "", label: unspecified }, { value: "true", label: l.t("container.in_container") }, { value: "false", label: l.t("container.in_ground") }], v => patch({ container: v === "" ? null : v === "true" }))}` : nothing}`;
@@ -40,12 +36,12 @@ export function placementEditor(l: Localizer, p: PlantPlacement | null, change: 
 export function wateringDetectionEditor(l: Localizer, choice: boolean | null, placement: PlantPlacement | null, change: (v: boolean | null) => void) {
   const current = choice === null ? "" : choice ? "on" : "off";
   const follow = detectsWaterings(null, placement) ? l.t("watering_detection.follow_on") : l.t("watering_detection.follow_off");
-  return html`${selectField(l, l.t("watering_detection.label"), current, [{ value: "", label: follow }, { value: "on", label: l.t("watering_detection.on") }, { value: "off", label: l.t("watering_detection.off") }], v => change(v === "" ? null : v === "on"))}
-    <p class="small muted">${l.t("watering_detection.hint")}</p>`;
+  return html`${selectField(l, l.t("watering_detection.label"), current, [{ value: "", label: follow }, { value: "on", label: l.t("watering_detection.on") }, { value: "off", label: l.t("watering_detection.off") }], v => change(v === "" ? null : v === "on"))}`;
 }
 function candidateLabel(l: Localizer, id: string, states: Record<string, HAState>): string {
-  const state = states[id]; const notSupplied = l.t("sources.not_supplied_lower");
-  return l.t("sources.candidate", { name: typeof state?.attributes.friendly_name === "string" ? state.attributes.friendly_name : id, entity_id: id, unit: String(state?.attributes.unit_of_measurement ?? notSupplied), device_class: String(state?.attributes.device_class ?? notSupplied), state: state?.state ?? l.t("sources.unavailable_lower") });
+  const state = states[id]; const unit = state?.attributes.unit_of_measurement;
+  const value = state ? (typeof unit === "string" && unit ? `${state.state} ${unit}` : state.state) : l.t("sources.unavailable_lower");
+  return l.t("sources.candidate", { name: typeof state?.attributes.friendly_name === "string" ? state.attributes.friendly_name : id, entity_id: id, state: value });
 }
 // "Kitchen Soil Probe · sensor.kitchen_soil", like the sensor picker, or the
 // entity ID alone when Home Assistant has no name for it.
@@ -64,8 +60,7 @@ function sourceCandidates(entities: HAEntity[], states: Record<string, HAState>,
 // combination and the not-updating window).
 export type SourcesPart = "all" | "pick" | "combine";
 // Shared assigned-source list, primary/aggregation/staleness controls for moisture and generic roles.
-function sourcesControls<T extends MoistureInput | RoleSourceInput>(l: Localizer, c: T, entities: HAEntity[], states: Record<string, HAState>, all: boolean, setAll: (v: boolean) => void, patch: (part: Partial<T>) => void, intro: string, addLabel: string, placeholder: string, candidates: string[], warning: (s: T["sources"][number]) => string, part: SourcesPart = "all") {
-  const notSupplied = l.t("common.not_supplied");
+function sourcesControls<T extends MoistureInput | RoleSourceInput>(l: Localizer, c: T, entities: HAEntity[], states: Record<string, HAState>, all: boolean, setAll: (v: boolean) => void, patch: (part: Partial<T>) => void, addLabel: string, placeholder: string, candidates: string[], warning: (s: T["sources"][number]) => string, part: SourcesPart = "all") {
   // A sensor left alone in the list becomes the main sensor, so the first
   // sensor added to an empty reading is its main sensor.
   const setSources = (sources: T["sources"], primary: string | null) => patch({ sources, primary_entity_id: singleSourcePrimary(sources, primary) } as Partial<T>);
@@ -77,7 +72,6 @@ function sourcesControls<T extends MoistureInput | RoleSourceInput>(l: Localizer
     ${textField(l.t("sources.stale_after"), String(c.stale_after_seconds), v => patch({ stale_after_seconds: Number(v) } as Partial<T>), "number")}`;
   if (part === "combine") return combine;
   return html`
-    <p>${intro}</p>
     <label class="check"><input type="checkbox" .checked=${all} @change=${(e: Event) => setAll((e.target as HTMLInputElement).checked)}>${l.t("sources.show_all")}</label>
     ${selectField(l, addLabel, "", [{ value: "", label: l.t("sources.choose") }, ...candidates.map(id => ({ value: id, label: candidateLabel(l, id, states) }))], id => {
       if (id && !c.sources.some(s => s.entity_id === id)) add(id);
@@ -91,7 +85,7 @@ function sourcesControls<T extends MoistureInput | RoleSourceInput>(l: Localizer
     }}></label><small>${l.t("sources.press_enter")}</small>
     <ul>${c.sources.map(s => {
       const entry = resolveSource(s, entities); const current = s.registry_id && !entry ? undefined : states[entry?.entity_id ?? s.entity_id];
-      return html`<li><strong>${entry?.entity_id ?? s.entity_id}</strong><p>${current?.state ?? l.t("sources.unavailable")} ${current?.attributes.unit_of_measurement ?? ""}${s.entity_id === c.primary_entity_id ? l.t("sources.primary_suffix") : ""}</p><p>${l.t("sources.metadata", { device_class: String(current?.attributes.device_class ?? notSupplied), unit: String(current?.attributes.unit_of_measurement ?? notSupplied), registration: entry ? l.t("sources.registered") : l.t("sources.not_registered") })}</p><small>${warning(s)}</small>${entry ? html`<a href="/config/entities/entity/${encodeURIComponent(entry.id)}">${l.t("sources.native_settings")}</a>` : nothing}<button type="button" @click=${() => setSources(c.sources.filter(v => v !== s), c.primary_entity_id === s.entity_id ? null : c.primary_entity_id)}>${l.t("sources.remove", { entity_id: s.entity_id })}</button></li>`;
+      return html`<li><strong>${entry?.entity_id ?? s.entity_id}</strong><p>${current?.state ?? l.t("sources.unavailable")} ${current?.attributes.unit_of_measurement ?? ""}${s.entity_id === c.primary_entity_id ? l.t("sources.primary_suffix") : ""}</p><small>${warning(s)}</small>${entry ? html`<a href="/config/entities/entity/${encodeURIComponent(entry.id)}">${l.t("sources.native_settings")}</a>` : nothing}<button type="button" @click=${() => setSources(c.sources.filter(v => v !== s), c.primary_entity_id === s.entity_id ? null : c.primary_entity_id)}>${l.t("sources.remove", { entity_id: s.entity_id })}</button></li>`;
     })}</ul>
     ${c.sources.some(s => s.registry_id && !resolveSource(s, entities)) ? html`<a href="/config/repairs">${l.t("sources.open_repairs")}</a>` : nothing}
     ${part === "all" ? combine : c.aggregation === "primary" && c.sources.length > 1 ? primary : nothing}`;
@@ -100,7 +94,7 @@ export function moistureEditor(l: Localizer, m: MoistureInput, defaults: typeof 
   const patch = (part: Partial<MoistureInput>) => change({ ...m, ...part });
   const candidates = sourceCandidates(entities, states, id => all || states[id]?.attributes.device_class === "moisture");
   const sourcesPart: SourcesPart = section === "pick" || section === "combine" ? section : "all";
-  return html`${section !== "thresholds" ? sourcesControls(l, m, entities, states, all, setAll, patch, l.t("moisture.sources_intro"), l.t("moisture.add_sensor"), "sensor.soil_moisture", candidates, s => sourceWarning(s, entities, states, l), sourcesPart) : nothing}
+  return html`${section !== "thresholds" ? sourcesControls(l, m, entities, states, all, setAll, patch, l.t("moisture.add_sensor"), "sensor.soil_moisture", candidates, s => sourceWarning(s, entities, states, l), sourcesPart) : nothing}
     ${section === "thresholds" || section === "all" ? html`<p>${l.t("moisture.overrides_intro")}</p><div class="grid">${keys.map(k => html`<div>${textField(l.t("moisture.override_label", { key: thresholdKeyLabel(l, k) }), m.threshold_overrides[k] === null ? "" : String(m.threshold_overrides[k]), v => patch({ threshold_overrides: { ...m.threshold_overrides, [k]: v.trim() === "" ? null : Number(v) } }), "number")}<small>${l.t("moisture.default_effective", { default: l.percent(defaults[k]), effective: l.percent(m.threshold_overrides[k] ?? defaults[k]) })}</small><button type="button" @click=${() => patch({ threshold_overrides: { ...m.threshold_overrides, [k]: null } })}>${l.t("moisture.inherit_key", { key: thresholdKeyLabel(l, k) })}</button></div>`)}</div>` : nothing}`;
 }
 // Generic per-role source editor for the Sensors section. Mirrors the source
@@ -110,7 +104,7 @@ export function roleSourcesEditor(l: Localizer, spec: RoleSourceSpec, c: RoleSou
   const patch = (part: Partial<RoleSourceInput>) => change({ ...c, ...part });
   const candidates = sourceCandidates(entities, states, id => all || (states[id]?.attributes.device_class === spec.deviceClass && typeof states[id]?.attributes.unit_of_measurement === "string" && spec.acceptedUnits.includes(states[id]?.attributes.unit_of_measurement as string)));
   const role = rolePhrase(spec.role, l);
-  return sourcesControls(l, c, entities, states, all, setAll, patch, l.t("sources.role_intro", { role }), l.t("sources.add_role_sensor", { role }), `sensor.${spec.role}`, candidates, s => roleSourceWarning(s, entities, states, spec, l), part);
+  return sourcesControls(l, c, entities, states, all, setAll, patch, l.t("sources.add_role_sensor", { role }), `sensor.${spec.role}`, candidates, s => roleSourceWarning(s, entities, states, spec, l), part);
 }
 // Shows the species name, the imported moisture targets and the care notes up
 // front. Provider metadata, per-field sources and the change list are kept in
