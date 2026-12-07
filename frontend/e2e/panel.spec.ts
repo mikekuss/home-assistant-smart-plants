@@ -46,7 +46,7 @@ test("manual watering history is accessible and survives a refresh", async ({ pa
   await button(page, "Record care").click();
   await expect(page.getByRole("dialog", { name: "Log care" })).toHaveCount(0);
   await expect(page.getByText("Watered by hand")).toBeVisible();
-  await expect(page.getByText("1 watering event.", { exact: false })).toBeVisible();
+  await expect(page.getByText("Watered 1×", { exact: false })).toBeVisible();
   await show(page, "Overview");
   await expect(page.locator("smart-plants-panel .keyreads")).toHaveText(readings!);
   await show(page, "Care");
@@ -64,7 +64,7 @@ test("care history creates, edits and confirms deletion of other event kinds", a
   await page.getByLabel("When (your local time)").fill("2026-01-02T11:15");
   await button(page, "Record care").click();
   await expect(page.getByText("Synthetic fertilizer")).toBeVisible();
-  await expect(page.getByRole("status").filter({ hasText: "0 watering events" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Never watered" })).toBeVisible();
   await audit(page, info, "fertilizing-created");
   await careAction(page, "Fertilizing", "Edit fertilizing");
   await page.getByLabel("Product", { exact: true }).fill("Reviewed fertilizer");

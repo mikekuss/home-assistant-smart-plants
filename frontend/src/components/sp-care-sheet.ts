@@ -18,7 +18,7 @@ const SWIPE_CLOSE_PX = 100;
 const FLICK_PX = 40;
 const FLICK_SPEED = 0.6;
 
-const FOCUSABLE = "button:not([disabled]), input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex='-1'])";
+const FOCUSABLE = "button, input:not([type=hidden]), select, textarea, a[href], [tabindex]:not([tabindex='-1'])";
 
 // A modal frame for a form: a bottom sheet on phones, a dialog on wider
 // screens. The heading slot and the close button stay at the top, only the
@@ -28,6 +28,9 @@ const FOCUSABLE = "button:not([disabled]), input:not([disabled]):not([type=hidde
 // Escape, a tap on the backdrop, the close button and a swipe down on the
 // sheet's top ask to close with `sheet-close-request`; the page decides.
 // While `locked`, the close button is disabled and a swipe springs back.
+// The browser may close the dialog by itself, for example after Escape was
+// pressed several times in a row; it is opened again at once and asks to
+// close like Escape does, so the page still decides.
 export class SpCareSheet extends LitElement {
   static styles = css`
     :host { display: contents; }
@@ -74,6 +77,12 @@ export class SpCareSheet extends LitElement {
   @property({ type: Boolean, reflect: true }) public dropping = false;
 
   private _drag: { id: number; y: number; dy: number; t: number } | null = null;
+  // Whether the press began on the backdrop: a text selection dragged out of
+  // a field ends there too, and must not close the form.
+  private _pressOnBackdrop = false;
+  // The element last focused inside the frame, for when the dialog is
+  // opened again.
+  private _lastFocus: HTMLElement | null = null;
   private readonly _fit = () => {
     const vv = window.visualViewport; if (!vv) return;
     this.style.setProperty("--sp-vvh", `${vv.height}px`);
@@ -87,6 +96,7 @@ export class SpCareSheet extends LitElement {
     window.visualViewport?.addEventListener("resize", this._fit);
     window.visualViewport?.addEventListener("scroll", this._fit);
     this._fit();
+    if (this.hasUpdated) void this.updateComplete.then(() => this._show());
   }
 
   disconnectedCallback(): void {
@@ -95,9 +105,24 @@ export class SpCareSheet extends LitElement {
     super.disconnectedCallback();
   }
 
-  protected firstUpdated(): void {
+  protected updated(): void { this._show(); }
+
+  // The dialog is open for as long as the element is on the page.
+  private _show(): void {
     const dialog = this.dialog;
-    if (dialog && !dialog.open) { if (typeof dialog.showModal === "function") dialog.showModal(); else dialog.setAttribute("open", ""); }
+    if (!dialog || dialog.open || !this.isConnected) return;
+    if (typeof dialog.showModal !== "function") { dialog.setAttribute("open", ""); return; }
+    try { dialog.showModal(); } catch { dialog.setAttribute("open", ""); }
+  }
+
+  // The browser closed the dialog without asking: open it again, give focus
+  // back and ask to close as Escape would.
+  private _closed(): void {
+    if (!this.isConnected) return;
+    this._show();
+    const last = this._lastFocus;
+    if (last?.isConnected && !last.matches(":disabled")) last.focus({ preventScroll: true });
+    this._request("escape");
   }
 
   focusClose(): void { this.renderRoot.querySelector<HTMLElement>(".close")?.focus(); }
@@ -112,7 +137,8 @@ export class SpCareSheet extends LitElement {
     const out: HTMLElement[] = [];
     const walk = (node: Element) => {
       if (node instanceof HTMLSlotElement) { for (const el of node.assignedElements({ flatten: true })) walk(el); return; }
-      if (node instanceof HTMLElement && node.matches(FOCUSABLE) && node.getClientRects().length) out.push(node);
+      // Fields of a disabled fieldset are disabled too.
+      if (node instanceof HTMLElement && node.matches(FOCUSABLE) && !node.matches(":disabled") && !node.closest("fieldset[disabled]") && node.getClientRects().length) out.push(node);
       for (const child of node.children) walk(child);
     };
     const overlay = this.renderRoot.querySelector<HTMLSlotElement>("slot[name=overlay]");
@@ -156,8 +182,10 @@ export class SpCareSheet extends LitElement {
   }
 
   protected render() {
-    return html`<dialog aria-label=${this.label} @cancel=${(e: Event) => { e.preventDefault(); this._request("escape"); }}
-        @click=${(e: MouseEvent) => { if (e.target === e.currentTarget) this._request("backdrop"); }} @keydown=${(e: KeyboardEvent) => this._keydown(e)}>
+    return html`<dialog aria-label=${this.label} @cancel=${(e: Event) => { e.preventDefault(); this._request("escape"); }} @close=${() => this._closed()}
+        @pointerdown=${(e: PointerEvent) => { this._pressOnBackdrop = e.target === e.currentTarget; }}
+        @click=${(e: MouseEvent) => { const backdrop = this._pressOnBackdrop && e.target === e.currentTarget; this._pressOnBackdrop = false; if (backdrop) this._request("backdrop"); }}
+        @focusin=${(e: FocusEvent) => { this._lastFocus = e.composedPath()[0] as HTMLElement; }} @keydown=${(e: KeyboardEvent) => this._keydown(e)}>
       <div class="top" @pointerdown=${(e: PointerEvent) => this._down(e)} @pointermove=${(e: PointerEvent) => this._move(e)}
         @pointerup=${(e: PointerEvent) => this._up(e, false)} @pointercancel=${(e: PointerEvent) => this._up(e, true)}>
         <span class="grip" aria-hidden="true"></span>

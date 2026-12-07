@@ -3,8 +3,9 @@ import { render } from "lit";
 import { SmartPlantsPanel } from "./panel.js";
 import { ENGLISH } from "./localize.js";
 import { renderPhotoPicker } from "./views/care-photos.js";
-import { click, deferred, harness, sample, settle } from "./test-helpers.js";
+import { capabilities, click, deferred, harness, sample, settle } from "./test-helpers.js";
 import type { CareEvent, CareTask, PlantRecord } from "./types.js";
+import type { PickedPhoto } from "./views/care-photos.js";
 
 // The care form as an overlay over the Care tab, "Show older" in the care
 // history and the Plan chip, with a synthetic backend.
@@ -22,7 +23,7 @@ function waterings(count: number): CareEvent[] {
   });
 }
 
-function backend(initial: Partial<PlantRecord> = {}, hooks: { add?: () => Promise<void> } = {}) {
+function backend(initial: Partial<PlantRecord> = {}, hooks: { add?: () => Promise<void>; photos?: boolean } = {}) {
   const plant: PlantRecord = { ...structuredClone(sample), care_events: [], care_tasks: [], rest_period: null, ...initial };
   let next = 100;
   const sorted = () => [...plant.care_events ?? []].sort((a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at));
@@ -34,6 +35,7 @@ function backend(initial: Partial<PlantRecord> = {}, hooks: { add?: () => Promis
     ({ schema_version: 2, id, kind, provenance: "manual", task_id: taskId, occurred_at: occurred, local_date: occurred.slice(0, 10), created_at: occurred, updated_at: occurred, payload });
   const h = harness([plant], msg => {
     switch (msg.type) {
+      case "smart_plants/panel/info": return hooks.photos ? { ...capabilities, care_photo_limits: { per_entry: 4, per_plant: 100, total: 2000 } } : undefined;
       case "smart_plants/plants/list": return { plants: [structuredClone(plant)] };
       case "smart_plants/care/list": return { revision: plant.revision, events: sorted(), summary: summary() };
       case "smart_plants/care/add": {
@@ -65,6 +67,7 @@ const sheet = (panel: SmartPlantsPanel) => root(panel).querySelector("sp-care-sh
 const heading = (panel: SmartPlantsPanel) => root(panel).querySelector("#care-form-heading")?.textContent?.trim();
 const closeButton = (panel: SmartPlantsPanel) => sheet(panel)!.shadowRoot!.querySelector<HTMLButtonElement>("button.close")!;
 const escape = async (panel: SmartPlantsPanel) => { sheet(panel)!.shadowRoot!.querySelector("dialog")!.dispatchEvent(new Event("cancel", { cancelable: true })); await settle(panel); };
+const backdrop = async (panel: SmartPlantsPanel) => { const dialog = sheet(panel)!.shadowRoot!.querySelector("dialog")!; dialog.dispatchEvent(new Event("pointerdown", { bubbles: true })); dialog.click(); await settle(panel); };
 const rows = (panel: SmartPlantsPanel) => [...root(panel).querySelectorAll<HTMLElement>(".care-history li[data-event]")];
 const historyButton = (panel: SmartPlantsPanel, name: string) => [...root(panel).querySelectorAll<HTMLButtonElement>(".care-history button")].find(b => b.textContent?.trim() === name);
 async function mount(b: ReturnType<typeof backend>, tab = "Care") {
@@ -75,6 +78,14 @@ async function mount(b: ReturnType<typeof backend>, tab = "Care") {
 async function type(panel: SmartPlantsPanel, control: HTMLInputElement, value: string) {
   control.value = value; control.dispatchEvent(new Event("input", { bubbles: true })); await settle(panel);
 }
+// The panel's own state, for the cases a synthetic backend can't easily
+// reach.
+interface PanelState {
+  _refresh(show: boolean): Promise<void>; _edit(part: { name?: string }): void;
+  _edits: { name: string } | null; _conflict: object | null; _notice: string;
+  _careSavedId: string | null; _photoRetry: { plantId: string; eventId: string; kind: string; photos: PickedPhoto[]; total: number; message: string } | null;
+}
+const state = (panel: SmartPlantsPanel) => panel as unknown as PanelState;
 const noteInput = (panel: SmartPlantsPanel) => [...root(panel).querySelectorAll("#care-form label")].find(label => label.textContent?.includes("Note (optional)"))!.querySelector("input")!;
 
 describe("the care form overlay", () => {
@@ -83,7 +94,7 @@ describe("the care form overlay", () => {
     const panel = await mount(b, "");
     // The plant's header, on the Overview tab: the Care tab opens under the overlay.
     const hero = [...root(panel).querySelectorAll<HTMLButtonElement>(".hero-buttons button")].find(btn => btn.textContent?.trim() === "Log care")!;
-    hero.click(); await settle(panel);
+    hero.focus(); hero.click(); await settle(panel);
     expect(sheet(panel)?.id).toBe("care-form");
     expect(heading(panel)).toBe("Log care");
     expect(root(panel).querySelector(".care-history")).not.toBeNull();
@@ -91,14 +102,20 @@ describe("the care form overlay", () => {
     expect(root(panel).querySelector(".tabpanel section#care-form")).toBeNull();
     closeButton(panel).click(); await settle(panel);
     expect(sheet(panel)).toBeNull();
+    // Closed without saving, the page goes back to the tab it came from.
+    expect(root(panel).querySelector(".care-history")).toBeNull();
+    expect(root(panel).activeElement).toBe(hero);
 
-    // The empty Recent care box on the Overview tab.
-    await click(panel, "Overview");
-    [...root(panel).querySelectorAll<HTMLButtonElement>(".empty-box button")].find(btn => btn.textContent?.trim() === "Log care")!.click(); await settle(panel);
+    // The empty Recent care box on the Overview tab. The box is drawn again
+    // when the tab comes back; focus goes to the new button.
+    const recent = () => [...root(panel).querySelectorAll<HTMLButtonElement>(".empty-box button")].find(btn => btn.textContent?.trim() === "Log care")!;
+    recent().focus(); recent().click(); await settle(panel);
     expect(heading(panel)).toBe("Log care");
     closeButton(panel).click(); await settle(panel);
+    expect(root(panel).activeElement).toBe(recent());
 
     // The care history's header.
+    await click(panel, "Care");
     historyButton(panel, "Log care")!.click(); await settle(panel);
     expect(heading(panel)).toBe("Log care");
     closeButton(panel).click(); await settle(panel);
@@ -161,8 +178,12 @@ describe("the care form overlay", () => {
     closeButton(panel).click(); await settle(panel);
     root(panel).querySelector<HTMLElement>("#care-form .care-ask-layer")!.click(); await settle(panel);
     expect(sheet(panel)).not.toBeNull();
-    // The backdrop asks as well; Discard closes.
-    sheet(panel)!.shadowRoot!.querySelector("dialog")!.click(); await settle(panel);
+    // A selection dragged from a field onto the backdrop does not close.
+    const dialog = sheet(panel)!.shadowRoot!.querySelector("dialog")!;
+    noteInput(panel).dispatchEvent(new Event("pointerdown", { bubbles: true, composed: true })); dialog.click(); await settle(panel);
+    expect(root(panel).querySelector("#care-form .care-ask")).toBeNull();
+    // A tap on the backdrop asks as well; Discard closes.
+    dialog.dispatchEvent(new Event("pointerdown", { bubbles: true })); dialog.click(); await settle(panel);
     root(panel).querySelector<HTMLButtonElement>("#care-form .care-ask .go")!.click(); await settle(panel);
     expect(sheet(panel)).toBeNull();
     expect(b.h.calls.some(c => c.type === "smart_plants/care/add")).toBe(false);
@@ -180,7 +201,7 @@ describe("the care form overlay", () => {
     expect(save.getAttribute("aria-disabled")).toBe("true");
     expect(save.textContent?.trim()).toBe("Saving…");
     await escape(panel);
-    closeButton(panel).click(); sheet(panel)!.shadowRoot!.querySelector("dialog")!.click(); await settle(panel);
+    closeButton(panel).click(); await backdrop(panel);
     expect(sheet(panel)).not.toBeNull();
     expect(root(panel).querySelector("#care-form .care-ask")).toBeNull();
     gate.resolve(); await settle(panel); await settle(panel);
@@ -233,6 +254,93 @@ describe("the care form overlay", () => {
   });
 });
 
+describe("the care form overlay, when things go wrong", () => {
+  // The plant renamed elsewhere while the form is open.
+  async function conflicted(panel: SmartPlantsPanel, b: ReturnType<typeof backend>) {
+    b.plant.name = "Renamed elsewhere"; b.plant.revision++;
+    await state(panel)._refresh(false); await settle(panel);
+  }
+
+  it("keeps unsaved plant settings when Reload takes over a change made elsewhere", async () => {
+    const b = backend();
+    const panel = await mount(b);
+    state(panel)._edit({ name: "Name not saved yet" });
+    historyButton(panel, "Log care")!.click(); await settle(panel);
+    const note = noteInput(panel); note.focus();
+    await conflicted(panel, b);
+    expect(state(panel)._conflict).not.toBeNull();
+    // The locked form leaves no field focused: focus goes to Reload.
+    const reload = root(panel).querySelector<HTMLButtonElement>("#care-form .care-stale .reload")!;
+    expect(root(panel).activeElement).toBe(reload);
+    reload.click(); await settle(panel); await settle(panel);
+    expect(state(panel)._conflict).toBeNull();
+    expect(state(panel)._edits?.name).toBe("Name not saved yet");
+    expect(root(panel).querySelector("#care-form .care-stale")).toBeNull();
+    // Reload is gone: focus goes to the heading.
+    expect(root(panel).activeElement).toBe(root(panel).querySelector("#care-form-heading"));
+  });
+
+  it("offers Reload next to a failed photo upload, and asks only about the photos", async () => {
+    const b = backend({ care_events: waterings(1) }, { photos: true });
+    const panel = await mount(b);
+    historyButton(panel, "Log care")!.click(); await settle(panel);
+    // The entry is saved; one photo failed.
+    const photo = { key: 1, photoKey: "k", file: new File([], "leaf.webp"), url: "blob:leaf", status: "failed" } as PickedPhoto;
+    state(panel)._careSavedId = eventId(1);
+    state(panel)._photoRetry = { plantId: b.plant.id, eventId: eventId(1), kind: "watering", photos: [photo], total: 1, message: "1 photo was not uploaded." };
+    await settle(panel);
+    const retry = () => root(panel).querySelector<HTMLButtonElement>("#care-form .photo-alert .retry")!;
+    expect(retry().disabled).toBe(false);
+    // Saved with a failed photo, then changed elsewhere: Retry waits for
+    // Reload, which is shown instead of leaving no way on.
+    await conflicted(panel, b);
+    expect(retry().disabled).toBe(true);
+    root(panel).querySelector<HTMLButtonElement>("#care-form .care-stale .reload")!.click(); await settle(panel); await settle(panel);
+    expect(retry().disabled).toBe(false);
+    // Closing asks about the photos, not about the saved entry.
+    closeButton(panel).click(); await settle(panel);
+    expect(root(panel).querySelector("#care-form .care-ask")?.textContent).toContain("Discard photos?");
+    expect([...root(panel).querySelectorAll("#care-form .care-ask button")].map(btn => btn.textContent?.trim())).toEqual(["Keep", "Discard"]);
+  });
+
+  it("gives focus back to the field after Keep editing", async () => {
+    const b = backend();
+    const panel = await mount(b);
+    historyButton(panel, "Log care")!.click(); await settle(panel);
+    const note = noteInput(panel);
+    note.focus(); await type(panel, note, "Half a can");
+    await escape(panel);
+    root(panel).querySelector<HTMLButtonElement>("#care-form .care-ask .keep")!.click(); await settle(panel);
+    expect(root(panel).activeElement).toBe(note);
+  });
+
+  it("shows Saved. at the top of the page only for a moment", async () => {
+    const timers: Array<() => void> = [];
+    const setTimer = window.setTimeout.bind(window);
+    vi.spyOn(window, "setTimeout").mockImplementation(((handler: () => void, delay?: number) => {
+      if (delay === 4000) { timers.push(handler); return 0; }
+      return setTimer(handler, delay);
+    }) as typeof window.setTimeout);
+    const b = backend();
+    const panel = await mount(b);
+    historyButton(panel, "Log care")!.click(); await settle(panel);
+    root(panel).querySelector<HTMLButtonElement>("#care-form .care-actions .save")!.click(); await settle(panel); await settle(panel);
+    expect(root(panel).querySelector(".panel-content > p.notice[role=status]")?.textContent).toBe("Saved.");
+    // Opening the form again clears it at once.
+    historyButton(panel, "Log care")!.click(); await settle(panel);
+    expect(state(panel)._notice).toBe("");
+    closeButton(panel).click(); await settle(panel);
+    state(panel)._notice = "Saved."; await settle(panel);
+    timers.forEach(run => run()); await settle(panel);
+    expect(state(panel)._notice).toBe("");
+  });
+
+  it("sums up the waterings in a short line", async () => {
+    const panel = await mount(backend({ care_events: waterings(3) }));
+    expect(root(panel).querySelector(".care-status p")?.textContent?.trim()).toMatch(/^Watered 3× · last Nov 30(, 2026)?$/);
+  });
+});
+
 describe("show older", () => {
   it("shows the newest ten entries, ten more on each press, and starts over with a new filter", async () => {
     const events = waterings(23);
@@ -281,7 +389,8 @@ describe("the Plan chip", () => {
     const panel = await mount(backend({ care_events: waterings(2) }));
     const chip = root(panel).querySelector<HTMLButtonElement>(".care-status .plan-chip")!;
     expect(chip.textContent?.trim()).toBe("Plan");
-    expect(chip.getAttribute("aria-label")).toBe("Care plan");
+    // Its name is the text it shows.
+    expect(chip.hasAttribute("aria-label")).toBe(false);
     // The plan waits below the history.
     const order = [...root(panel).querySelectorAll(".care-history, .care-plan")].map(node => node.classList.contains("care-plan") ? "plan" : "history");
     expect(order).toEqual(["history", "plan"]);

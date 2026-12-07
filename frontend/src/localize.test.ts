@@ -62,8 +62,8 @@ describe("panel translation", () => {
     expect(ENGLISH.tn(1, "sensors.source_count_one", "sensors.source_count_other")).toBe("1 sensor");
     expect(ENGLISH.tn(0, "sensors.source_count_one", "sensors.source_count_other")).toBe("0 sensors");
     const l = createLocalizer({ language: "de" });
-    expect(l.tn(1, "care.watering_count_one", "care.watering_count_other")).toBe("1 Gießvorgang.");
-    expect(l.tn(3, "care.watering_count_one", "care.watering_count_other")).toBe("3 Gießvorgänge.");
+    expect(l.tn(1, "care.watering_count_one", "care.watering_count_other")).toBe("1× gegossen");
+    expect(l.tn(3, "care.watering_count_one", "care.watering_count_other")).toBe("3× gegossen");
   });
 
   it("selects CLDR plural forms for languages with more than two", () => {

@@ -11,9 +11,11 @@ type, set the date and time (not in the future), add details and select **Record
 form closes, and the new entry is highlighted for a moment in **Care history**.
 
 The form closes with the close button, **Esc**, a tap beside it or, on a phone, a swipe down.
-If you changed something, it asks **Discard?** first. While an entry or its photos are being
-saved, the form stays open. Errors show right above the save button. If the plant changed
-elsewhere in the meantime, the form says so and offers **Reload**.
+If you changed something, it asks **Discard?** first. Closed without saving, the page goes back
+to the tab you opened the form from. While an entry or its photos are being saved, the form
+stays open. Errors show right above the save button. If the plant changed elsewhere in the
+meantime, the form says so and offers **Reload**; changes to the plant's settings that you
+haven't saved yet are kept.
 
 | Care type | Details |
 | --- | --- |
@@ -30,8 +32,9 @@ deletes it. Chips at the top of **Care history** filter by type once there is mo
 **Care history** shows the 10 newest entries; **Show older** shows 10 more each time. Changing
 the filter starts again with 10.
 
+A short line above the entries sums up the waterings, for example *Watered 3× · last Dec 6*.
 While a plant has no care plan, the care plan card waits below **Care history**, and a small
-**Plan** chip next to the watering count leads to it.
+**Plan** chip at the end of that line leads to it.
 
 A **watering** keeps *Needs water* and *Too wet* off for 24 hours from the time of the entry,
 so the soil sensor can catch up and the fresh water can drain. A fertilizing, pruning or repotting entry also marks the matching care
@@ -182,7 +185,9 @@ opens the task with the note as instructions.
 Each task shows its schedule, last Done and state, for example *Due today*, *Overdue 3 days*
 or *In 2 weeks*. Select **Done** on a due task. The **⋮** menu has more:
 
-- **Mark as done…** opens the care form with a date and note; **Done** saves it.
+- **Mark as done…** opens the care form with a date and note. For fertilizing, pruning and
+  repotting it is the usual form for that care type, with its details, and **Record care** saves
+  it; for other tasks **Done** saves it.
 - **Skip this time** counts the task as handled for now. It offers **Undo**.
 - **Edit** changes name, schedule, instructions or the last Done date. The type stays.
 - **Automate…** shows the task's entity IDs and opens the automation editor.

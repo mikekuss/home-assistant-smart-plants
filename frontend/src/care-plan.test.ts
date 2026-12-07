@@ -457,7 +457,6 @@ describe("care history defaults", () => {
     const el = await openCare(careBackend(plantWith({})));
     expect(history(el).textContent).toContain("No care recorded yet.");
     expect(history(el).querySelector(".care-filters")).toBeNull();
-    expect(el.shadowRoot!.textContent).not.toContain("Care records never operate irrigation");
   });
 
   it("shows filters only once the history holds more than one kind", async () => {
@@ -471,10 +470,10 @@ describe("care history defaults", () => {
     expect(history(el2).querySelectorAll(".care-filters [role=group] button")).not.toHaveLength(0);
   });
 
-  it("explains in the Log care form that a watering never operates irrigation", async () => {
+  it("keeps the Log care form free of explanations", async () => {
     const el = await openCare(careBackend(plantWith({})));
     history(el).querySelector<HTMLButtonElement>(".card-h button")!.click(); await settle(el);
-    expect(el.shadowRoot!.querySelector("#care-form")!.textContent).toContain("Care records never operate irrigation");
+    expect(el.shadowRoot!.querySelector("#care-form")!.textContent).not.toContain("irrigation");
   });
 });
 

@@ -58,7 +58,7 @@ describe("manual watering", () => {
     await settle(panel); await click(panel, "Record care"); await settle(panel);
     expect(h.calls.filter(c => c.type === "smart_plants/care/add" )).toHaveLength(1);
     expect(panel.shadowRoot?.textContent).toContain("Watered by hand");
-    expect(panel.shadowRoot?.textContent).toContain("1 watering event.");
+    expect(panel.shadowRoot?.textContent).toContain("Watered 1×");
     await click(panel, "Overview");
     expect(panel.shadowRoot?.querySelector(".keyreads")?.textContent).toBe(readingsBefore);
     await click(panel, "Care");

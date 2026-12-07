@@ -132,6 +132,9 @@ export class SpPhotoCrop extends LitElement {
   private _animation = 0;
   private _announceTimer: ReturnType<typeof setTimeout> | undefined;
   private _resize: ResizeObserver | undefined;
+  // Set while the editor closes its own dialog. The browser may also close
+  // it by itself (Escape pressed several times), which counts as Cancel.
+  private _closing = false;
 
   // The working copy's size as decoded, and as turned now.
   private get _size(): Size { return { width: this.work?.width ?? 1, height: this.work?.height ?? 1 }; }
@@ -356,7 +359,8 @@ export class SpPhotoCrop extends LitElement {
 
   private _close(name: "crop-apply" | "crop-cancel"): void {
     const detail: CropApplyDetail | undefined = name === "crop-apply" ? { crop: this._result().crop } : undefined;
-    this.renderRoot.querySelector("dialog")?.close();
+    const dialog = this.renderRoot.querySelector("dialog");
+    if (dialog?.open) { this._closing = true; dialog.close(); }
     this.dispatchEvent(new CustomEvent(name, { detail, bubbles: true, composed: true }));
   }
 
@@ -370,7 +374,7 @@ export class SpPhotoCrop extends LitElement {
       return `left: ${x}px; top: ${y}px;`;
     };
     const size = l.t("photo_crop.size", { width: result.width, height: result.height });
-    return html`<dialog aria-labelledby="crop-title" @cancel=${(e: Event) => { e.preventDefault(); this._close("crop-cancel"); }} @keydown=${(e: KeyboardEvent) => this._keydown(e)}>
+    return html`<dialog aria-labelledby="crop-title" @cancel=${(e: Event) => { e.preventDefault(); this._close("crop-cancel"); }} @close=${() => { if (this._closing) this._closing = false; else if (this.isConnected) this._close("crop-cancel"); }} @keydown=${(e: KeyboardEvent) => this._keydown(e)}>
       <div class="head"><h2 id="crop-title">${l.t("photo_crop.title")}</h2><button type="button" class="text" @click=${() => this._reset()}>${l.t("photo_crop.reset")}</button></div>
       <div class=${this._active ? "stage active" : "stage"} @pointerdown=${(e: PointerEvent) => this._pointerDown(e)} @pointermove=${(e: PointerEvent) => this._pointerMove(e)}
         @pointerup=${(e: PointerEvent) => this._pointerEnd(e)} @pointercancel=${(e: PointerEvent) => this._pointerEnd(e)} @wheel=${{ handleEvent: (e: WheelEvent) => this._wheel(e), passive: false }}>

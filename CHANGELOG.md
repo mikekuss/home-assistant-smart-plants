@@ -25,7 +25,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   the row of photos.
 - The care history shows the 10 newest entries, with **Show older** for more.
 - Without a care plan, a **Plan** chip in the care history's status line leads to the care plan
-  card below it.
+  card below it. The line itself is shorter, for example *Watered 3× · last Dec 6*.
+- The care form no longer explains under a watering that care entries never operate irrigation;
+  the care documentation covers it.
+- **Saved.** at the top of the page goes away after a few seconds.
 
 ### Fixed
 

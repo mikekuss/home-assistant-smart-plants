@@ -129,6 +129,86 @@ test("asks before dropping changes, Escape keeps editing, and focus goes back to
   await expect(open).toBeFocused();
 });
 
+// The browser closes a dialog by itself once Escape was pressed several
+// times without other input; the form opens again at once and asks as usual.
+const modal = (page: Page) => sheet(page).evaluate(host => host.shadowRoot!.querySelector("dialog")!.matches(":modal"));
+const escapes = async (page: Page, count = 4) => { for (let i = 0; i < count; i++) await page.keyboard.press("Escape"); };
+
+test("Escape pressed again and again keeps a changed form open, and it opens again after Discard", async ({ page }) => {
+  await openCare(page);
+  const open = button(page, "Log care").last();
+  await open.click();
+  await page.getByLabel("Note (optional)").fill("Half a can");
+  await escapes(page);
+  expect(await modal(page)).toBe(true);
+  await expect(page.getByLabel("Note (optional)")).toHaveValue("Half a can");
+  const ask = page.getByRole("alertdialog", { name: "Discard?" });
+  if (!await ask.count()) await button(page, "Close form").click();
+  await ask.getByRole("button", { name: "Discard", exact: true }).click();
+  await expect(dialog(page)).toHaveCount(0);
+  await open.click();
+  await expect(dialog(page)).toBeVisible();
+  expect(await modal(page)).toBe(true);
+});
+
+test("Escape pressed again and again in the crop editor leaves the form open", async ({ page }, info) => {
+  await openCare(page);
+  await button(page, "Log care").last().click();
+  await page.getByLabel("Note (optional)").fill("Half a can");
+  await sheet(page).locator(".photo-add input[type=file]").setInputFiles({ name: "leaf.png", mimeType: "image/png", buffer: PNG });
+  if (info.project.name === "mobile") await page.getByRole("dialog", { name: "Review photos" }).getByRole("button", { name: "Crop photo 1" }).click();
+  else await sheet(page).getByRole("button", { name: "Crop photo 1" }).click();
+  await expect(page.getByRole("dialog", { name: "Crop" })).toBeVisible();
+  await escapes(page);
+  await expect(page.locator("smart-plants-panel sp-photo-crop")).toHaveCount(0);
+  expect(await modal(page)).toBe(true);
+  await expect(dialog(page)).toBeVisible();
+  await expect(page.getByLabel("Note (optional)")).toHaveValue("Half a can");
+});
+
+test("Escape pressed again and again while an entry is saved changes nothing", async ({ page }) => {
+  await openCare(page);
+  await button(page, "Log care").last().click();
+  await page.evaluate(() => { (window as unknown as HarnessWindow).__smartPlantsHarness.holdNext["smart_plants/care/add"] = true; });
+  await button(page, "Record care").click();
+  await expect(button(page, "Saving…")).toBeVisible();
+  await escapes(page);
+  expect(await modal(page)).toBe(true);
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  await page.evaluate(() => (window as unknown as HarnessWindow).__smartPlantsHarness.release("smart_plants/care/add"));
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(rows(page).first()).toBeFocused();
+});
+
+test("a text selection dragged out of the form does not close it", async ({ page }, info) => {
+  test.skip(info.project.name !== "desktop", "mouse only");
+  await openCare(page);
+  await button(page, "Log care").last().click();
+  const note = page.getByLabel("Note (optional)");
+  await note.fill("Half a can of rain water");
+  const box = (await note.boundingBox())!;
+  await page.mouse.move(box.x + box.width - 8, box.y + box.height / 2); await page.mouse.down();
+  await page.mouse.move(box.x - 200, box.y + box.height / 2, { steps: 5 }); await page.mouse.move(8, 8, { steps: 5 });
+  await page.mouse.up();
+  await expect(dialog(page)).toBeVisible();
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  // A plain click on the backdrop still asks.
+  await page.mouse.click(8, 8);
+  await expect(page.getByRole("alertdialog", { name: "Discard?" })).toBeVisible();
+});
+
+test("closed without saving, the page goes back to the tab it was opened from", async ({ page }) => {
+  await page.goto(`${url}?seed&carephotos`);
+  await button(page, "Office Aloe").click();
+  const open = page.locator("smart-plants-panel .hero-buttons").getByRole("button", { name: "Log care", exact: true });
+  await open.click();
+  await expect(dialog(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(tab(page, "Overview")).toHaveAttribute("aria-selected", "true");
+  await expect(open).toBeFocused();
+});
+
 test("a swipe down closes the sheet, but not while it saves", async ({ page }, info) => {
   test.skip(info.project.name !== "mobile", "phones only");
   await openCare(page);
@@ -236,6 +316,14 @@ test("the Add photo tile goes away once the entry is full", async ({ page }) => 
 test("the history shows ten entries, Show older adds ten, and a new filter starts again", async ({ page }, info) => {
   await openCare(page, "seed&manycare");
   await expect(rows(page)).toHaveCount(10);
+  // A small button with a 44 px tall target around it.
+  const target = await button(page, "Show older").evaluate(el => {
+    const box = el.getBoundingClientRect(); const after = getComputedStyle(el, "::after");
+    return { height: box.height, target: parseFloat(after.height), width: box.width, bottomGap: el.closest("section")!.getBoundingClientRect().bottom - box.bottom };
+  });
+  process.stdout.write(`MEASURE ${info.project.name}/show-older: ${JSON.stringify(target)}\n`);
+  expect(target.target).toBe(44);
+  expect(target.width).toBeGreaterThanOrEqual(44);
   await button(page, "Show older").click();
   await expect(rows(page)).toHaveCount(20);
   await expect(rows(page).nth(10)).toBeFocused();
@@ -251,12 +339,20 @@ test("the history shows ten entries, Show older adds ten, and a new filter start
 
 test("without a care plan the Plan chip leads to it; with a plan there is no chip", async ({ page }, info) => {
   await openCare(page, "seed&manycare");
-  const chip = page.getByRole("button", { name: "Care plan", exact: true });
+  const chip = page.getByRole("button", { name: "Plan", exact: true });
   await expect(chip).toHaveText("Plan");
+  // The chip stays on the status line; the line is cut short first.
+  const line = await page.locator("smart-plants-panel .care-status").evaluate(row => {
+    const text = row.querySelector("p")!.getBoundingClientRect(); const chip = row.querySelector(".plan-chip")!.getBoundingClientRect();
+    return { text: row.querySelector("p")!.textContent!.trim(), textMid: text.y + text.height / 2, chipMid: chip.y + chip.height / 2, gap: chip.x - text.right, chipRight: chip.right, cardRight: row.closest("section")!.getBoundingClientRect().right };
+  });
+  process.stdout.write(`MEASURE ${info.project.name}/plan-chip: ${JSON.stringify(line)}\n`);
+  expect(line.text).toMatch(/^Watered \d+× · last /);
+  expect(Math.abs(line.textMid - line.chipMid)).toBeLessThan(2);
   await chip.click();
   await expect(page.locator("smart-plants-panel .care-plan .empty-box button")).toBeFocused();
   await expect(page.locator("smart-plants-panel .care-plan")).toBeInViewport();
   await audit(page, info, "care-plan-chip");
   await openCare(page, "seed&manycare&care");
-  await expect(page.getByRole("button", { name: "Care plan", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Plan", exact: true })).toHaveCount(0);
 });

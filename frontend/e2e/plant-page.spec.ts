@@ -134,7 +134,7 @@ test("Watered in the header logs a watering and keeps the page editable", async 
   expect(await page.evaluate(() => (window as unknown as { __toasts: string[] }).__toasts)).toEqual(["Watering logged for Office Aloe"]);
   await expect(page.getByRole("heading", { name: "This plant was changed somewhere else" })).toHaveCount(0);
   await tab(page, "Care").click();
-  await expect(page.getByRole("status").filter({ hasText: "1 watering event." })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Watered 1×" })).toBeVisible();
   await audit(page, info, "care-after-header-watering");
 });
 

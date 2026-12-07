@@ -480,9 +480,11 @@ export const plantStyles = css`
   .care-filters p { margin: 0; }
   .pd button.fchip { min-height: 32px; height: auto; padding: 4px 12px; border-radius: 8px; border: 1px solid var(--divider-color, #bdbdbd); background: var(--ha-card-background, var(--sp-card)); font-size: 13px; color: var(--sp-text); cursor: pointer; }
   .pd button.fchip[aria-pressed="true"] { background: color-mix(in srgb, var(--sp-primary) 14%, transparent); border-color: transparent; color: color-mix(in srgb, var(--sp-primary) 60%, var(--sp-text)); font-weight: 500; }
-  /* The status line, with the Plan chip at its end while there is no plan. */
-  .care-status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 28px; }
-  .pd button.plan-chip { position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: 28px; height: auto; margin: 0 0 0 auto; padding: 0 12px 0 8px; border: 1px solid var(--divider-color, #bdbdbd); border-radius: 14px;
+  /* The status line, with the Plan chip at its end while there is no plan.
+     They share one line: the text is cut short before the chip wraps. */
+  .care-status { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+  .care-status p { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pd button.plan-chip { position: relative; flex: none; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; min-height: 28px; height: auto; margin: 0 0 0 auto; padding: 0 12px 0 8px; border: 1px solid var(--divider-color, #bdbdbd); border-radius: 14px;
     background: transparent; color: color-mix(in srgb, var(--sp-primary) 70%, var(--sp-text)); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
   .pd button.plan-chip ha-icon { --mdc-icon-size: 16px; }
   .pd button.plan-chip:hover { background: color-mix(in srgb, var(--sp-primary) 8%, transparent); }
@@ -498,6 +500,9 @@ export const plantStyles = css`
   .care-history .li.flash { animation: sp-row-flash 2s ease-out; }
   @keyframes sp-row-flash { 0%, 35% { background: color-mix(in srgb, var(--sp-primary) 16%, transparent); box-shadow: inset 4px 0 0 var(--sp-primary); } 100% { background: transparent; box-shadow: inset 4px 0 0 transparent; } }
   .care-more { display: flex; justify-content: center; padding: 4px 16px 8px; border-top: 1px solid var(--divider-color, #e0e0e0); }
+  /* Small buttons keep their look and get a 44 px tall target. */
+  .care-more .btn.sm, #care-form .care-stale .btn.sm, #care-form .photo-alert .btn.sm { position: relative; }
+  .care-more .btn.sm::after, #care-form .care-stale .btn.sm::after, #care-form .photo-alert .btn.sm::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 44px; transform: translateY(-50%); }
   @media (prefers-reduced-motion: reduce) {
     .care-plan.flash { animation: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--sp-primary) 40%, transparent); }
     .care-history .li.flash { animation: none; box-shadow: inset 4px 0 0 var(--sp-primary); }
