@@ -7543,6 +7543,11 @@ var W = o`
     /* Care reminders have their own colour, apart from the watering palette. */
     --sp-care: var(--purple-color, #8f5bd1);
   }
+
+  /* Home Assistant's icon lays its SVG out inline, so the line box makes the
+     element a few pixels taller than the icon and the glyph sits low. As a
+     flex container it is exactly the size of the icon. */
+  ha-icon { display: inline-flex; }
 `, Sa = o`
   details.info-tip { margin: 0; }
   details.info-tip > summary { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 4px; margin: -6px -4px; border-radius: 8px; cursor: pointer; color: var(--sp-text); font-size: 13px; list-style: none; }
