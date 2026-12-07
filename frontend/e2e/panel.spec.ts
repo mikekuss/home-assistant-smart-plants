@@ -65,6 +65,8 @@ test("care history creates, edits and confirms deletion of other event kinds", a
   await button(page, "Record care").click();
   await expect(page.getByText("Synthetic fertilizer")).toBeVisible();
   await expect(page.getByRole("status").filter({ hasText: "Never watered" })).toBeVisible();
+  // The new entry is highlighted for a moment after saving; audit the settled row.
+  await expect(page.locator("smart-plants-panel li.flash")).toHaveCount(0);
   await audit(page, info, "fertilizing-created");
   await careAction(page, "Fertilizing", "Edit fertilizing");
   await page.getByLabel("Product", { exact: true }).fill("Reviewed fertilizer");
