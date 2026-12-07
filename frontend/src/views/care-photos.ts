@@ -7,6 +7,7 @@ import type { TemplateResult } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import type { Localizer } from "../localize.js";
 import { entryText, thumbnailSize } from "../care-photos.js";
+import type { PhotoSource } from "../care-photos.js";
 import type { CareEvent, CarePhotos, HomeAssistantLike } from "../types.js";
 import "../components/sp-care-photo.js";
 
@@ -21,14 +22,20 @@ export const carePhotoStyles = css`
   .recent-thumb .more { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0, 0, 0, .5); color: #fff; font-size: 13px; font-weight: 500; }
   .photo-add { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
   .photo-add .small { margin: 0; }
-  .photo-previews { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 84px)); gap: 8px;
+  /* 12 px between Add photo, the photos and the buttons below, so the focus
+     ring of Add photo stays clear of the photos. The gap keeps the 44 px
+     targets that overhang a photo apart from its neighbour's. */
+  ul.photo-previews { list-style: none; margin: 12px 0 8px; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 84px)); gap: 12px;
     /* Plant colours from the theme: darker on a light card, lighter on a dark one. */
     --sp-leaf: color-mix(in srgb, var(--sp-success) 75%, var(--sp-text));
     --sp-leaf-light: color-mix(in srgb, var(--sp-success) 55%, var(--sp-card));
     --sp-leaf-wash: color-mix(in srgb, var(--sp-success) 12%, transparent);
     --sp-soil: color-mix(in srgb, #9c6a3a 75%, var(--sp-text));
     --sp-warn-line: color-mix(in srgb, var(--sp-warning) 70%, var(--sp-text)); }
-  .photo-previews li { position: relative; }
+  .photo-previews li { position: relative; margin: 0; }
+  /* Three larger photos to a row on a phone: the 44 px remove target then
+     ends short of the middle of a photo, which opens it. */
+  @media (max-width: 600px) { ul.photo-previews { grid-template-columns: repeat(3, minmax(0, 96px)); } }
   .photo-previews .preview { cursor: default; background: color-mix(in srgb, var(--sp-primary) 12%, transparent); }
   /* A prepared photo comes into focus once, when its preview first shows. */
   .photo-previews img { width: 100%; height: 100%; object-fit: cover; display: block; transition: filter .3s ease;
@@ -87,6 +94,28 @@ export const carePhotoStyles = css`
   .photo-previews button.remove span { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: rgba(0, 0, 0, .65); color: #fff; }
   .photo-previews button.remove ha-icon { --mdc-icon-size: 18px; }
   .photo-previews button.remove:focus-visible span { outline: 2px solid var(--sp-primary); outline-offset: 2px; }
+  /* Crop sits bottom left, remove top right: diagonal corners, so their 44 px
+     targets never meet, and the middle of the photo stays free. */
+  .photo-previews button.crop { position: absolute; bottom: -6px; left: -6px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: transparent; cursor: pointer; }
+  .photo-previews button.crop span { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: rgba(0, 0, 0, .65); color: #fff; }
+  .photo-previews button.crop.on span { background: color-mix(in srgb, var(--sp-success) 85%, #000); box-shadow: 0 0 0 2px #fff; }
+  .photo-previews button.crop ha-icon { --mdc-icon-size: 18px; }
+  .photo-previews button.crop:focus-visible { outline: none; }
+  .photo-previews button.crop:focus-visible span { outline: 2px solid var(--sp-primary); outline-offset: 2px; }
+  /* With a mouse the crop button shows while the pointer is over the photo or
+     focus is inside it; screen readers always find it. */
+  @media (hover: hover) {
+    .photo-previews button.crop { opacity: 0; transition: opacity .15s ease; }
+    .photo-previews li:hover button.crop, .photo-previews li:focus-within button.crop { opacity: 1; }
+  }
+  /* On a touch screen the whole photo opens it again, for cropping. */
+  .photo-previews button.open { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; margin: 0; border: 0; border-radius: 8px; background: transparent; cursor: pointer; }
+  .photo-previews button.open:focus-visible { outline: 2px solid var(--sp-primary); outline-offset: 2px; }
+  /* A photo prepared again after a crop: the picture blurs under a seedling. */
+  .photo-previews .reprep img { filter: blur(6px) saturate(.5) brightness(1.05); transform: scale(1.04); transition: filter .3s ease, transform .3s ease; }
+  .photo-previews .reprep .sprout { position: absolute; inset: 0; margin: auto; }
+  .photo-previews .reprep .preview::before { content: ""; position: absolute; inset: 0; background: color-mix(in srgb, var(--sp-success) 12%, transparent); }
+  @media (prefers-reduced-motion: reduce) { .photo-previews button.crop, .photo-previews .reprep img { transition: none; } }
   .photo-status:empty { display: none; }
   .photo-status.saved { display: flex; align-items: center; gap: 6px; }
   .photo-status.saved ha-icon { --mdc-icon-size: 18px; flex: none; color: color-mix(in srgb, var(--sp-success) 75%, var(--sp-text)); }
@@ -151,6 +180,17 @@ export interface PickedPhoto {
   // Its place among the photos of the upload, from 1; 0 before it starts.
   position: number;
   error: string;
+  // The photo as picked, while it can still be cropped: until its upload
+  // starts. Uploads, retries and stored photos have none.
+  source?: PhotoSource | undefined;
+  // Being prepared again after a crop: the form shows the photo under a
+  // seedling.
+  preparing?: boolean | undefined;
+  // Picked on a touch screen and not prepared yet: the form shows a seedling
+  // in its place, and `file` is still the original.
+  pending?: boolean | undefined;
+  // A quick picture of a new crop for the review, until the photo is ready.
+  preview?: string | undefined;
 }
 
 export interface PickerOptions {
@@ -173,7 +213,15 @@ export interface PickerOptions {
   onPick: (files: File[]) => void;
   onRemovePicked: (key: number) => void;
   onToggleStored: (photoId: string) => void;
+  // A touch screen: a photo not uploaded yet opens again on a tap, instead
+  // of offering a crop button.
+  touch?: boolean;
+  onCrop?: (key: number, trigger: HTMLElement) => void;
+  onOpen?: (key: number, trigger: HTMLElement) => void;
 }
+
+// A picked photo can be cropped until its upload starts.
+export const croppable = (photo: PickedPhoto): boolean => photo.status === "picked" && !photo.pending && !!photo.source?.work && !photo.source.released;
 
 // Progress is a fraction; the localizer formats whole percent.
 const percent = (l: Localizer, fraction: number) => l.percent(Math.round(fraction * 100));
@@ -184,7 +232,8 @@ function pickedLabel(l: Localizer, photo: PickedPhoto, index: number): string {
     case "uploading": return l.t("care_photos.item_uploading", { index, percent: percent(l, photo.announced) });
     case "done": return l.t("care_photos.item_done", { index });
     case "failed": return l.t("care_photos.item_failed", { index });
-    default: return l.t("care_photos.item_picked", { index });
+    default: return photo.preparing ? l.t("care_photos.item_preparing", { index })
+      : photo.source?.crop ? l.t("care_photos.item_picked_cropped", { index }) : l.t("care_photos.item_picked", { index });
   }
 }
 
@@ -237,9 +286,14 @@ export function renderPhotoPicker(o: PickerOptions): TemplateResult {
       })}
       ${repeat(o.picked, photo => photo.key, (photo, i) => {
         const index = stored.length + i + 1;
-        return html`<li class=${photo.status}><span class="preview" role="img" aria-label=${pickedLabel(l, photo, index)}><img alt="" src=${photo.url}>${pickedState(l, photo)}</span>
+        if (photo.pending) return html`<li class="preparing"><span class="preview" role="img" aria-label=${l.t("care_photos.item_preparing", { index })}>${SEEDLING}</span></li>`;
+        const crop = !o.disabled && croppable(photo); const cropped = !!photo.source?.crop;
+        return html`<li class=${photo.preparing ? `${photo.status} reprep` : photo.status}><span class="preview" role="img" aria-label=${pickedLabel(l, photo, index)}><img alt="" src=${photo.url}>${photo.preparing ? SEEDLING : nothing}${pickedState(l, photo)}</span>
+          ${crop && o.touch && o.onOpen ? html`<button type="button" class="open" aria-label=${l.t("care_photos.open_item", { index })} @click=${(e: Event) => o.onOpen?.(photo.key, e.currentTarget as HTMLElement)}></button>` : nothing}
           ${photo.status === "uploading" || photo.status === "done" ? nothing : html`<button type="button" class="remove" ?disabled=${o.disabled && photo.status !== "failed"} aria-label=${l.t("care_photos.remove_item", { index })}
-            @click=${() => o.onRemovePicked(photo.key)}><span><ha-icon aria-hidden="true" icon="mdi:close"></ha-icon></span></button>`}</li>`;
+            @click=${() => o.onRemovePicked(photo.key)}><span><ha-icon aria-hidden="true" icon="mdi:close"></ha-icon></span></button>`}
+          ${crop && !o.touch && o.onCrop ? html`<button type="button" class=${cropped ? "crop on" : "crop"} aria-label=${cropped ? l.t("care_photos.crop_again", { index }) : l.t("care_photos.crop_item", { index })}
+            @click=${(e: Event) => o.onCrop?.(photo.key, e.currentTarget as HTMLElement)}><span><ha-icon aria-hidden="true" icon="mdi:crop"></ha-icon></span></button>` : nothing}</li>`;
       })}
       ${repeat(Array.from({ length: preparing }, (_, i) => i), i => i, i => html`<li class="preparing"><span class="preview" role="img"
         aria-label=${l.t("care_photos.item_preparing", { index: stored.length + o.picked.length + i + 1 })}>${SEEDLING}</span></li>`)}

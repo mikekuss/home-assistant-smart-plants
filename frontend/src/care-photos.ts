@@ -2,6 +2,8 @@
 // named to the user and to screen readers, and what an upload error means.
 // Rendering lives in views/care-photos.ts; the network calls in api.ts.
 import { ApiError } from "./api.js";
+import type { PhotoCrop } from "./crop-geometry.js";
+import type { WorkingCopy } from "./image.js";
 import type { Localizer } from "./localize.js";
 import type { CareEvent, CarePhotoLimits, CarePhotoSize } from "./types.js";
 
@@ -30,6 +32,49 @@ let multiplePick: boolean | undefined;
 export function multiplePickAllowed(): boolean {
   multiplePick ??= allowsMultiplePick(typeof navigator === "undefined" ? "" : navigator.userAgent);
   return multiplePick;
+}
+
+// Home Assistant stores a care photo at most this many pixels on its longer
+// side (CARE_PHOTO_LARGE_SIZE in const.py); the crop editor shows the size a
+// photo is stored at.
+export const CARE_PHOTO_STORED_SIZE = 1600;
+
+// Whether the screen has no hover, as on phones and tablets: picked photos
+// then open in a review first, where each can be cropped. With a mouse they
+// go straight into the form, with a crop button that shows on hover.
+export function touchScreen(): boolean {
+  return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(hover: none)").matches;
+}
+
+// A picked photo as it came from the device, kept until the entry is saved
+// so that a crop is always cut from the original. The working copy, from the
+// same decode as the first upload file, is what the crop editor shows.
+// `generation` grows with each crop; only the newest preparation may finish.
+export class PhotoSource {
+  original: File | null;
+  work: WorkingCopy | null = null;
+  crop: PhotoCrop | null = null;
+  // The crop the current upload file was made with.
+  applied: PhotoCrop | null = null;
+  generation = 0;
+  // Settles once the working copy is there, or can't be made.
+  readonly ready: Promise<void>;
+  private _settle: () => void = () => undefined;
+  constructor(original: File) {
+    this.original = original;
+    this.ready = new Promise(resolve => { this._settle = resolve; });
+  }
+  get released(): boolean { return this.original === null; }
+  setWork(copy: WorkingCopy): void {
+    if (this.released) { copy.release(); return; }
+    this.work?.release(); this.work = copy; this._settle();
+  }
+  // The preparation ended without a working copy.
+  settle(): void { this._settle(); }
+  // Lets go of the original and the working copy.
+  release(): void {
+    this.work?.release(); this.work = null; this.original = null; this._settle();
+  }
 }
 
 // The thumbnail copy for this screen: 320 px suffices for a 64 px tile at

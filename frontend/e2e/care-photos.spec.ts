@@ -25,6 +25,12 @@ async function audit(page: Page, info: TestInfo, name: string) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `${name}: no horizontal scroll`).toBe(true);
 }
 
+// On a touch screen picked photos open in a review first; Add puts them into the form.
+async function addPhoto(page: Page, info: TestInfo) {
+  await page.locator("smart-plants-panel #care-form .photo-add input[type=file]").setInputFiles({ name: "leaf.png", mimeType: "image/png", buffer: PNG });
+  if (info.project.name === "mobile") await page.getByRole("dialog", { name: "Review photos" }).getByRole("button", { name: "Add", exact: true }).click();
+}
+
 test.beforeEach(async ({ page }) => { page.on("pageerror", error => { throw error; }); });
 test.afterEach(async ({ page }) => { expect((await harness(page)).unexpected).toEqual([]); });
 
@@ -35,7 +41,7 @@ test("a photo picked in the care form uploads after the entry is saved", async (
   await button(page, "Log care").first().click();
   const form = page.locator("smart-plants-panel #care-form");
   await expect(form.getByText("Add photo", { exact: true })).toBeVisible();
-  await form.locator(".photo-add input[type=file]").setInputFiles({ name: "leaf.png", mimeType: "image/png", buffer: PNG });
+  await addPhoto(page, info);
   await expect(form.getByRole("list", { name: "Photos for this entry" }).getByRole("img", { name: "Photo 1, not uploaded yet" })).toBeVisible();
   await expect(form.getByRole("status").filter({ hasText: "1 photo uploads after the entry is saved." })).toBeVisible();
   await audit(page, info, "care-form-photo");
@@ -68,7 +74,7 @@ test("a photo shows a seedling while it is prepared and a vine while it uploads"
   const form = page.locator("smart-plants-panel #care-form");
   const list = form.getByRole("list", { name: "Photos for this entry" });
   await holdPreparing(page);
-  await form.locator(".photo-add input[type=file]").setInputFiles({ name: "leaf.png", mimeType: "image/png", buffer: PNG });
+  await addPhoto(page, info);
   await expect(list.getByRole("img", { name: "Photo 1, preparing" })).toBeVisible();
   await expect(form.locator(".photo-previews li.preparing svg.sprout")).toBeVisible();
   await expect(form.locator(".photo-previews li.preparing button")).toHaveCount(0);
@@ -125,7 +131,7 @@ test("a note can be only a photo", async ({ page }, info) => {
   await button(page, "Log care").first().click();
   const form = page.locator("smart-plants-panel #care-form");
   await form.getByRole("combobox", { name: "Care type" }).selectOption("note");
-  await form.locator(".photo-add input[type=file]").setInputFiles({ name: "leaf.png", mimeType: "image/png", buffer: PNG });
+  await addPhoto(page, info);
   await expect(form.getByRole("textbox", { name: "Note (optional with a photo)" })).toBeVisible();
   await audit(page, info, "photo-note-form");
   await button(page, "Record care").click();
