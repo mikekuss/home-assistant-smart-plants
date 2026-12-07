@@ -87,6 +87,7 @@ Read [Local Home Assistant rig](docs/development/local-ha-testing.md) before you
 - Tests cover the change, backend and frontend.
 - User-visible strings are in `strings.json`, `translations/en.json` is identical, and
   `translations/de.json` is updated. See [Translations](docs/development/translations.md).
+- New or changed UI texts follow [Writing UI text](docs/development/ui-text.md).
 - User-visible changes update `docs/` and add a line under `## [Unreleased]` in
   `CHANGELOG.md` (Added, Changed, Fixed or Removed).
 - Storage changes come with a migration and tests.
