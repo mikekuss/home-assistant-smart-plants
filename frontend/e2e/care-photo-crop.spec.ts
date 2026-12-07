@@ -13,8 +13,8 @@ const url = "/frontend/e2e/harness.html";
 const harness = (page: Page) => page.evaluate(() => (window as unknown as HarnessWindow).__smartPlantsHarness);
 const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name, exact: typeof name === "string" });
 
-// `editor`: the crop editor is open. axe can't see the colour behind its text in the top layer,
-// or behind the review it covers, so only there contrast may stay undecided.
+// `editor`: the crop editor or the review is open. axe can't see the colour behind text in the
+// top layer, or behind the care form they cover, so only there contrast may stay undecided.
 async function audit(page: Page, info: TestInfo, name: string, editor = false) {
   const result = await new AxeBuilder({ page }).analyze();
   const path = info.outputPath(`axe-${name}.json`);
@@ -64,8 +64,8 @@ test("on a touch screen picked photos open in a review where each can be cropped
   await expect(review.getByRole("img", { name: "Photo 1 of 2" })).toBeVisible();
   await expect(review.getByRole("button", { name: "Crop photo 1" })).toBeFocused();
   // Nothing joins the form until Add.
-  await expect(form.getByRole("list", { name: "Photos for this entry" })).toHaveCount(0);
-  await audit(page, info, "photo-review");
+  await expect(form.getByRole("list", { name: "Photos for this entry" }).getByRole("img")).toHaveCount(0);
+  await audit(page, info, "photo-review", true);
 
   await review.getByRole("button", { name: "Crop photo 1" }).click();
   const editor = page.getByRole("dialog", { name: "Crop" });
@@ -107,7 +107,7 @@ test("on a touch screen picked photos open in a review where each can be cropped
   await expect(list.getByRole("img")).toHaveCount(2);
 
   await button(page, "Record care").click();
-  await expect(form.getByRole("status").filter({ hasText: "Watering saved with 2 photos." })).toBeVisible();
+  await expect(page.locator("smart-plants-panel .care-history .care-announce")).toHaveText("Watering saved with 2 photos.");
   const posts = (await harness(page)).requests.filter(r => r.method === "POST");
   // The cropped photo was encoded again; the other went up as it was picked.
   expect(posts.map(r => r.contentType)).toEqual(["image/webp", "image/jpeg"]);
@@ -120,7 +120,7 @@ test("closing the review discards the photos just picked", async ({ page }, info
   const review = page.getByRole("dialog", { name: "Review photos" });
   await review.getByRole("button", { name: "Discard photo", exact: true }).click();
   await expect(review).toHaveCount(0);
-  await expect(form.getByRole("list", { name: "Photos for this entry" })).toHaveCount(0);
+  await expect(form.getByRole("list", { name: "Photos for this entry" }).getByRole("img")).toHaveCount(0);
   await expect(form.locator(".photo-status")).toHaveText("");
 });
 
@@ -186,11 +186,11 @@ test("with a mouse a crop button shows on hover, and a crop is uploaded instead 
   await expect(list.getByRole("img", { name: "Photo 1, cropped, not uploaded yet" })).toBeVisible();
   await expect(list.getByRole("button", { name: "Change crop of photo 1" })).toBeFocused();
   await button(page, "Record care").click();
-  await expect(form.getByRole("status").filter({ hasText: "Watering saved with 1 photo." })).toBeVisible();
+  await expect(page.locator("smart-plants-panel .care-history .care-announce")).toHaveText("Watering saved with 1 photo.");
   const posts = (await harness(page)).requests.filter(r => r.method === "POST");
   expect(posts.map(r => r.contentType)).toEqual(["image/webp"]);
-  // After the upload, nothing can be cropped.
-  await expect(form.getByRole("button", { name: /crop/i })).toHaveCount(0);
+  // After the upload the overlay is closed, and nothing can be cropped.
+  await expect(form).toHaveCount(0);
 });
 
 type Box = { x: number; y: number; width: number; height: number };
@@ -202,7 +202,7 @@ const report = (info: TestInfo, name: string, values: Record<string, number>) =>
 
 // Every photo's targets: 44 × 44, clear of the middle of each photo and of every other photo's targets.
 async function checkTiles(page: Page, info: TestInfo, name: string) {
-  const items = page.locator("smart-plants-panel #care-form .photo-previews li");
+  const items = page.locator("smart-plants-panel #care-form .photo-previews li:not(.photo-add)");
   const count = await items.count();
   const tiles: Box[] = []; const targets: { tile: number; box: Box }[] = [];
   for (let i = 0; i < count; i++) {
@@ -225,20 +225,29 @@ async function checkTiles(page: Page, info: TestInfo, name: string) {
   report(info, name, { tile: tiles[0]!.width, gap: tiles.length > 1 ? tiles[1]!.x - tiles[0]!.x - tiles[0]!.width : 0, remove: targets[0]!.box.width });
 }
 
-// Space between Add photo, the photos and the buttons below.
+// The Add photo tile: the size of a photo, 12 px after the last one, its
+// focus ring clear of the photos and of the overlay's edge; the "Photos"
+// heading 6 px above the tiles.
 async function checkSpacing(page: Page, info: TestInfo, name: string) {
   const form = page.locator("smart-plants-panel #care-form");
-  const add = await box(form.locator(".photo-add"));
+  const tiles = form.locator(".photo-previews li:not(.photo-add) .preview");
+  const last = await box(tiles.last()); const first = await box(tiles.first());
+  const add = await box(form.locator(".photo-add .add-tile"));
+  const label = await box(form.locator(".photo-field .field-label"));
   const list = await box(form.locator(".photo-previews"));
-  const actions = await box(form.locator(".actions"));
-  const above = list.y - (add.y + add.height); const below = actions.y - (list.y + list.height);
-  report(info, name, { above, below });
-  expect(above).toBeGreaterThanOrEqual(8); expect(above).toBeLessThanOrEqual(12);
-  expect(below).toBeGreaterThanOrEqual(8); expect(below).toBeLessThanOrEqual(12);
-  // The focus ring of Add photo (3 px wide, 3 px off) stays clear of the photos.
+  const body = await form.evaluate(el => { const r = el.shadowRoot!.querySelector(".body")!.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; });
+  const sameRow = Math.abs(add.y - last.y) < 1;
+  const after = sameRow ? add.x - (last.x + last.width) : add.y - (last.y + last.height);
+  const heading = list.y - (label.y + label.height);
   await form.locator(".photo-add input[type=file]").focus();
-  const ring = await form.locator(".photo-add label").evaluate(label => { const style = getComputedStyle(label); return Number.parseFloat(style.outlineWidth) + Number.parseFloat(style.outlineOffset); });
-  expect(add.y + add.height + ring).toBeLessThan(list.y);
+  const ring = await form.locator(".photo-add label").evaluate(el => { const style = getComputedStyle(el); return Number.parseFloat(style.outlineWidth) + Number.parseFloat(style.outlineOffset); });
+  report(info, name, { tile: add.width, after, heading, ring, edge: first.x - body.x });
+  expect(Math.abs(add.width - last.width)).toBeLessThan(1); expect(Math.abs(add.height - last.height)).toBeLessThan(1);
+  expect(after).toBe(12);
+  expect(heading).toBe(6);
+  expect(ring * 2).toBeLessThan(after);
+  expect(add.x - ring).toBeGreaterThan(body.x);
+  expect(add.x + add.width + ring).toBeLessThan(body.x + body.width);
 }
 
 for (const width of [390, 375]) {
@@ -257,6 +266,8 @@ for (const width of [390, 375]) {
     await expect(form.getByRole("img")).toHaveCount(3);
     // The saved photos of an entry being edited.
     await button(page, "Close form").click();
+    await page.getByRole("alertdialog", { name: "Discard?" }).getByRole("button", { name: "Discard", exact: true }).click();
+    await expect(form).toHaveCount(0);
     await page.getByRole("button", { name: /^Options for Repotting on / }).click();
     // The test double of the menu takes the pointer itself, so the item is clicked directly.
     await page.getByRole("menuitem", { name: "Edit repotting" }).dispatchEvent("click");

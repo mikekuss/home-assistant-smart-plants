@@ -39,10 +39,12 @@ test("manual watering history is accessible and survives a refresh", async ({ pa
   await expect(page.getByRole("heading", { name: "Care history" })).toBeVisible();
   await expect(page.getByText("No care recorded yet.")).toBeVisible();
   await button(page, "Log care").last().click();
-  await expect(page.getByLabel("Care type")).toBeFocused();
+  // The care form opens over the page, on its first field with a mouse and on its heading on a phone.
+  await expect(info.project.name === "mobile" ? page.getByRole("heading", { name: "Log care" }) : page.getByLabel("Care type")).toBeFocused();
   await page.getByLabel("When (your local time)").fill("2026-01-02T11:15");
   await page.getByLabel("Note (optional)").fill("Watered by hand");
   await button(page, "Record care").click();
+  await expect(page.getByRole("dialog", { name: "Log care" })).toHaveCount(0);
   await expect(page.getByText("Watered by hand")).toBeVisible();
   await expect(page.getByText("1 watering event.", { exact: false })).toBeVisible();
   await show(page, "Overview");
@@ -66,13 +68,13 @@ test("care history creates, edits and confirms deletion of other event kinds", a
   await audit(page, info, "fertilizing-created");
   await careAction(page, "Fertilizing", "Edit fertilizing");
   await page.getByLabel("Product", { exact: true }).fill("Reviewed fertilizer");
-  await button(page, "Save care changes").click();
+  await button(page, "Save").click();
   await expect(page.getByText("Reviewed fertilizer")).toBeVisible();
   await audit(page, info, "fertilizing-edited");
   await careAction(page, "Fertilizing", "Edit fertilizing");
   await page.getByLabel("Care type").selectOption("pruning");
   await page.getByLabel("Plant part", { exact: true }).fill("leaf tips");
-  await button(page, "Save care changes").click();
+  await button(page, "Save").click();
   await expect(page.locator(".care-history .li-title", { hasText: "Pruning" })).toBeVisible();
   await audit(page, info, "care-kind-changed");
   page.once("dialog", dialog => dialog.accept());
@@ -84,13 +86,14 @@ test("care history creates, edits and confirms deletion of other event kinds", a
   await audit(page, info, "fertilizing-deleted");
 });
 test("pruning, repotting and note events have accessible kind-specific forms", async ({ page }, info) => {
-  await detail(page, "Office Aloe", "Care"); await button(page, "Log care").last().click();
+  await detail(page, "Office Aloe", "Care");
   const date = page.getByLabel("When (your local time)");
   for (const item of [
     { kind: "pruning", label: "Pruning", fields: { "Plant part": "dry leaves" } },
     { kind: "repotting", label: "Repotting", fields: { Container: "clay pot", "Growing medium": "bark mix" } },
     { kind: "note", label: "Note", fields: { "Note text": "New leaf observed" } },
   ]) {
+    await button(page, "Log care").last().click();
     await page.getByLabel("Care type").selectOption(item.kind);
     await date.fill("2026-01-02T11:15");
     for (const [label, value] of Object.entries(item.fields)) await page.getByLabel(label, { exact: true }).fill(value);
@@ -101,9 +104,10 @@ test("pruning, repotting and note events have accessible kind-specific forms", a
   expect(await messages(page, "care/add")).toHaveLength(3);
 });
 test("care events with nullable detail fields can be recorded", async ({ page }) => {
-  await detail(page, "Office Aloe", "Care"); await button(page, "Log care").last().click();
+  await detail(page, "Office Aloe", "Care");
   const date = page.getByLabel("When (your local time)");
   for (const kind of ["fertilizing", "pruning", "repotting"]) {
+    await button(page, "Log care").last().click();
     await page.getByLabel("Care type").selectOption(kind);
     await date.fill("2026-01-02T11:15");
     await button(page, "Record care").click();

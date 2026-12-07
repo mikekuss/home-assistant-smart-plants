@@ -5,8 +5,15 @@ Each plant has a care log and an optional care plan with reminders. Both are on 
 
 ## Log care
 
-Select **Log care** in the plant's header or on the **Care history** card. Pick the care type,
-set the date and time (not in the future), add details and select **Record care**.
+Select **Log care** in the plant's header or on the **Care history** card. The care form opens
+over the page: on a phone as a sheet from the bottom, on a computer as a dialog. Pick the care
+type, set the date and time (not in the future), add details and select **Record care**. The
+form closes, and the new entry is highlighted for a moment in **Care history**.
+
+The form closes with the close button, **Esc**, a tap beside it or, on a phone, a swipe down.
+If you changed something, it asks **Discard?** first. While an entry or its photos are being
+saved, the form stays open. Errors show right above the save button. If the plant changed
+elsewhere in the meantime, the form says so and offers **Reload**.
 
 | Care type | Details |
 | --- | --- |
@@ -20,6 +27,11 @@ set the date and time (not in the future), add details and select **Record care*
 Notes take up to 500 characters, other details up to 120. Every limit in Smart Plants counts
 characters, so an emoji counts as one. The **⋮** menu of an entry edits or
 deletes it. Chips at the top of **Care history** filter by type once there is more than one.
+**Care history** shows the 10 newest entries; **Show older** shows 10 more each time. Changing
+the filter starts again with 10.
+
+While a plant has no care plan, the care plan card waits below **Care history**, and a small
+**Plan** chip next to the watering count leads to it.
 
 A **watering** keeps *Needs water* and *Too wet* off for 24 hours from the time of the entry,
 so the soil sensor can catch up and the fresh water can drain. A fertilizing, pruning or repotting entry also marks the matching care
@@ -31,14 +43,16 @@ Any care entry can keep up to 4 photos, for example of a repotting or a pest che
 keeps up to 100 photos and Smart Plants up to 2,000 in all. The panel reads these limits from
 Home Assistant and says when one is reached.
 
-- **Add photos while logging:** select **Add photo** above **Record care**. This works for every
+- **Add photos while logging:** select the **Add photo** tile under **Photos** in the form. It
+  takes the next free place after the photos and goes away once the entry is full. This works for every
   care type and for **Mark as done…** on a care task. On a phone, the phone's own chooser offers
   the camera and the gallery; on a computer you can also drop photos on the form. The browser
   first scales each picked photo down, which can take a few seconds for a large one; meanwhile the
   form says "Preparing 1 photo…", shows a small seedling in place of each photo, and **Record
   care** waits. Picked photos then show as previews you can remove before saving. They upload
   after the entry is saved, one after another, with the progress on each preview and in the form.
-  The form stays open as before.
+  The form closes once they are up. If a photo fails, the entry is saved and the form stays
+  open with **Retry upload** and **Skip**.
 - **Crop a photo:** a photo can be cropped until its entry is saved. On a phone or tablet, picked
   photos first open full screen, one after another by swiping or with the small previews below.
   The crop button at the top right opens the crop editor for the photo shown; **Add** puts the
@@ -68,8 +82,9 @@ Home Assistant and says when one is reached.
 - **Notes:** a note with a photo needs no text. A new note without text is saved together with
   its first photo, so if that photo can't be uploaded, no note is saved and the form keeps
   everything for **Retry upload**. If the connection drops while that photo uploads, it isn't
-  known whether the note was saved: the form stays locked and offers **Retry upload**, which
-  finishes the same note, or **Discard**, which offers to delete the note if it was saved. A
+  known whether the note was saved: the form stays locked and open and offers **Retry upload**,
+  which finishes the same note, or **Discard**, which asks to delete the note if it was saved and
+  then closes the form. A
   note without text keeps at least one photo; to remove the last one, add a text or delete the
   note.
 - **Retired plants** keep their photos. Their page shows the thumbnails and the viewer, with
@@ -167,7 +182,7 @@ opens the task with the note as instructions.
 Each task shows its schedule, last Done and state, for example *Due today*, *Overdue 3 days*
 or *In 2 weeks*. Select **Done** on a due task. The **⋮** menu has more:
 
-- **Mark as done…** opens the care form with a date and note.
+- **Mark as done…** opens the care form with a date and note; **Done** saves it.
 - **Skip this time** counts the task as handled for now. It offers **Undo**.
 - **Edit** changes name, schedule, instructions or the last Done date. The type stays.
 - **Automate…** shows the task's entity IDs and opens the automation editor.

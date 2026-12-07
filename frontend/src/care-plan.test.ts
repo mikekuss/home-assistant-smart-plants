@@ -255,7 +255,7 @@ describe("care plan card", () => {
     when.value = "2026-10-18T09:30"; when.dispatchEvent(new Event("input", { bubbles: true }));
     const note = [...form.querySelectorAll("label")].find(label => label.textContent?.includes("Note (optional)"))!.querySelector("input")!;
     await typeInto(el, note, "Checked under the leaves");
-    [...form.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === "Record care")!.click(); await settle(el); await settle(el);
+    [...form.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === "Done")!.click(); await settle(el); await settle(el);
     expect(backend.h.calls.find(c => c.type === "smart_plants/care_tasks/complete")).toMatchObject({ task_id: PESTS_ID, note: "Checked under the leaves" });
     expect(String(backend.h.calls.find(c => c.type === "smart_plants/care_tasks/complete")!.occurred_at)).toMatch(/^2026-10-18T09:30:00[+-]\d\d:\d\d$/);
     // The history names the task instead of a generic "Care task".

@@ -62,6 +62,9 @@ describe("manual watering", () => {
     await click(panel, "Overview");
     expect(panel.shadowRoot?.querySelector(".keyreads")?.textContent).toBe(readingsBefore);
     await click(panel, "Care");
+    // Saving closed the form; a new one keeps its note across the conflict.
+    expect(panel.shadowRoot!.querySelector("#care-form")).toBeNull();
+    await click(panel, "Log care");
     note = [...panel.shadowRoot!.querySelectorAll("label")].find(label => label.textContent?.includes("Note (optional)"))!.querySelector("input")!;
     note.value = "Retry me"; note.dispatchEvent(new Event("input", { bubbles: true }));
     await settle(panel);
@@ -129,7 +132,7 @@ describe("care form limits", () => {
     const panel = mounted(h);
     await settle(panel); await click(panel, "Aloe"); await click(panel, "Care");
     panel.shadowRoot!.querySelector(".care-history ha-dropdown")!.dispatchEvent(new CustomEvent("wa-select", { detail: { item: { value: "edit" } } })); await settle(panel); await settle(panel);
-    await click(panel, "Save care changes"); await settle(panel);
+    await click(panel, "Save"); await settle(panel);
     expect(h.calls.filter(c => c.type === "smart_plants/care/edit")).toHaveLength(1);
   });
 

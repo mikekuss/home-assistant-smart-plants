@@ -46,13 +46,15 @@ test("a photo picked in the care form uploads after the entry is saved", async (
   await expect(form.getByRole("status").filter({ hasText: "1 photo uploads after the entry is saved." })).toBeVisible();
   await audit(page, info, "care-form-photo");
   await button(page, "Record care").click();
-  await expect(form.getByRole("status").filter({ hasText: "Watering saved with 1 photo." })).toBeVisible();
+  // The overlay closes onto the new entry and says what was saved.
+  await expect(form).toHaveCount(0);
+  await expect(page.locator("smart-plants-panel .care-history .care-announce")).toHaveText("Watering saved with 1 photo.");
   const posts = (await harness(page)).requests.filter(r => r.method === "POST");
   expect(posts).toHaveLength(1);
   expect(posts[0]!.path).toMatch(/\/care\/[^/]+\/photos\?expected_revision=\d+&photo_key=[0-9a-f]{32}$/);
-  // The new entry shows its photo in the history; the form stays open, empty.
+  // The new entry shows its photo in the history, highlighted and focused.
   await expect(page.getByRole("button", { name: /^Open photo 1 of 1: Watering on / })).toBeVisible();
-  await expect(form.getByRole("list", { name: "Photos for this entry" })).toHaveCount(0);
+  await expect(page.locator("smart-plants-panel .care-history li.flash")).toBeFocused();
 });
 
 // Photos are prepared through createImageBitmap; this holds them there until released.
@@ -92,8 +94,8 @@ test("a photo shows a seedling while it is prepared and a vine while it uploads"
   await expect(form.locator(".photo-previews .vine .vl.on")).toHaveCount(2);
   await audit(page, info, "care-photo-uploading");
   await releaseUpload(page);
-  await expect(form.getByRole("status").filter({ hasText: "Watering saved with 1 photo." })).toBeVisible();
-  await expect(form.locator(".photo-status.saved ha-icon")).toHaveAttribute("icon", "mdi:leaf");
+  await expect(form).toHaveCount(0);
+  await expect(page.locator("smart-plants-panel .care-history .care-announce")).toHaveText("Watering saved with 1 photo.");
   await expect(page.locator("smart-plants-panel .care-history .photo-grid.sprouting")).toHaveCount(1);
   await expect(page.locator("smart-plants-panel .care-history .photo-grid.sprouting")).toHaveCount(0, { timeout: 5000 });
 });
@@ -135,7 +137,7 @@ test("a note can be only a photo", async ({ page }, info) => {
   await expect(form.getByRole("textbox", { name: "Note (optional with a photo)" })).toBeVisible();
   await audit(page, info, "photo-note-form");
   await button(page, "Record care").click();
-  await expect(form.getByRole("status").filter({ hasText: "Note saved with 1 photo." })).toBeVisible();
+  await expect(page.locator("smart-plants-panel .care-history .care-announce")).toHaveText("Note saved with 1 photo.");
   const posts = (await harness(page)).requests.filter(r => r.method === "POST");
   expect(posts.map(r => r.path)).toEqual([expect.stringMatching(/\/care\/photos$/)]);
   await expect(page.getByRole("button", { name: /^Open photo 1 of 1: Note on / })).toBeVisible();
