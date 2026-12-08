@@ -211,7 +211,7 @@ export const it: LanguageCatalog = {
 
   "sources.show_all": "Mostra tutti i sensori",
   "sources.choose": "Scegli un sensore",
-  "sources.candidate": "{name} · {entity_id} · {state}",
+  "sources.candidate": "{name} · {state}",
   "sources.unavailable_lower": "non disponibile",
   "sources.unavailable": "Non disponibile",
   "sources.assign_unavailable": "ID entità",
@@ -290,7 +290,7 @@ export const it: LanguageCatalog = {
   "care.error_date": "Scegli un orario che non sia nel futuro.",
   "care.error_note_length": "Le note possono avere al massimo 500 caratteri.",
   "care.error_amount": "Inserisci una quantità fino a 100.000 e un'unità.",
-  "care.error_note_text": "Inserisci una nota di massimo 1.000 caratteri.",
+  "care.error_note_text": "Inserisci una nota (massimo 1.000 caratteri).",
   "care.error_details_length": "Usa al massimo 120 caratteri.",
   "care_kind.watering": "Annaffiatura",
   "care_kind.fertilizing": "Concimazione",

@@ -471,7 +471,7 @@ describe("winter values on the plant page", () => {
     await openSettings(el);
     const card = shadow(el).querySelector(".winter-card")!;
     // No rest period and not in dormant storage: winter would never apply.
-    expect(card.querySelector(".winter-never")?.textContent).toContain("Set a rest period or the dormant storage placement to use them.");
+    expect(card.querySelector(".winter-never")?.textContent).toContain("Set a rest period or dormant storage to use them.");
     const toasts: { message: string; action?: { text: string; action: () => void } }[] = [];
     el.addEventListener("hass-notification", e => toasts.push((e as CustomEvent).detail));
     await click(el, "Remove");

@@ -244,7 +244,7 @@ async function photo(page: Page, label: string, width = 160) {
 async function noOverflow(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 }
-async function audit(page: Page, info: TestInfo, name: string, scroll: "top" | "end" = "top") {
+async function audit(page: Page, info: TestInfo, name: string, scroll: "top" | "end" = "top", underBar: ReadonlySet<string> = new Set()) {
   // Start from the top of the scrolled content so no control is half hidden
   // under its scroll edge, where axe cannot determine the text contrast.
   await page.evaluate(end => {
@@ -261,7 +261,7 @@ async function audit(page: Page, info: TestInfo, name: string, scroll: "top" | "
   // line and can flag different underlying cards as partially obscuring it.
   // Resolve only this exact flag with real hit-testing and WCAG luminance;
   // retain the unmodified axe JSON and separate verification evidence.
-  let covered = 0;
+  const covered = new Set<string>();
   for (const rule of result.incomplete) {
     expect(rule.id).toBe("color-contrast");
     for (const node of rule.nodes) {
@@ -277,12 +277,14 @@ async function audit(page: Page, info: TestInfo, name: string, scroll: "top" | "
       if (selector === "smart-plants-wizard" && inner && ["bgOverlap", "emptyValue"].includes(reason)) {
         if (scroll === "end") {
           // At the end of the scroll range an element can sit across the top
-          // edge of the scrolled content. The audit at the top checked it whole.
+          // edge of the scrolled content. Accept it only if the audit at the
+          // top checked its contrast in full, not if the bar covered it there.
           const clipped = await page.locator(`smart-plants-panel smart-plants-wizard ${inner}`).first().evaluate(el => {
             const content = document.querySelector("smart-plants-panel")?.shadowRoot?.querySelector("ha-top-app-bar-fixed")?.shadowRoot?.querySelector(".content");
             return content ? el.getBoundingClientRect().top < content.getBoundingClientRect().top : false;
           });
           expect(clipped, `${name}: ${inner} is still covered at the end of the scroll range`).toBe(true);
+          expect(underBar.has(inner), `${name}: ${inner} was never checked uncovered`).toBe(false);
           continue;
         }
         const evidence = await page.locator(`smart-plants-panel smart-plants-wizard ${inner}`).first().evaluate(el => {
@@ -296,7 +298,7 @@ async function audit(page: Page, info: TestInfo, name: string, scroll: "top" | "
         expect(evidence, `${name}: ${inner}`).toMatchObject({ position: "sticky", covered: true });
         expect(evidence.background, `${name}: ${inner} needs an opaque action bar`).toMatch(/^rgb\(\d+, \d+, \d+\)$/);
         process.stdout.write(`Verified ${info.project.name}/${name} ${inner}: under the opaque sticky action bar; rechecked at the end of the scroll range\n`);
-        covered++;
+        covered.add(inner);
         continue;
       }
       // Otherwise only text partially overlapping other elements may be reported.
@@ -379,7 +381,7 @@ async function audit(page: Page, info: TestInfo, name: string, scroll: "top" | "
     }
   }
   await noOverflow(page);
-  if (covered) await audit(page, info, `${name}-end`, "end");
+  if (covered.size) await audit(page, info, `${name}-end`, "end", covered);
 }
 async function screenshot(page: Page, info: TestInfo, name: string) {
   const path = info.outputPath(`${name}.png`);
@@ -718,7 +720,7 @@ test("source metadata fallback and explicit unregistered input display availabil
   await expect(page.getByText("Expects a value in %", { exact: true })).toBeVisible();
   await page.getByLabel("Entity ID", { exact: true }).fill("sensor.offline");
   await page.getByLabel("Entity ID", { exact: true }).press("Enter");
-  await expect(page.getByText("Not registered, so renames aren't followed. Unavailable", { exact: true })).toBeVisible();
+  await expect(page.getByText("Not in the entity registry. Unavailable", { exact: true })).toBeVisible();
   await button(page, "Save soil moisture sensors").click();
   await expect(button(page, "Add sensor")).toBeEnabled();
   expect((await messages(page, "moisture/configure"))[0]).toMatchObject({ moisture: { sources: [{ entity_id: "sensor.soil", registry_id: id(101) }, { entity_id: "sensor.metadata_free", registry_id: id(103) }, { entity_id: "sensor.offline", registry_id: null }] } });

@@ -41,7 +41,7 @@ export function wateringDetectionEditor(l: Localizer, choice: boolean | null, pl
 function candidateLabel(l: Localizer, id: string, states: Record<string, HAState>): string {
   const state = states[id]; const unit = state?.attributes.unit_of_measurement;
   const value = state ? (typeof unit === "string" && unit ? `${state.state} ${unit}` : state.state) : l.t("sources.unavailable_lower");
-  return l.t("sources.candidate", { name: typeof state?.attributes.friendly_name === "string" ? state.attributes.friendly_name : id, entity_id: id, state: value });
+  return l.t("sources.candidate", { name: typeof state?.attributes.friendly_name === "string" ? state.attributes.friendly_name : id, state: value });
 }
 // "Kitchen Soil Probe · sensor.kitchen_soil", like the sensor picker, or the
 // entity ID alone when Home Assistant has no name for it.

@@ -87,6 +87,6 @@ describe("moisture runtime and identity boundaries", () => {
   });
   it("explains weaker rename guarantees without blocking unregistered assignments", () => {
     const source = { entity_id: "sensor.unregistered", registry_id: null };
-    expect(sourceWarning(source, [], {})).toContain("renames aren't followed"); expect(validateMoisture({ ...emptyMoisture(), sources: [source] }, builtin)).toBeNull();
+    expect(sourceWarning(source, [], {})).toContain("Not in the entity registry"); expect(validateMoisture({ ...emptyMoisture(), sources: [source] }, builtin)).toBeNull();
   });
 });

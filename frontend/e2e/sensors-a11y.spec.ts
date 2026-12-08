@@ -87,7 +87,7 @@ test("temperature editor: open, filtered picker, add, save, axe", async ({ page 
   await expect(editor).toBeVisible();
   // The filtered picker offers the temperature sensor but not a moisture one.
   const picker = editor.getByRole("combobox", { name: "Add air temperature sensor", exact: true });
-  const options = await picker.locator("option").allTextContents();
+  const options = await picker.locator("option").evaluateAll(els => els.map(o => (o as HTMLOptionElement).value));
   expect(options.some(o => o.includes("sensor.living_temp"))).toBe(true);
   expect(options.some(o => o.includes("sensor.soil"))).toBe(false);
   await picker.selectOption("sensor.living_temp");

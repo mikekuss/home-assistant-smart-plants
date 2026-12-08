@@ -557,7 +557,7 @@ describe("a note of photos only", () => {
     const panel = await mount(h);
     await openNote(panel);
     await click(panel, "Log care");
-    expect(root(panel).querySelector("[role=alert]")?.textContent).toContain("Enter a note of up to 1,000 characters.");
+    expect(root(panel).querySelector("[role=alert]")?.textContent).toContain("Enter a note (up to 1,000 characters).");
     expect(FakeXhr.sent).toHaveLength(0);
   });
 });

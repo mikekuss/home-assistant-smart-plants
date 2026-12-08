@@ -276,7 +276,7 @@ describe("detail saves and conflict review", () => {
   });
   it("saves identity, taxonomy and native area independently with revisions", async () => {
     const h = harness(); const el = await detail(h.hass);
-    await fill(el, "Name", "Renamed"); await fill(el, "Placement", "balcony"); await click(el, "Save details");
+    await fill(el, "Name", "Renamed"); await fill(el, "Placement", "balcony"); await click(el, "Save");
     expect(h.calls.find(c => c.type === "smart_plants/plants/update")).toEqual({ type: "smart_plants/plants/update", plant_id: sample.id, expected_revision: 1, name: "Renamed", acquired_at: null, placement: { mode: "balcony", exposure: null, rain_exposure: null, container: null }, watering_detection: null });
     await fill(el, "Category", "succulent"); await fill(el, "Tags (comma-separated)", "pot, pot, terrace"); await click(el, "Save category and tags");
     expect(h.calls.filter(c => c.type === "smart_plants/plants/update").at(-1)).toEqual({ type: "smart_plants/plants/update", plant_id: sample.id, expected_revision: 1, category: "succulent", tags: ["pot", "terrace"] });
@@ -292,7 +292,7 @@ describe("detail saves and conflict review", () => {
     expect(detection().value).toBe(""); expect(follow()).toBe("Follow placement (off)");
     await fill(el, "Placement", "indoor"); expect(follow()).toBe("Follow placement (on)");
     await fill(el, "Placement", "outdoor"); await fill(el, "Detect waterings", "on");
-    await click(el, "Save details");
+    await click(el, "Save");
     expect(h.calls.find(c => c.type === "smart_plants/plants/update")).toMatchObject({ placement: { mode: "outdoor" }, watering_detection: true });
     document.body.replaceChildren();
     const off = await detail(harness([{ ...sample, watering_detection: false }]).hass);
@@ -337,7 +337,7 @@ describe("detail saves and conflict review", () => {
     const dated = { ...sample, acquired_at: "2024-03-01" };
     const h = harness([dated]); const el = await detail(h.hass);
     expect(field(el.shadowRoot!, "Date acquired (optional)").value).toBe("2024-03-01");
-    await fill(el, "Name", "Renamed"); await click(el, "Save details");
+    await fill(el, "Name", "Renamed"); await click(el, "Save");
     expect(h.calls.find(c => c.type === "smart_plants/plants/update")).toMatchObject({ name: "Renamed", acquired_at: "2024-03-01T00:00:00.000Z" });
   });
   it("refreshes conflicts, explains changed fields, retains dirty fields and requires explicit review/reapply", async () => {
@@ -371,7 +371,7 @@ describe("detail saves and conflict review", () => {
     let area = "kitchen";
     const h = harness([sample], msg => msg.type === "config/device_registry/list" ? [{ id: "device", area_id: area, identifiers: [["smart_plants", sample.id]] }] : undefined); const el = await detail(h.hass);
     expect(field(el.shadowRoot!, "Home Assistant area").value).toBe("kitchen"); area = "garden"; await click(el, "Refresh");
-    expect(el.shadowRoot?.textContent).toContain("Garden"); expect(el.shadowRoot?.textContent).toContain("area changed"); expect(h.calls.some(c => c.type === "smart_plants/plants/set_area")).toBe(false);
+    expect(el.shadowRoot!.querySelector("#setting-area + .setrow-d")?.textContent?.trim()).toBe("Garden"); expect(el.shadowRoot?.textContent).toContain("area changed"); expect(h.calls.some(c => c.type === "smart_plants/plants/set_area")).toBe(false);
   });
   it("fails closed for absent or malformed optional moisture roles", async () => {
     for (const roles of [undefined, { moisture: null }, { moisture: { ...role, threshold_overrides: { min: false, target: null, max: null } } }]) {
