@@ -288,9 +288,62 @@ async function audit(page: Page, info: TestInfo, name: string, scroll: "top" | "
         covered++;
         continue;
       }
-      // Otherwise only text and buttons inside the open modal dialog may be reported this way.
-      expect(reason).toBe("elmPartiallyObscuring");
-      const evidence = await page.locator(`smart-plants-panel ${selector}`).and(page.locator("smart-plants-panel dialog p, smart-plants-panel dialog button")).first().evaluate(el => {
+      // Otherwise only text partially overlapping other elements may be reported.
+      const unexpected = `${name}: unexpected ${rule.id} result "${reason}" for ${selector}: ${node.html}`;
+      expect(reason, unexpected).toBe("elmPartiallyObscuring");
+      const element = page.locator(`smart-plants-panel ${selector}`);
+      expect(await element.count(), `${unexpected} (selector must match one element)`).toBe(1);
+      const inDialog = await element.and(page.locator("smart-plants-panel dialog p, smart-plants-panel dialog button")).count();
+      // When a line wraps at a space, Chrome reports that space as a few pixels
+      // wide box hanging past the end of the line. If the last word ends right
+      // at the edge of its column, the space lies over a different element
+      // (here the gap of the list row), and axe stops because the text no longer
+      // has one background. A space has no ink, so check every visible
+      // character instead: all of them must be on top of the same stack, and
+      // the text must reach 4.5:1 against the first background in that stack.
+      if (!inDialog) {
+        const evidence = await element.evaluate(el => {
+          const root = el.getRootNode() as ShadowRoot;
+          const stacks = new Map<string, Element[]>(), blanks = new Set<string>();
+          const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+          for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+            for (let i = 0; i < text.textContent!.length; i++) {
+              const range = document.createRange(); range.setStart(text, i); range.setEnd(text, i + 1);
+              for (const r of range.getClientRects()) {
+                if (!r.width || !r.height) continue;
+                const stack = root.elementsFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+                const key = stack.map(item => item.tagName + "." + item.className).join(" ");
+                if (/\S/.test(text.textContent![i]!)) stacks.set(key, stack); else blanks.add(key);
+              }
+            }
+          }
+          const [stack] = [...stacks.values()];
+          const blank = [...blanks].filter(key => !stacks.has(key)).length;
+          const onTop = !!stack?.length && (stack[0] === el || el.contains(stack[0]!));
+          // The first element in the stack below the text with a background.
+          const below = stack?.slice(stack.indexOf(el) + 1) ?? [];
+          const layers = below.map(item => getComputedStyle(item));
+          const surface = layers.find(style => style.backgroundColor !== "rgba(0, 0, 0, 0)" || style.backgroundImage !== "none");
+          const passed = layers.slice(0, surface ? layers.indexOf(surface) + 1 : layers.length);
+          const text = getComputedStyle(el);
+          const luminance = (color: string) => {
+            if (!/^rgb\(\d+, \d+, \d+\)$/.test(color)) throw new Error(`Opaque RGB colors required for contrast verification, got ${color}`);
+            const channels = color.match(/\d+/g)!.map(v => Number(v) / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+            return channels[0]! * .2126 + channels[1]! * .7152 + channels[2]! * .0722;
+          };
+          const a = luminance(text.color), b = luminance(surface?.backgroundColor ?? "transparent");
+          return { foreground: text.color, background: surface?.backgroundColor, ratio: (Math.max(a, b) + .05) / (Math.min(a, b) + .05), inkStacks: stacks.size, blankElsewhere: blank, onTop,
+            opacity: [text.opacity, ...passed.map(style => style.opacity)].every(value => value === "1"), backgroundImage: surface?.backgroundImage };
+        });
+        expect(evidence, unexpected).toMatchObject({ inkStacks: 1, onTop: true, opacity: true, backgroundImage: "none" });
+        expect(evidence.blankElsewhere, `${unexpected} (no hanging space explains it)`).toBeGreaterThan(0);
+        expect(evidence.ratio, unexpected).toBeGreaterThanOrEqual(4.5);
+        await info.attach(`contrast-verification-${name}`, { body: JSON.stringify(evidence, null, 2), contentType: "application/json" });
+        process.stdout.write(`Verified ${info.project.name}/${name} ${selector}: ${evidence.ratio.toFixed(2)}:1; only a wrapped line's trailing space lies over another element\n`);
+        continue;
+      }
+      // Text and buttons inside the open modal dialog.
+      const evidence = await element.evaluate(el => {
         const dialog = el.closest("dialog")!;
         const root = el.getRootNode() as ShadowRoot;
         // A filled button is its own text surface; other text sits on the dialog.
