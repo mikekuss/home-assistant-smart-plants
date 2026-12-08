@@ -62,12 +62,14 @@ describe("modal dialogs the browser closes", () => {
     expect(dialog.open).toBe(false);
   });
 
-  it("does not move focus to a button that turned disabled", () => {
+  it("gives focus to the heading when the last focused button turned disabled", () => {
     const { dialog, second } = mount();
+    const heading = document.createElement("h2"); heading.tabIndex = -1; dialog.prepend(heading);
     openModal(dialog);
     second.focus(); second.disabled = true;
     const focus = vi.spyOn(second, "focus");
     browserClose(dialog);
     expect(focus).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(heading);
   });
 });

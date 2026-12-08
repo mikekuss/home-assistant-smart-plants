@@ -7,7 +7,7 @@ import { allowsMultiplePick, announcedProgress, carePhotoError, freeMegabytes, p
 import { ENGLISH, createLocalizer } from "./localize.js";
 import { validCareEvent } from "./validation.js";
 import { prepareImage } from "./image.js";
-import { browserClose, capabilities, click, deferred, harness, manualVisibility, sample, settle } from "./test-helpers.js";
+import { browserClose, capabilities, closeWithoutCancel, click, deferred, harness, manualVisibility, sample, settle } from "./test-helpers.js";
 import type { CareEvent, PlantRecord } from "./types.js";
 import { render } from "lit";
 import { renderPhotoPicker, renderThumbGrid } from "./views/care-photos.js";
@@ -1020,13 +1020,24 @@ describe("thumbnails and the viewer", () => {
     expect(internals._retry).toBeUndefined();
   });
 
-  it("closes the viewer the browser closed as the close button does", async () => {
+  // Regression guard: the cancel event Chromium sends first already closes it.
+  it("closes the viewer after a cancel the page cannot refuse", async () => {
     vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
     const viewer = document.createElement("sp-photo-viewer");
     Object.assign(viewer, { hass: harness().hass, plantId: "plant-1", event: careEvent({ photos: [hex(1)] }), kind: "Repotting", photos: { [hex(1)]: meta(1) }, index: 0 });
     document.body.append(viewer); await settle(viewer);
     const closed = vi.fn(); viewer.addEventListener("viewer-close", closed);
     browserClose(viewer.shadowRoot!.querySelector("dialog")!); await settle(viewer);
+    expect(closed).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes the viewer the browser closed without a cancel event as the close button does", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
+    const viewer = document.createElement("sp-photo-viewer");
+    Object.assign(viewer, { hass: harness().hass, plantId: "plant-1", event: careEvent({ photos: [hex(1)] }), kind: "Repotting", photos: { [hex(1)]: meta(1) }, index: 0 });
+    document.body.append(viewer); await settle(viewer);
+    const closed = vi.fn(); viewer.addEventListener("viewer-close", closed);
+    closeWithoutCancel(viewer.shadowRoot!.querySelector("dialog")!); await settle(viewer);
     expect(closed).toHaveBeenCalledTimes(1);
   });
 

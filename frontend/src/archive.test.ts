@@ -3,7 +3,7 @@ import { SmartPlantsPanel, retiredSensors } from "./panel.js";
 import { ENGLISH, createLocalizer } from "./localize.js";
 import { daysBetween, durationText, monthsBetween } from "./views/archive.js";
 import type { SmartPlantsArchive } from "./views/archive.js";
-import { button, click, harness, manualVisibility, sample, settle } from "./test-helpers.js";
+import { button, click, closeWithoutCancel, harness, manualVisibility, sample, settle } from "./test-helpers.js";
 import type { ArchivedPlantSummary, ArchivedPlantView, HomeAssistantLike, PlantRecord, RestoreCheck } from "./types.js";
 
 const summary: ArchivedPlantSummary = {
@@ -251,6 +251,22 @@ describe("the archive page", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("closes the restore dialog the browser closed as Cancel and opens it again", async () => {
+    const h = archiveHarness(msg => msg.type === "smart_plants/archive/restore_check" ? noConflicts : undefined);
+    const el = await mount(h.hass);
+    await choose(el, "archive");
+    let page = await archivePage(el);
+    page.shadowRoot!.querySelector<HTMLButtonElement>(".archive-row")!.click(); await settle(el); page = await archivePage(el);
+    const restore = button(page.shadowRoot!, "Restore");
+    restore.click(); await settle(page); await settle(page);
+    closeWithoutCancel(page.shadowRoot!.querySelector("dialog")!); await settle(page); await settle(page);
+    expect(page.shadowRoot!.querySelector("dialog")).toBeNull();
+    expect(page.shadowRoot!.activeElement).toBe(restore);
+    expect(h.calls.some(c => c.type === "smart_plants/archive/restore")).toBe(false);
+    restore.click(); await settle(page); await settle(page);
+    expect(page.shadowRoot!.querySelector("dialog")?.open).toBe(true);
   });
 
   it("restores without sensors other plants use unless asked", async () => {

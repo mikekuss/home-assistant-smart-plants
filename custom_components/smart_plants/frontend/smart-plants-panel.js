@@ -9180,7 +9180,7 @@ function nc(e, t) {
 	if (Zs.delete(n) || n.open || !n.isConnected) return;
 	$s(n);
 	let r = Qs.get(n);
-	r?.isConnected && !r.matches(":disabled") && r.focus({ preventScroll: !0 }), t();
+	(r?.isConnected && !r.matches(":disabled") ? r : n.querySelector("h2[tabindex]"))?.focus({ preventScroll: !0 }), t();
 }
 // src/components/sp-photo-viewer.ts
 var rc, ic = 50, ac = 120, oc = class extends O {

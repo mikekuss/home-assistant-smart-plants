@@ -8,6 +8,10 @@ import { writeFile } from "node:fs/promises";
 // one the page cannot refuse. The panel's dialogs treat such a close as
 // Escape: an idle dialog closes cleanly and gives focus back, a dialog that is
 // saving opens again at once and stays until the request has finished.
+//
+// An idle dialog's Escape handler already closes it on that cancel event, so
+// the idle cases guard against regressions; the saving editors are the ones
+// the browser closed behind the panel's back.
 interface DialogHarness { messages: Array<Record<string, unknown>>; unexpected: string[]; holdNext: Record<string, boolean>; release(key: string): void }
 type HarnessWindow = { __smartPlantsHarness: DialogHarness };
 const url = "/frontend/e2e/harness.html";
@@ -46,7 +50,7 @@ test.beforeEach(async ({ page }) => { page.on("pageerror", error => { throw erro
 test.afterEach(async ({ page }) => { expect(await page.evaluate(() => (window as unknown as { __smartPlantsHarness?: DialogHarness }).__smartPlantsHarness?.unexpected ?? [])).toEqual([]); });
 
 for (const kind of ["Delete", "Retire"] as const) {
-  test(`the ${kind} dialog closed by the browser leaves the page in sync and opens again`, async ({ page }, info) => {
+  test(`regression guard: the ${kind} dialog closed by the browser leaves the page in sync and opens again`, async ({ page }, info) => {
     await openSettings(page);
     const opener = page.locator("smart-plants-panel .sp-card[aria-labelledby=manage-heading]").getByRole("button", { name: kind, exact: true });
     await scriptClick(opener);
@@ -64,7 +68,7 @@ for (const kind of ["Delete", "Retire"] as const) {
   });
 }
 
-test("the snooze dialog closed by the browser closes as Cancel", async ({ page }) => {
+test("regression guard: the snooze dialog closed by the browser closes as Cancel", async ({ page }) => {
   await page.clock.setFixedTime(new Date("2026-10-24T12:00:00Z"));
   await page.goto(`${url}?seed&tz=UTC`);
   await button(page, "Office Aloe").click();
@@ -93,6 +97,8 @@ test("the care task editor stays open while it saves, whatever Escape does", asy
   await escapes(page, 6);
   await expect(dialog).toBeVisible();
   expect(await modal(dialog)).toBe(true);
+  // The Save button is disabled while saving, so focus goes to the heading.
+  await expect(dialog.locator("#dialog-title")).toBeFocused();
   await audit(page, info, "care-task-saving");
   await page.evaluate(() => (window as unknown as HarnessWindow).__smartPlantsHarness.release("smart_plants/care_tasks/create"));
   await expect(dialog).toHaveCount(0);
@@ -112,12 +118,14 @@ test("the winter editor stays open while it saves, whatever Escape does", async 
   await escapes(page, 6);
   await expect(dialog).toBeVisible();
   expect(await modal(dialog)).toBe(true);
+  // The Save button is disabled while saving, so focus goes to the heading.
+  await expect(dialog.locator("#dialog-title")).toBeFocused();
   await page.evaluate(() => (window as unknown as HarnessWindow).__smartPlantsHarness.release("smart_plants/plants/set_winter_thresholds"));
   await expect(dialog).toHaveCount(0);
   await expect(header.locator(".winter-chip")).toBeVisible();
 });
 
-test("the restore dialog of a retired plant closed by the browser closes as Cancel", async ({ page }) => {
+test("regression guard: the restore dialog of a retired plant closed by the browser closes as Cancel", async ({ page }) => {
   await page.goto(`${url}?seed&tz=UTC`);
   await button(page, "Office Aloe").click();
   await button(page, /^More actions for /).click();
@@ -140,7 +148,7 @@ test("the restore dialog of a retired plant closed by the browser closes as Canc
   expect(await modal(dialog)).toBe(true);
 });
 
-test("the notification dialog closed by the browser closes and opens again", async ({ page }) => {
+test("regression guard: the notification dialog closed by the browser closes and opens again", async ({ page }) => {
   await page.goto(`${url}?seed&notifications`);
   await button(page, "Menu").click();
   await page.getByRole("menuitem", { name: /^Notifications( \d+)?$/ }).click();

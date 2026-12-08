@@ -5,7 +5,7 @@ import { careLine, careNote, careOnlyChange, careSuggestions, draftFromTask, dra
 import { matchesFilter } from "./overview-model.js";
 import type { CareTaskSummary, PlantOverview } from "./overview-model.js";
 import type { CareEvent, CareTask, HAEntity, HAState, HomeAssistantLike, PlantRecord, PlantSpecies, RestPeriod } from "./types.js";
-import { browserClose, click, deferred, harness, overviewFor, sample, settle } from "./test-helpers.js";
+import { browserClose, click, closeWithoutCancel, deferred, harness, overviewFor, sample, settle } from "./test-helpers.js";
 
 const l = ENGLISH;
 const TODAY = "2026-10-19";
@@ -207,16 +207,24 @@ describe("care plan card", () => {
     const opener = carePlan(el).querySelector<HTMLButtonElement>("button.btn.tonal")!;
     opener.focus(); opener.click(); await settle(el);
     // Idle: closes as Cancel, focus goes back and the editor opens again.
+    // The cancel event Chromium sends first already closes it; the close
+    // without a cancel event reaches the close handling.
     browserClose(dialog(el)!); await settle(el);
+    expect(dialog(el)).toBeNull();
+    expect(el.shadowRoot!.activeElement).toBe(opener);
+    opener.click(); await settle(el);
+    closeWithoutCancel(dialog(el)!); await settle(el);
     expect(dialog(el)).toBeNull();
     expect(el.shadowRoot!.activeElement).toBe(opener);
     opener.click(); await settle(el);
     [...dialog(el)!.querySelectorAll<HTMLButtonElement>("button.preset")].find(b => b.textContent?.includes("Fertilize"))!.click(); await settle(el);
     const save = dialogButton(el, "Add task");
     save.click(); await settle(el);
-    // Saving: the editor opens again at once and keeps its step.
+    // Saving: the editor opens again at once, keeps its step and gives focus
+    // to its heading, since the Add task button is disabled.
     browserClose(dialog(el)!); await settle(el);
     expect(dialog(el)?.open).toBe(true);
+    expect(el.shadowRoot!.activeElement).toBe(dialog(el)!.querySelector("#dialog-title"));
     expect(dialog(el)?.textContent).toContain("Fertilize · Every 4 weeks");
     held.resolve(); await settle(el); await settle(el);
     expect(dialog(el)).toBeNull();
@@ -396,6 +404,31 @@ describe("rest period and care summaries", () => {
 describe("rest period editor, header chips and overview", () => {
   afterEach(() => { vi.useRealTimers(); });
   const at = (iso: string) => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(iso)); };
+
+  it("keeps the rest period editor open while it saves when the browser closes it, and closes it as Cancel when idle", async () => {
+    at("2026-10-19T10:00:00Z");
+    const backend = careBackend(plantWith({ care_tasks: [fertilize] }));
+    const send = backend.h.hass.connection.sendMessagePromise;
+    const held = deferred<void>();
+    backend.h.hass.connection.sendMessagePromise = (async (msg: Record<string, unknown>) => {
+      if (msg.type === "smart_plants/plants/set_rest_period") await held.promise;
+      return send(msg);
+    }) as typeof send;
+    const el = await openCare(backend);
+    const open = async () => { carePlan(el).querySelector("ha-dropdown:not(.task-menu)")!.dispatchEvent(new CustomEvent("wa-select", { detail: { item: { value: "rest" } } })); await settle(el); };
+    await open();
+    closeWithoutCancel(dialog(el)!); await settle(el);
+    expect(dialog(el)).toBeNull();
+    await open();
+    dialogButton(el, "November").click(); await settle(el); dialogButton(el, "February").click(); await settle(el);
+    dialogButton(el, "Save").click(); await settle(el);
+    browserClose(dialog(el)!); await settle(el);
+    expect(dialog(el)?.open).toBe(true);
+    expect(el.shadowRoot!.activeElement).toBe(dialog(el)!.querySelector("#dialog-title"));
+    held.resolve(); await settle(el); await settle(el);
+    expect(dialog(el)).toBeNull();
+    expect(backend.h.calls.filter(c => c.type === "smart_plants/plants/set_rest_period")).toHaveLength(1);
+  });
 
   it("sets a rest period with the tasks that wait, and removes it again", async () => {
     at("2026-10-19T10:00:00Z");

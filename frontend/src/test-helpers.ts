@@ -86,9 +86,16 @@ export function panelText(panel: { shadowRoot: ShadowRoot | null }): string {
 export async function settle(element: { updateComplete: Promise<unknown> }): Promise<void> { await element.updateComplete; await new Promise(resolve => setTimeout(resolve, 0)); await element.updateComplete; }
 // Closes a modal dialog as Chromium does after Escape without user
 // activation: a cancel event the page cannot refuse, then the close.
+// A dialog whose Escape handler closes it is already closed by the cancel
+// event, so this only reaches the close handling of a dialog that refuses.
 export function browserClose(dialog: HTMLDialogElement): void {
   dialog.dispatchEvent(new Event("cancel", { cancelable: false }));
   if (!dialog.open) return;
+  closeWithoutCancel(dialog);
+}
+// Closes a modal dialog the way the page never does: no cancel event, only
+// the close. This reaches the close handling of every dialog.
+export function closeWithoutCancel(dialog: HTMLDialogElement): void {
   dialog.open = false;
   dialog.dispatchEvent(new Event("close"));
 }

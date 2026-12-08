@@ -1,11 +1,13 @@
 // Modal dialogs that the browser may close by itself.
 //
-// Chromium closes a modal <dialog> without a cancel event it lets the page
-// refuse once Escape was pressed several times without other input in
-// between. The page would then still consider the dialog open while nothing
-// is shown. These helpers tell such a close from the page's own one and
-// treat it as Escape: the dialog opens again at once, focus goes back to
-// where it was, and the dialog's Escape handler decides whether it closes.
+// When Escape is pressed several times without other input in between,
+// Chromium closes a modal <dialog> by itself, even if the page refuses
+// the cancel event. The page would then still consider the dialog open
+// while nothing is shown. These helpers tell such a close from the page's
+// own one and treat it as Escape: the dialog opens again at once, focus
+// goes back to where it was (or to the dialog's heading when that element
+// can no longer take focus, like a Save button disabled while saving), and
+// the dialog's Escape handler decides whether it closes.
 //
 // Every dialog that uses them opens with `openModal`, closes with
 // `closeModal`, and binds `@focusin=${noteModalFocus}` and
@@ -37,6 +39,7 @@ export function modalClosed(e: Event, escape: () => void): void {
   if (ownClose.delete(dialog) || dialog.open || !dialog.isConnected) return;
   openModal(dialog);
   const last = lastFocus.get(dialog);
-  if (last?.isConnected && !last.matches(":disabled")) last.focus({ preventScroll: true });
+  const target = last?.isConnected && !last.matches(":disabled") ? last : dialog.querySelector<HTMLElement>("h2[tabindex]");
+  target?.focus({ preventScroll: true });
   escape();
 }
