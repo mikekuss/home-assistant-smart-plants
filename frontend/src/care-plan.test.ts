@@ -249,7 +249,9 @@ describe("care plan card", () => {
     const el = await openCare(backend);
     await menu(el, 1, "mark_done");
     const form = el.shadowRoot!.querySelector<HTMLElement>("#care-form")!;
-    expect(form.textContent).toContain("Marks Check for pests as done.");
+    // The heading names the task; no second line repeats it.
+    expect(form.querySelector("h2")?.textContent?.trim()).toBe("Check for pests done");
+    expect(form.textContent).not.toContain("as done.");
     expect(form.querySelector("select")).toBeNull();
     const when = form.querySelector<HTMLInputElement>('input[type="datetime-local"]')!;
     when.value = "2026-10-18T09:30"; when.dispatchEvent(new Event("input", { bubbles: true }));

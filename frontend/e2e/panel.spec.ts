@@ -41,9 +41,9 @@ test("manual watering history is accessible and survives a refresh", async ({ pa
   await button(page, "Log care").last().click();
   // The care form opens over the page, on its first field with a mouse and on its heading on a phone.
   await expect(info.project.name === "mobile" ? page.getByRole("heading", { name: "Log care" }) : page.getByLabel("Care type")).toBeFocused();
-  await page.getByLabel("When (your local time)").fill("2026-01-02T11:15");
+  await page.getByLabel("When", { exact: true }).fill("2026-01-02T11:15");
   await page.getByLabel("Note (optional)").fill("Watered by hand");
-  await button(page, "Record care").click();
+  await saveButton(page).click();
   await expect(page.getByRole("dialog", { name: "Log care" })).toHaveCount(0);
   await expect(page.getByText("Watered by hand")).toBeVisible();
   await expect(page.getByText("Watered 1×", { exact: false })).toBeVisible();
@@ -61,8 +61,8 @@ test("care history creates, edits and confirms deletion of other event kinds", a
   await page.getByLabel("Product", { exact: true }).fill("Synthetic fertilizer");
   await page.getByLabel("Amount", { exact: true }).fill("12");
   await page.getByLabel("Unit", { exact: true }).selectOption("g");
-  await page.getByLabel("When (your local time)").fill("2026-01-02T11:15");
-  await button(page, "Record care").click();
+  await page.getByLabel("When", { exact: true }).fill("2026-01-02T11:15");
+  await saveButton(page).click();
   await expect(page.getByText("Synthetic fertilizer")).toBeVisible();
   await expect(page.getByRole("status").filter({ hasText: "Never watered" })).toBeVisible();
   // The new entry is highlighted for a moment after saving; audit the settled row.
@@ -89,7 +89,7 @@ test("care history creates, edits and confirms deletion of other event kinds", a
 });
 test("pruning, repotting and note events have accessible kind-specific forms", async ({ page }, info) => {
   await detail(page, "Office Aloe", "Care");
-  const date = page.getByLabel("When (your local time)");
+  const date = page.getByLabel("When", { exact: true });
   for (const item of [
     { kind: "pruning", label: "Pruning", fields: { "Plant part": "dry leaves" } },
     { kind: "repotting", label: "Repotting", fields: { Container: "clay pot", "Growing medium": "bark mix" } },
@@ -99,7 +99,7 @@ test("pruning, repotting and note events have accessible kind-specific forms", a
     await page.getByLabel("Care type").selectOption(item.kind);
     await date.fill("2026-01-02T11:15");
     for (const [label, value] of Object.entries(item.fields)) await page.getByLabel(label, { exact: true }).fill(value);
-    await button(page, "Record care").click();
+    await saveButton(page).click();
     await expect(page.getByRole("list", { name: "Plant care events" }).getByText(item.label, { exact: false }).first()).toBeVisible();
     await audit(page, info, `${item.kind}-history`);
   }
@@ -107,12 +107,12 @@ test("pruning, repotting and note events have accessible kind-specific forms", a
 });
 test("care events with nullable detail fields can be recorded", async ({ page }) => {
   await detail(page, "Office Aloe", "Care");
-  const date = page.getByLabel("When (your local time)");
+  const date = page.getByLabel("When", { exact: true });
   for (const kind of ["fertilizing", "pruning", "repotting"]) {
     await button(page, "Log care").last().click();
     await page.getByLabel("Care type").selectOption(kind);
     await date.fill("2026-01-02T11:15");
-    await button(page, "Record care").click();
+    await saveButton(page).click();
     await expect(page.getByRole("alert")).toHaveCount(0);
   }
   const requests = await messages(page, "care/add");
@@ -126,6 +126,8 @@ const ws = (type: string) => `smart_plants/${type}`;
 const messages = (page: Page, type: string) => page.evaluate(t => window.__smartPlantsHarness.messages.filter(m => m.type === t), ws(type));
 const inventory = (page: Page) => page.evaluate(() => window.__smartPlantsHarness.plants);
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+// The save button of a new entry shares its name with the buttons that open the form.
+const saveButton = (page: Page) => page.locator("smart-plants-panel #care-form .care-actions").getByRole("button", { name: "Log care", exact: true });
 const dialogButton = (page: Page, name: string) => page.getByRole("dialog").getByRole("button", { name, exact: true });
 const menuItem = (page: Page, name: string) => page.getByRole("menuitem", { name, exact: true });
 async function menuAction(page: Page, name: string) {

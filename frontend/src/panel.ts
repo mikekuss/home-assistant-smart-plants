@@ -1836,7 +1836,6 @@ export class SmartPlantsPanel extends LitElement {
     const status = this._photoStatus || [
       preparing ? l.tn(preparing, "care_photos.preparing_one", "care_photos.preparing_other") : "",
       waiting && ready ? l.tn(ready, "care_photos.after_save_one", "care_photos.after_save_other") : "",
-      waiting && this._careRemoved.size ? l.t("care_photos.removed_on_save") : "",
     ].filter(Boolean).join(" ");
     const saved = !!status && status === this._photoSavedText;
     return html`<p class=${saved ? "small photo-status saved" : "small photo-status"} role="status">${saved ? html`<ha-icon aria-hidden="true" icon="mdi:leaf"></ha-icon>` : nothing}${status}</p>
@@ -2291,7 +2290,7 @@ export class SmartPlantsPanel extends LitElement {
       <h2 slot="heading" id="care-form-heading" tabindex="-1">${heading}</h2>
       ${saved ? html`<p class="care-saved"><ha-icon aria-hidden="true" icon="mdi:check-circle-outline"></ha-icon>${l.t("care_form.saved")}</p>` : html`<fieldset ?disabled=${formLocked} aria-busy=${this._formBusy ? "true" : "false"}>
         <legend class="sr-only">${heading}</legend>
-        ${formTask ? html`<p class="care-note"><ha-icon aria-hidden="true" .icon=${"mdi:check-circle-outline"}></ha-icon><span>${l.t("care_plan.form_marks_done", { name: taskName(l, formTask) })}</span></p>`
+        ${formTask ? nothing
           : kindLocked ? html`<p class="care-kind"><span class="small muted">${l.t("care.type")}</span><span>${this._eventTitle(plant, { ...editedEvent!, kind: this._careKind })}</span></p>`
           : html`<label>${l.t("care.type")}<select aria-label=${l.t("care.type")} .value=${this._careKind} @change=${(e: Event) => { this._careKind = (e.target as HTMLSelectElement).value as CareEvent["kind"]; this._careFields = {}; }}>${CARE_KINDS.map(kind => html`<option value=${kind} ?selected=${kind === this._careKind}>${kindLabel(kind)}</option>`)}</select></label>`}
         ${alsoCompletes ? html`<p class="small care-note"><ha-icon aria-hidden="true" .icon=${"mdi:check-circle-outline"}></ha-icon><span>${l.t("care_plan.form_also_marks", { name: taskName(l, alsoCompletes) })}</span></p>` : nothing}

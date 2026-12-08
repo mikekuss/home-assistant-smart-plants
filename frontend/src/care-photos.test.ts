@@ -98,8 +98,8 @@ describe("care photo data", () => {
 
   it("explains limits by their scope and the proxy refusal", () => {
     const text = (code: string, details: Record<string, unknown> = {}) => carePhotoError(ENGLISH, new ApiError(code, "x", details), () => "fallback");
-    expect(text("photo_limit", { scope: "entry", max: 6 })).toBe("This entry already has 6 photos, the most it can hold.");
-    expect(text("photo_limit", { scope: "plant", max: 100 })).toContain("This plant already has 100 photos");
+    expect(text("photo_limit", { scope: "entry", max: 6 })).toBe("Up to 6 photos per entry.");
+    expect(text("photo_limit", { scope: "plant", max: 100 })).toContain("Photo limit reached (100)");
     expect(text("photo_limit", { scope: "total", max: 2000 })).toMatch(/^Smart Plants already stores 2,?000 photos/);
     expect(text("upload_too_large")).toBe("The photo is larger than your proxy allows (NGINX add-on: 1 MB by default).");
     expect(text("photo_too_large")).toBe("The photo is larger than Home Assistant accepts.");
@@ -333,10 +333,10 @@ describe("photos in the care form", () => {
     expect(input.closest("label")?.textContent?.trim()).toBe("Add photo");
     await pick(panel, [webp(), webp()]);
     expect([...root(panel).querySelectorAll(".photo-previews [role=img]")].map(item => item.getAttribute("aria-label"))).toEqual(["Photo 1, not uploaded yet", "Photo 2, not uploaded yet"]);
-    expect(status(panel)).toBe("2 photos upload after the entry is saved.");
+    expect(status(panel)).toBe("2 photos are uploaded on save.");
     root(panel).querySelector<HTMLButtonElement>("button[aria-label='Remove photo 2']")!.click(); await settle(panel);
     await pick(panel, [webp()]);
-    await click(panel, "Record care"); await flush(); await settle(panel);
+    await click(panel, "Log care"); await flush(); await settle(panel);
     const added = h.calls.filter(c => c.type === "smart_plants/care/add");
     expect(added).toHaveLength(1);
     expect(FakeXhr.sent.map(xhr => new URL(xhr.url, "http://localhost").searchParams.get("expected_revision"))).toEqual(["2", "3"]);
@@ -355,7 +355,7 @@ describe("photos in the care form", () => {
     const slow = deferred<File>(); prepare.mockImplementationOnce(() => slow.promise);
     const panel = await mount(h);
     await click(panel, "Aloe"); await click(panel, "Care"); await click(panel, "Log care");
-    const record = () => [...root(panel).querySelectorAll<HTMLButtonElement>("#care-form .actions button")].find(b => b.textContent?.trim() === "Record care")!;
+    const record = () => [...root(panel).querySelectorAll<HTMLButtonElement>("#care-form .actions button")].find(b => b.textContent?.trim() === "Log care")!;
     await pick(panel, [webp()]);
     expect(status(panel)).toBe("Preparing 1 photo…");
     expect(record().disabled).toBe(true);
@@ -364,8 +364,8 @@ describe("photos in the care form", () => {
     expect(h.calls.filter(c => c.type === "smart_plants/care/add")).toHaveLength(0);
     slow.resolve(webp()); await flush(); await settle(panel);
     expect(record().disabled).toBe(false);
-    expect(status(panel)).toBe("1 photo uploads after the entry is saved.");
-    await click(panel, "Record care"); await flush(); await settle(panel);
+    expect(status(panel)).toBe("1 photo is uploaded on save.");
+    await click(panel, "Log care"); await flush(); await settle(panel);
     expect(h.calls.filter(c => c.type === "smart_plants/care/add")).toHaveLength(1);
     expect(FakeXhr.sent).toHaveLength(1);
     // A photo still being prepared when the form closes does not join the next form.
@@ -393,7 +393,7 @@ describe("photos in the care form", () => {
     // The new form doesn't wait for the old batch.
     await pick(panel, [webp()]); await flush(); await settle(panel);
     expect(root(panel).querySelectorAll(".photo-previews [role=img]")).toHaveLength(1);
-    expect(status(panel)).toBe("1 photo uploads after the entry is saved.");
+    expect(status(panel)).toBe("1 photo is uploaded on save.");
     // The old batch's failure is not reported in the new form, and its other photo is not prepared.
     const calls = prepare.mock.calls.length;
     stale.reject(new Error("broken")); await flush(); await settle(panel);
@@ -415,10 +415,10 @@ describe("photos in the care form", () => {
     expect(status(panel)).toBe("Preparing 4 photos…");
     slow.resolve(webp()); await flush(); await settle(panel); await flush(); await settle(panel);
     expect(root(panel).querySelectorAll(".photo-previews [role=img]")).toHaveLength(4);
-    expect(root(panel).querySelector("#care-form [role=alert]")?.textContent).toContain("2 photos were not added");
+    expect(root(panel).querySelector("#care-form [role=alert]")?.textContent).toContain("2 photos weren't added");
   });
 
-  it("keeps Record care waiting until every photo of a batch is ready or refused, and frees it when the form closes", async () => {
+  it("keeps Log care waiting until every photo of a batch is ready or refused, and frees it when the form closes", async () => {
     fakeXhr(); vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
     const { h } = photoBackend([]);
     const prepare = vi.mocked(prepareImage);
@@ -426,7 +426,7 @@ describe("photos in the care form", () => {
     prepare.mockImplementationOnce(() => first.promise).mockImplementationOnce(() => broken.promise).mockImplementationOnce(() => late.promise);
     const panel = await mount(h);
     await click(panel, "Aloe"); await click(panel, "Care"); await click(panel, "Log care");
-    const record = () => [...root(panel).querySelectorAll<HTMLButtonElement>("#care-form .actions button")].find(b => b.textContent?.trim() === "Record care")!;
+    const record = () => [...root(panel).querySelectorAll<HTMLButtonElement>("#care-form .actions button")].find(b => b.textContent?.trim() === "Log care")!;
     const placeholders = () => root(panel).querySelectorAll(".photo-previews li.preparing").length;
     await pick(panel, [webp(), webp(), webp()]);
     expect(status(panel)).toBe("Preparing 3 photos…");
@@ -448,7 +448,7 @@ describe("photos in the care form", () => {
     late.resolve(webp()); await flush(); await settle(panel);
     expect(root(panel).querySelectorAll(".photo-previews [role=img]")).toHaveLength(1);
     expect(record().disabled).toBe(false);
-    expect(status(panel)).toBe("1 photo uploads after the entry is saved.");
+    expect(status(panel)).toBe("1 photo is uploaded on save.");
   });
 
   it("names a failed photo and uploads it again on Retry", async () => {
@@ -459,7 +459,7 @@ describe("photos in the care form", () => {
     const panel = await mount(h);
     await click(panel, "Aloe"); await click(panel, "Care"); await click(panel, "Log care");
     await pick(panel, [webp(), webp()]);
-    await click(panel, "Record care"); await flush(); await settle(panel);
+    await click(panel, "Log care"); await flush(); await settle(panel);
     const alert = [...root(panel).querySelectorAll("#care-form [role=alert]")].map(item => item.textContent?.trim()).join(" ");
     expect(alert).toContain("Watering is saved. Photo 2 of 2 couldn't be uploaded: The photo is larger than your proxy allows (NGINX add-on: 1 MB by default).");
     // The entry is saved: the overlay waits only for the photo.
@@ -478,7 +478,7 @@ describe("photos in the care form", () => {
     const panel = await mount(h);
     await click(panel, "Aloe"); await click(panel, "Care"); await click(panel, "Log care");
     await pick(panel, [webp(), webp()]);
-    await click(panel, "Record care"); await flush(); await settle(panel);
+    await click(panel, "Log care"); await flush(); await settle(panel);
     expect(root(panel).querySelector("#care-form .photo-alert")?.textContent).toContain("Low disk space (640 MB free). Upload anyway?");
     await click(panel, "Upload"); await flush(); await settle(panel);
     // "Upload" covers every photo of this entry: the second goes up without asking.
@@ -493,7 +493,7 @@ describe("photos in the care form", () => {
     const panel = await mount(h);
     await click(panel, "Aloe"); await click(panel, "Care"); await click(panel, "Log care");
     await pick(panel, [webp(), webp()]);
-    await click(panel, "Record care"); await flush(); await settle(panel);
+    await click(panel, "Log care"); await flush(); await settle(panel);
     expect(root(panel).querySelector("#care-form .photo-alert")?.textContent).toContain("2 of 2 photos couldn't be uploaded: There's too little free disk space");
     // The rest are not tried once the disk said no.
     expect(FakeXhr.sent).toHaveLength(1);
@@ -517,7 +517,7 @@ describe("a note of photos only", () => {
     expect(noteLabel(panel)).toBe("Note text");
     await pick(panel, [webp(), webp()]);
     expect(noteLabel(panel)).toBe("Note (optional with a photo)");
-    await click(panel, "Record care"); await flush(); await settle(panel);
+    await click(panel, "Log care"); await flush(); await settle(panel);
     expect(h.calls.some(c => c.type === "smart_plants/care/add")).toBe(false);
     const [first, second] = FakeXhr.sent;
     expect(first!.url).toMatch(/^\/api\/smart_plants\/plants\/plant-1\/care\/photos\?photo_key=[0-9a-f]{32}$/);
@@ -541,7 +541,7 @@ describe("a note of photos only", () => {
     const panel = await mount(h);
     await openNote(panel);
     await pick(panel, [webp()]);
-    await click(panel, "Record care"); await flush(); await settle(panel);
+    await click(panel, "Log care"); await flush(); await settle(panel);
     expect(plant.care_events).toEqual([]);
     expect(root(panel).querySelector("#care-form .photo-alert")?.textContent).toContain("The photo is larger than your proxy allows");
     expect([...root(panel).querySelectorAll(".photo-previews [role=img]")].map(item => item.getAttribute("aria-label"))).toEqual(["Photo 1, not uploaded yet"]);
@@ -556,8 +556,8 @@ describe("a note of photos only", () => {
     const { h } = photoBackend([]);
     const panel = await mount(h);
     await openNote(panel);
-    await click(panel, "Record care");
-    expect(root(panel).querySelector("[role=alert]")?.textContent).toContain("Enter a note of 1 to 1000 characters.");
+    await click(panel, "Log care");
+    expect(root(panel).querySelector("[role=alert]")?.textContent).toContain("Enter a note of up to 1,000 characters.");
     expect(FakeXhr.sent).toHaveLength(0);
   });
 });
@@ -659,7 +659,7 @@ describe("care photo edge cases", () => {
     const panel = await mount(h);
     await click(panel, "Aloe"); await click(panel, "Care"); await click(panel, "Log care");
     await pick(panel, [webp()]);
-    await click(panel, "Record care"); await flush();
+    await click(panel, "Log care"); await flush();
     expect(FakeXhr.sent).toHaveLength(1);
     expect(root(panel).querySelector<HTMLButtonElement>(".care-history .li ha-dropdown button")!.disabled).toBe(true);
     // The close button, Cancel, Escape and the backdrop all leave it open.
@@ -679,7 +679,7 @@ describe("care photo edge cases", () => {
     const panel = await mount(h);
     await click(panel, "Aloe"); await click(panel, "Care"); await click(panel, "Log care");
     await pick(panel, [webp()]);
-    await click(panel, "Record care"); await flush(); await settle(panel);
+    await click(panel, "Log care"); await flush(); await settle(panel);
     expect(root(panel).querySelector("#care-form .photo-alert")?.textContent).toContain("Upload anyway?");
     expect(closeButton(panel).disabled).toBe(true);
     root(panel).querySelector<HTMLButtonElement>("#care-form .photo-alert button")!.click(); await flush(); await settle(panel);
@@ -725,7 +725,7 @@ describe("uploads that may have been stored", () => {
     const panel = await mount(h);
     await click(panel, "Aloe"); await click(panel, "Care"); await click(panel, "Log care");
     await pick(panel, [webp(), webp()]);
-    await click(panel, "Record care"); await flush(); await settle(panel);
+    await click(panel, "Log care"); await flush(); await settle(panel);
     expect(root(panel).querySelector("#care-form .photo-alert")?.textContent).toContain("Photo 2 of 2");
     await click(panel, "Retry upload"); await flush(); await settle(panel);
     const keys = FakeXhr.sent.map(keyOf);
@@ -744,7 +744,7 @@ describe("uploads that may have been stored", () => {
     const select = root(panel).querySelector<HTMLSelectElement>("#care-form select")!;
     select.value = "note"; select.dispatchEvent(new Event("change")); await settle(panel);
     await pick(panel, [webp()]);
-    await click(panel, "Record care"); await flush(); await settle(panel);
+    await click(panel, "Log care"); await flush(); await settle(panel);
     expect(plant.care_events).toHaveLength(1);
     expect(root(panel).querySelectorAll(".photo-previews [role=img]")).toHaveLength(1);
     await click(panel, "Retry upload"); await flush(); await settle(panel);
@@ -774,7 +774,7 @@ describe("uploads that may have been stored", () => {
     const when = root(panel).querySelector<HTMLInputElement>("#care-form input[type=datetime-local]")!;
     when.value = "2026-01-02T11:15"; when.dispatchEvent(new Event("input")); await settle(panel);
     await pick(panel, [webp(), webp()]);
-    await click(panel, "Record care"); await flush(); await settle(panel);
+    await click(panel, "Log care"); await flush(); await settle(panel);
     return { ...backend, panel, failNextEdit: () => { failEdit = true; } };
   }
 
@@ -797,7 +797,7 @@ describe("uploads that may have been stored", () => {
     expect(plant.care_events).toHaveLength(1);
     expect(root(panel).querySelector<HTMLFieldSetElement>("#care-form fieldset")!.disabled).toBe(false);
     // Saving again edits that note and uploads the second photo: no new note.
-    await click(panel, "Record care"); await flush(); await settle(panel); await flush(); await settle(panel);
+    await click(panel, "Log care"); await flush(); await settle(panel); await flush(); await settle(panel);
     const edits = h.calls.filter(c => c.type === "smart_plants/care/edit");
     expect(edits).toHaveLength(2);
     expect(new Set(edits.map(c => c.event_id))).toEqual(new Set([plant.care_events![0]!.id]));
@@ -906,7 +906,7 @@ describe("uploads that may have been stored", () => {
     FakeXhr.onSend = xhr => xhr.respond(400, { error: { code: "photo_limit", message: "care photo limit reached", scope: "plant", max: 100 } });
     await click(panel, "Retry upload"); await flush(); await settle(panel);
     expect(locked(panel)).toBe(false);
-    expect(root(panel).querySelector("#care-form .photo-alert")?.textContent).toContain("This plant already has 100 photos");
+    expect(root(panel).querySelector("#care-form .photo-alert")?.textContent).toContain("Photo limit reached (100)");
     expect(alertButtons(panel)).toEqual(["Retry upload"]);
     expect(root(panel).querySelectorAll(".photo-previews [role=img]")).toHaveLength(2);
   });
@@ -918,7 +918,7 @@ describe("uploads that may have been stored", () => {
     const panel = await mount(h);
     await click(panel, "Aloe"); await click(panel, "Care"); await click(panel, "Log care");
     await pick(panel, [webp(), webp()]);
-    await click(panel, "Record care"); await flush(); await settle(panel);
+    await click(panel, "Log care"); await flush(); await settle(panel);
     expect(root(panel).querySelector("#care-form [role=alert]")?.textContent).toContain("already saved with another entry");
     expect(plant.care_events![0]!.photos).toHaveLength(1);
     expect(root(panel).querySelector(".photo-previews")).toBeNull();
@@ -993,7 +993,7 @@ describe("saving an edit", () => {
     const panel = await mount(h);
     await click(panel, "Aloe"); await click(panel, "Care"); await click(panel, "Log care");
     await pick(panel, [webp()]);
-    await click(panel, "Record care");
+    await click(panel, "Log care");
     expect(closeButton(panel).disabled).toBe(true);
     closeButton(panel).click(); await settle(panel);
     expect(root(panel).querySelector("#care-form")).not.toBeNull();
@@ -1184,7 +1184,7 @@ describe("the care form while photos are prepared and saved", () => {
     await click(panel, "Aloe"); await click(panel, "Care"); await click(panel, "Log care");
     await pick(panel, [webp(), webp()]);
     expect(root(panel).querySelector("#care-form .photo-status ha-icon")).toBeNull();
-    await click(panel, "Record care"); await flush(); await settle(panel);
+    await click(panel, "Log care"); await flush(); await settle(panel);
     expect(announced(panel)).toBe("Watering saved with 2 photos.");
     const grids = () => [...root(panel).querySelectorAll<HTMLElement>(".care-history .photo-grid")];
     const sprouting = () => grids().filter(grid => grid.classList.contains("sprouting"));

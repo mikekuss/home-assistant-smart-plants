@@ -104,7 +104,7 @@ const reviewRoot = (panel: SmartPlantsPanel) => review(panel)!.shadowRoot!;
 const editor = (panel: SmartPlantsPanel) => root(panel).querySelector("sp-photo-crop");
 const labels = (panel: SmartPlantsPanel) => [...root(panel).querySelectorAll("#care-form .photo-previews [role=img]")].map(item => item.getAttribute("aria-label"));
 const status = (panel: SmartPlantsPanel) => root(panel).querySelector("#care-form .photo-status")?.textContent?.trim() ?? "";
-const record = (panel: SmartPlantsPanel) => [...root(panel).querySelectorAll<HTMLButtonElement>("#care-form .actions button")].find(b => b.textContent?.trim() === "Record care")!;
+const record = (panel: SmartPlantsPanel) => [...root(panel).querySelectorAll<HTMLButtonElement>("#care-form .actions button")].find(b => b.textContent?.trim() === "Log care")!;
 async function open(): Promise<SmartPlantsPanel> {
   const panel = new SmartPlantsPanel(); panel.hass = backend().hass; document.body.append(panel); await settle(panel);
   await click(panel, "Aloe"); await click(panel, "Care"); await click(panel, "Log care");
@@ -237,10 +237,10 @@ describe("picked photos on a touch screen", () => {
     await pick(panel, [webp(), webp(), webp(), webp()]);
     await settle(review(panel)!);
     expect(reviewRoot(panel).querySelectorAll(".slide img")).toHaveLength(3);
-    expect(root(panel).querySelector("#care-form [role=alert]")!.textContent).toBe("Only 4 photos fit on one entry. 1 photo was not added.");
+    expect(root(panel).querySelector("#care-form [role=alert]")!.textContent).toBe("Up to 4 photos per entry. 1 photo wasn't added.");
   });
 
-  it("show a seedling for a photo added before it is ready, and Record care waits for it", async () => {
+  it("show a seedling for a photo added before it is ready, and Log care waits for it", async () => {
     pointer(true);
     const slow = deferred<File>();
     vi.mocked(prepareImage).mockImplementationOnce(() => slow.promise);
@@ -257,7 +257,7 @@ describe("picked photos on a touch screen", () => {
 });
 
 describe("picked photos with a mouse", () => {
-  it("land in the form with a crop button; a crop prepares the photo again from the original, and Record care waits", async () => {
+  it("land in the form with a crop button; a crop prepares the photo again from the original, and Log care waits", async () => {
     pointer(false);
     const panel = await open();
     const original = webp();
@@ -334,7 +334,7 @@ describe("the order, the queue and the limits", () => {
     expect(prep.peak()).toBe(1);
   });
 
-  it("finishes a crop although the form moved on meanwhile, so Record care is not left waiting", async () => {
+  it("finishes a crop although the form moved on meanwhile, so Log care is not left waiting", async () => {
     pointer(false);
     const prep = manualPrepare();
     const panel = await open();
@@ -404,7 +404,7 @@ describe("the order, the queue and the limits", () => {
     await pick(panel, [webp("d.webp"), webp("e.webp"), webp("f.webp")]);
     await settle(review(panel)!);
     expect(reviewRoot(panel).querySelectorAll(".slide img")).toHaveLength(1);
-    expect(root(panel).querySelector("#care-form [role=alert]")!.textContent).toBe("Only 4 photos fit on one entry. 2 photos were not added.");
+    expect(root(panel).querySelector("#care-form [role=alert]")!.textContent).toBe("Up to 4 photos per entry. 2 photos weren't added.");
     await press(panel, reviewRoot(panel).querySelector<HTMLButtonElement>(".done"));
     expect(root(panel).querySelector("#care-form .photo-add input")).toBeNull();
     for (let i = 0; i < 4; i++) { expect(prep.calls.filter(call => !call.done)).toHaveLength(1); await prep.next().resolve(); await flush(); await settle(panel); }

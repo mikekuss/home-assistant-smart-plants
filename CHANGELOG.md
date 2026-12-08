@@ -30,6 +30,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   the care documentation covers it.
 - **Saved.** at the top of the page goes away after a few seconds.
 - Shorter, plainer texts across the panel and setup.
+- The care form uses shorter labels, photo messages and errors. Its save button says **Log care**
+  like the button that opens it, and a form for a care task no longer repeats the task under its
+  title.
 
 ### Fixed
 

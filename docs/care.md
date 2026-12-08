@@ -7,7 +7,7 @@ Each plant has a care log and an optional care plan with reminders. Both are on 
 
 Select **Log care** in the plant's header or on the **Care history** card. The care form opens
 over the page: on a phone as a sheet from the bottom, on a computer as a dialog. Pick the care
-type, set the date and time (not in the future), add details and select **Record care**. The
+type, set the date and time (not in the future), add details and select **Log care**. The
 form closes, and the new entry is highlighted for a moment in **Care history**.
 
 The form closes with the close button, **Esc**, a tap beside it or, on a phone, a swipe down.
@@ -185,7 +185,7 @@ Each task shows its schedule, last Done and state, for example *Due today*, *Ove
 or *In 2 weeks*. Select **Done** on a due task. The **⋮** menu has more:
 
 - **Mark as done…** opens the care form with a date and note. For fertilizing, pruning and
-  repotting it is the usual form for that care type, with its details, and **Record care** saves
+  repotting it is the usual form for that care type, with its details, and **Log care** saves
   it; for other tasks **Done** saves it.
 - **Skip this time** counts the task as handled for now. It offers **Undo**.
 - **Edit** changes name, schedule, instructions or the last Done date. The type stays.

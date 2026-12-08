@@ -55,7 +55,7 @@ describe("manual watering", () => {
     when.value = "2026-01-02T11:15"; when.dispatchEvent(new Event("input", { bubbles: true }));
     let note = [...panel.shadowRoot!.querySelectorAll("label")].find(label => label.textContent?.includes("Note (optional)"))!.querySelector("input")!;
     note.value = "Watered by hand"; note.dispatchEvent(new Event("input", { bubbles: true }));
-    await settle(panel); await click(panel, "Record care"); await settle(panel);
+    await settle(panel); await click(panel, "Log care"); await settle(panel);
     expect(h.calls.filter(c => c.type === "smart_plants/care/add" )).toHaveLength(1);
     expect(panel.shadowRoot?.textContent).toContain("Watered by hand");
     expect(panel.shadowRoot?.textContent).toContain("Watered 1×");
@@ -106,10 +106,10 @@ describe("care form limits", () => {
     const h = careBackend(fresh()); const panel = mounted(h);
     await openCareForm(panel, "note");
     await type(panel, input(panel, "Note text"), "x".repeat(1001));
-    await click(panel, "Record care");
+    await click(panel, "Log care");
     expect(h.calls.some(c => c.type === "smart_plants/care/add")).toBe(false);
     await type(panel, input(panel, "Note text"), "x".repeat(1000));
-    await click(panel, "Record care"); await settle(panel);
+    await click(panel, "Log care"); await settle(panel);
     expect(h.calls.filter(c => c.type === "smart_plants/care/add").map(c => (c.payload as { text: string }).text.length)).toEqual([1000]);
   });
 
@@ -118,10 +118,10 @@ describe("care form limits", () => {
     await openCareForm(panel, "pruning");
     await type(panel, input(panel, "Plant part"), "y".repeat(121));
     await type(panel, input(panel, "Note (optional)"), "z".repeat(300));
-    await click(panel, "Record care");
+    await click(panel, "Log care");
     expect(h.calls.some(c => c.type === "smart_plants/care/add")).toBe(false);
     await type(panel, input(panel, "Plant part"), "y".repeat(120));
-    await click(panel, "Record care"); await settle(panel);
+    await click(panel, "Log care"); await settle(panel);
     expect(h.calls.filter(c => c.type === "smart_plants/care/add").map(c => c.payload)).toEqual([{ part: "y".repeat(120), note: "z".repeat(300) }]);
   });
 
@@ -144,12 +144,12 @@ describe("care form limits", () => {
     expect(units[0]!.querySelector("select")).not.toBeNull();
     await type(panel, input(panel, "Amount"), "5");
     await type(panel, input(panel, "Unit"), "mL");
-    await click(panel, "Record care"); await settle(panel);
+    await click(panel, "Log care"); await settle(panel);
     await click(panel, "Log care");
     await type(panel, panel.shadowRoot!.querySelector<HTMLSelectElement>("#care-form select")!, "fertilizing");
     await type(panel, input(panel, "Amount"), "3");
     await type(panel, input(panel, "Unit"), "g");
-    await click(panel, "Record care"); await settle(panel);
+    await click(panel, "Log care"); await settle(panel);
     expect(h.calls.filter(c => c.type === "smart_plants/care/add").map(c => (c.payload as { unit: string }).unit)).toEqual(["mL", "g"]);
   });
 });

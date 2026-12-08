@@ -123,7 +123,7 @@ export function carePhotoError(l: Localizer, error: unknown, fallback: (error: u
   switch (error.code) {
     case "photo_limit": {
       const scope = error.details.scope;
-      const key = scope === "plant" ? "care_photos.error_limit_plant" : scope === "total" ? "care_photos.error_limit_total" : "care_photos.error_limit_entry";
+      const key = scope === "plant" ? "care_photos.plant_full" : scope === "total" ? "care_photos.error_limit_total" : "care_photos.entry_full";
       return l.t(key, { max: typeof max === "number" ? max : "?" });
     }
     case "disk_low": return l.t("care_photos.error_disk_low");
