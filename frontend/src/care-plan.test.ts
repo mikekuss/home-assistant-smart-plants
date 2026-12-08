@@ -255,7 +255,7 @@ describe("care plan card", () => {
     when.value = "2026-10-18T09:30"; when.dispatchEvent(new Event("input", { bubbles: true }));
     const note = [...form.querySelectorAll("label")].find(label => label.textContent?.includes("Note (optional)"))!.querySelector("input")!;
     await typeInto(el, note, "Checked under the leaves");
-    [...form.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === "Record care")!.click(); await settle(el); await settle(el);
+    [...form.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === "Done")!.click(); await settle(el); await settle(el);
     expect(backend.h.calls.find(c => c.type === "smart_plants/care_tasks/complete")).toMatchObject({ task_id: PESTS_ID, note: "Checked under the leaves" });
     expect(String(backend.h.calls.find(c => c.type === "smart_plants/care_tasks/complete")!.occurred_at)).toMatch(/^2026-10-18T09:30:00[+-]\d\d:\d\d$/);
     // The history names the task instead of a generic "Care task".
@@ -457,7 +457,6 @@ describe("care history defaults", () => {
     const el = await openCare(careBackend(plantWith({})));
     expect(history(el).textContent).toContain("No care recorded yet.");
     expect(history(el).querySelector(".care-filters")).toBeNull();
-    expect(el.shadowRoot!.textContent).not.toContain("Care records never operate irrigation");
   });
 
   it("shows filters only once the history holds more than one kind", async () => {
@@ -471,10 +470,10 @@ describe("care history defaults", () => {
     expect(history(el2).querySelectorAll(".care-filters [role=group] button")).not.toHaveLength(0);
   });
 
-  it("explains in the Log care form that a watering never operates irrigation", async () => {
+  it("keeps the Log care form free of explanations", async () => {
     const el = await openCare(careBackend(plantWith({})));
     history(el).querySelector<HTMLButtonElement>(".card-h button")!.click(); await settle(el);
-    expect(el.shadowRoot!.querySelector("#care-form")!.textContent).toContain("Care records never operate irrigation");
+    expect(el.shadowRoot!.querySelector("#care-form")!.textContent).not.toContain("irrigation");
   });
 });
 

@@ -91,6 +91,9 @@ export class SpPhotoReview extends LitElement {
   private _touching = false;
   private _snapTimer: ReturnType<typeof setTimeout> | undefined;
   private _resize: ResizeObserver | undefined;
+  // Set while the review closes its own dialog. The browser may also close
+  // it by itself (Escape pressed several times), which counts as closing.
+  private _closing = false;
 
   private get _track(): HTMLElement | null { return this.renderRoot.querySelector(".track"); }
 
@@ -171,7 +174,8 @@ export class SpPhotoReview extends LitElement {
   }
 
   private _emit(name: "review-close" | "review-done"): void {
-    this.renderRoot.querySelector("dialog")?.close();
+    const dialog = this.renderRoot.querySelector("dialog");
+    if (dialog?.open) { this._closing = true; dialog.close(); }
     this.dispatchEvent(new CustomEvent(name, { bubbles: true, composed: true }));
   }
 
@@ -191,7 +195,7 @@ export class SpPhotoReview extends LitElement {
       ? l.t(item.cropped ? "care_photos.item_picked_cropped" : "care_photos.item_picked", { index: item.number })
       : l.t(item.cropped ? "photo_review.alt_cropped" : "care_photos.position", { index: i + 1, count });
     return html`<dialog class=${count > 1 ? "multi" : ""} aria-label=${l.t("photo_review.title")}
-        @cancel=${(e: Event) => { e.preventDefault(); this._emit("review-close"); }} @keydown=${(e: KeyboardEvent) => this._keydown(e)}>
+        @cancel=${(e: Event) => { e.preventDefault(); this._emit("review-close"); }} @close=${() => { if (this._closing) this._closing = false; else if (this.isConnected) this._emit("review-close"); }} @keydown=${(e: KeyboardEvent) => this._keydown(e)}>
       <div class="head">
         <button type="button" class="round close" aria-label=${closeLabel} title=${closeLabel} @click=${() => this._emit("review-close")}><ha-icon aria-hidden="true" icon="mdi:close"></ha-icon></button>
         <span class="counter" aria-hidden="true">${count > 1 ? l.t("photo_review.counter", { index: index + 1, count }) : ""}</span>

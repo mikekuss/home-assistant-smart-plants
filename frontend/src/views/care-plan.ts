@@ -36,7 +36,7 @@ export function renderCarePlan(ctx: CarePlanContext): TemplateResult {
   const tasks = plant.care_tasks ?? [];
   const full = tasks.length >= MAX_CARE_TASKS;
   return html`<section class="sp-card care-plan" aria-labelledby="care-plan-heading">
-    <div class="card-h"><h3 id="care-plan-heading">${l.t("care_plan.heading")}</h3>
+    <div class="card-h"><h3 id="care-plan-heading" tabindex="-1">${l.t("care_plan.heading")}</h3>
       <span class="row care-plan-actions">${tasks.length ? html`<button type="button" class="btn text sm" ?disabled=${ctx.disabled || full} title=${full ? l.t("care_plan.full") : ""} @click=${ctx.onAdd}><ha-icon aria-hidden="true" icon="mdi:plus"></ha-icon>${l.t("care_plan.add_task")}</button>` : nothing}
         <ha-dropdown @wa-select=${(e: CustomEvent<{ item: { value: string } }>) => { if (e.detail.item.value === "rest") ctx.onRest(); }}>
           <button slot="trigger" type="button" class="icon-btn" ?disabled=${ctx.disabled} aria-label=${l.t("care_plan.plan_menu")}><ha-icon aria-hidden="true" icon="mdi:dots-vertical"></ha-icon></button>

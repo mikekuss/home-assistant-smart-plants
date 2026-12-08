@@ -322,6 +322,16 @@ state.seedCarePhotos = () => {
   state.plants[0].care_events = [...state.plants[0].care_events ?? [], { schema_version: 2, id: uuid(950), kind: "repotting", provenance: "manual", task_id: null, occurred_at: at, local_date: at.slice(0, 10), created_at: at, updated_at: at, payload: { container: "Clay pot", medium: null, note: "Moved to a larger pot" }, photos }];
 };
 if (params.has("carephotos")) state.seedCarePhotos();
+// Opt-in long care history for the first plant: 24 waterings a day apart
+// and one older note, for "Show older".
+state.seedManyCare = () => {
+  const p = state.plants[0];
+  for (let i = 0; i < 25; i++) {
+    const at = new Date(Date.now() - (i + 1) * 86400000).toISOString().replace(/\.\d+Z$/, "Z");
+    p.care_events.push({ schema_version: 2, id: uuid(1200 + i), kind: i === 24 ? "note" : "watering", provenance: "manual", task_id: null, occurred_at: at, local_date: at.slice(0, 10), created_at: at, updated_at: at, payload: i === 24 ? { text: "Oldest note" } : { note: null } });
+  }
+};
+if (params.has("manycare")) state.seedManyCare();
 if (params.has("dormant")) state.plants[0].placement = { mode: "dormant_storage", exposure: null, rain_exposure: null, container: true };
 // Opt-in snoozed first plant; tests pin the clock so the end date reads the same.
 if (params.has("snoozed")) state.plants[0].snoozed_until = "2026-10-30T23:59:59Z";

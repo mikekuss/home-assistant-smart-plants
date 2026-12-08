@@ -1,6 +1,6 @@
 // Presentation helpers for the plant page. The panel owns the plant's state,
 // drafts and mutations; these functions only turn data into text and markup.
-import { css, html, nothing } from "lit";
+import { css, html, nothing, unsafeCSS } from "lit";
 import type { TemplateResult } from "lit";
 import type { Localizer, MessageKey } from "../localize.js";
 import { problemReason } from "../overview-model.js";
@@ -10,6 +10,7 @@ import type { ReadingRole } from "../status.js";
 import type { CareEvent, HAState } from "../types.js";
 import { chartRowStyles, shownGroups } from "../components/sp-history-chart.js";
 import { winterRangeText } from "../winter.js";
+import { SHEET_MEDIA } from "../components/sp-care-sheet.js";
 import { HISTORY_RANGES, RANGE_SPECS, chartBand, dryingEstimate, dryingText, historySummary, withLiveValue } from "../history-model.js";
 import type { HistoryPoint, HistoryRange } from "../history-model.js";
 
@@ -479,7 +480,67 @@ export const plantStyles = css`
   .care-filters p { margin: 0; }
   .pd button.fchip { min-height: 32px; height: auto; padding: 4px 12px; border-radius: 8px; border: 1px solid var(--divider-color, #bdbdbd); background: var(--ha-card-background, var(--sp-card)); font-size: 13px; color: var(--sp-text); cursor: pointer; }
   .pd button.fchip[aria-pressed="true"] { background: color-mix(in srgb, var(--sp-primary) 14%, transparent); border-color: transparent; color: color-mix(in srgb, var(--sp-primary) 60%, var(--sp-text)); font-weight: 500; }
-  .care-form label { margin: 8px 0; }
+  /* The status line, with the Plan chip at its end while there is no plan.
+     They share one line: the text is cut short before the chip wraps. */
+  .care-status { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+  .care-status p { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pd button.plan-chip { position: relative; flex: none; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; min-height: 28px; height: auto; margin: 0 0 0 auto; padding: 0 12px 0 8px; border: 1px solid var(--divider-color, #bdbdbd); border-radius: 14px;
+    background: transparent; color: color-mix(in srgb, var(--sp-primary) 70%, var(--sp-text)); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
+  .pd button.plan-chip ha-icon { --mdc-icon-size: 16px; }
+  .pd button.plan-chip:hover { background: color-mix(in srgb, var(--sp-primary) 8%, transparent); }
+  /* Touch targets of 44 px around the small chip. */
+  .pd button.plan-chip::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 44px; transform: translateY(-50%); }
+  .care-plan.flash { animation: sp-card-flash 1.4s ease-out; }
+  @keyframes sp-card-flash { 0%, 40% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--sp-primary) 55%, transparent); } 100% { box-shadow: 0 0 0 3px transparent; } }
+  .care-plan h3:focus { outline: none; }
+  /* The entry just saved: highlighted for a moment; with reduced motion only a
+     bar at its start, which keeps the text's contrast. */
+  .care-history .li:focus { outline: none; }
+  .care-history .li:focus-visible { outline: 2px solid var(--sp-primary); outline-offset: -2px; }
+  .care-history .li.flash { animation: sp-row-flash 2s ease-out; }
+  @keyframes sp-row-flash { 0%, 35% { background: color-mix(in srgb, var(--sp-primary) 16%, transparent); box-shadow: inset 4px 0 0 var(--sp-primary); } 100% { background: transparent; box-shadow: inset 4px 0 0 transparent; } }
+  .care-more { display: flex; justify-content: center; padding: 4px 16px 8px; border-top: 1px solid var(--divider-color, #e0e0e0); }
+  /* Small buttons keep their look and get a 44 px tall target. */
+  .care-more .btn.sm, #care-form .care-stale .btn.sm, #care-form .photo-alert .btn.sm { position: relative; }
+  .care-more .btn.sm::after, #care-form .care-stale .btn.sm::after, #care-form .photo-alert .btn.sm::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 44px; transform: translateY(-50%); }
+  @media (prefers-reduced-motion: reduce) {
+    .care-plan.flash { animation: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--sp-primary) 40%, transparent); }
+    .care-history .li.flash { animation: none; box-shadow: inset 4px 0 0 var(--sp-primary); }
+  }
+
+  /* The care form overlay. Fields take the whole width with 16 px between
+     them; labels sit above their field. */
+  #care-form-heading { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 22px; font-weight: 400; line-height: 1.3; overflow-wrap: break-word; hyphens: auto; }
+  #care-form-heading:focus { outline: none; }
+  #care-form fieldset { display: flex; flex-direction: column; gap: 16px; min-width: 0; margin: 0; padding: 0; border: 0; }
+  #care-form label, #care-form .field-label { display: flex; flex-direction: column; gap: 6px; margin: 0; font-size: 13px; font-weight: 500; color: var(--sp-text-secondary); }
+  #care-form label.add-tile { flex-direction: column; gap: 4px; color: color-mix(in srgb, var(--sp-primary) 70%, var(--sp-text)); }
+  #care-form input:not([type=file]), #care-form select { width: 100%; min-height: 48px; margin: 0; padding: 10px 12px; font-size: 16px; font-weight: 400; color: var(--sp-text);
+    background: var(--input-fill-color, color-mix(in srgb, var(--sp-text) 5%, var(--sp-card))); border: 1px solid var(--divider-color, #e0e0e0); border-bottom-color: var(--sp-text-secondary); border-radius: 8px 8px 4px 4px; }
+  #care-form input:not([type=file]):focus, #care-form select:focus { outline: 2px solid var(--sp-primary); outline-offset: -1px; }
+  #care-form .care-kind { margin: 0; }
+  #care-form .care-saved { display: flex; align-items: center; gap: 8px; margin: 0; }
+  #care-form .care-saved ha-icon { color: color-mix(in srgb, var(--sp-success) 75%, var(--sp-text)); }
+  #care-form .care-foot { display: flex; flex-direction: column; gap: 12px; }
+  #care-form .care-foot p { margin: 0; }
+  #care-form .care-error { color: color-mix(in srgb, var(--sp-error) 80%, var(--sp-text)); font-size: 13px; }
+  #care-form .care-stale { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; font-size: 13px; color: var(--sp-text-secondary); }
+  #care-form .care-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; margin: 0; }
+  #care-form .care-actions button { flex: 0 0 auto; }
+  #care-form .btn.save[aria-disabled="true"] { opacity: .7; cursor: default; }
+  /* A question over the form, such as "Discard?". */
+  #care-form .care-ask-layer { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; justify-content: flex-end; background: rgba(0, 0, 0, .25); }
+  #care-form .care-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 16px 24px 20px; border-top: 1px solid var(--divider-color, #e0e0e0);
+    background: var(--ha-dialog-surface-background, var(--mdc-theme-surface, var(--sp-card))); box-shadow: 0 -8px 24px rgba(0, 0, 0, .2); }
+  #care-form .care-ask p { flex: 1 1 auto; margin: 0; font-size: 16px; font-weight: 500; }
+  #care-form .btn.filled.danger { border: 0; background: color-mix(in srgb, var(--sp-error) 80%, #000); color: #fff; }
+  @media ${unsafeCSS(SHEET_MEDIA)} {
+    #care-form-heading { font-size: 18px; font-weight: 500; }
+    #care-form .care-actions .cancel { display: none; }
+    #care-form .care-actions .save { flex: 1 1 auto; min-height: 48px; }
+    #care-form .care-ask { padding: 16px calc(16px + env(safe-area-inset-right, 0px)) calc(16px + env(safe-area-inset-bottom, 0px)) calc(16px + env(safe-area-inset-left, 0px)); }
+    #care-form .care-ask .btn { min-height: 44px; }
+  }
 
   /* History */
   .history-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

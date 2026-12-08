@@ -61,7 +61,10 @@ test("German inventory, detail tabs and sensors use the German catalog", async (
   await expect(page.getByText("Noch keine Pflege erfasst.")).toBeVisible();
   await button(page, "Pflege eintragen").last().click();
   await expect(page.getByRole("combobox", { name: "Pflegeart" })).toContainText("Gießen");
+  await expect(page.locator("smart-plants-panel #care-form").getByRole("button", { name: "Pflege erfassen" })).toBeVisible();
   await audit(page, info, "german-care");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Pflege eintragen" })).toHaveCount(0);
 
   await page.getByRole("tab", { name: "Einstellungen", exact: true }).click();
   for (const label of ["Braucht Wasser unter", "Ideal", "Zu nass über"]) await expect(page.getByLabel(label, { exact: true })).toBeVisible();

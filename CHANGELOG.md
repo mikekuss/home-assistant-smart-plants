@@ -16,6 +16,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   Photos can be cropped and turned before the entry is saved: on a phone, picked photos open
   full screen first, with a crop button; on a computer, a crop button shows on the photo.
 
+### Changed
+
+- The care form opens over the page instead of inside the Care tab: as a sheet from the bottom
+  on a phone and as a dialog on a computer, with the save button always in view. It asks before
+  dropping changes, can't be closed while an entry or its photos are being saved, and closes
+  after saving with the new entry highlighted in the care history. **Add photo** is a tile in
+  the row of photos.
+- The care history shows the 10 newest entries, with **Show older** for more.
+- Without a care plan, a **Plan** chip in the care history's status line leads to the care plan
+  card below it. The line itself is shorter, for example *Watered 3× · last Dec 6*.
+- The care form no longer explains under a watering that care entries never operate irrigation;
+  the care documentation covers it.
+- **Saved.** at the top of the page goes away after a few seconds.
+
 ### Fixed
 
 - A damaged `.storage/smart_plants.photo_meta` file no longer raises a critical storage repair

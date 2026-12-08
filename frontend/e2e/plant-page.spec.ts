@@ -104,8 +104,13 @@ test("tabs follow the keyboard and every tab passes axe", async ({ page }, info)
   await page.keyboard.press("ArrowRight");
   await expect(tab(page, "Care")).toHaveAttribute("aria-selected", "true");
   await button(page, "Log care").last().click();
-  await expect(page.getByLabel("Care type")).toBeFocused();
+  // The form opens over the page: a phone starts on its heading, a computer on the first field.
+  if (info.project.name === "mobile") await expect(page.getByRole("heading", { name: "Log care" })).toBeFocused();
+  else await expect(page.getByLabel("Care type")).toBeFocused();
   await audit(page, info, "tab-care-form");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Log care" })).toHaveCount(0);
+  await expect(button(page, "Log care").last()).toBeFocused();
   await tab(page, "Settings").click();
   await expand(page, "Other targets");
   await expand(page, "More details");
@@ -129,7 +134,7 @@ test("Watered in the header logs a watering and keeps the page editable", async 
   expect(await page.evaluate(() => (window as unknown as { __toasts: string[] }).__toasts)).toEqual(["Watering logged for Office Aloe"]);
   await expect(page.getByRole("heading", { name: "This plant was changed somewhere else" })).toHaveCount(0);
   await tab(page, "Care").click();
-  await expect(page.getByRole("status").filter({ hasText: "1 watering event." })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Watered 1×" })).toBeVisible();
   await audit(page, info, "care-after-header-watering");
 });
 

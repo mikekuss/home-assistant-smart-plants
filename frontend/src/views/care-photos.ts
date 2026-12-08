@@ -1,7 +1,7 @@
 // Photos on care entries as the plant page and the retired plant page show
 // them: square thumbnails under a history row, one thumbnail at the end of a
-// Recent care row, and in the care form the Add photo control with the
-// photos picked or stored for the entry.
+// Recent care row, and in the care form the photos picked or stored for the
+// entry with the Add photo tile.
 import { css, html, nothing, svg } from "lit";
 import type { TemplateResult } from "lit";
 import { repeat } from "lit/directives/repeat.js";
@@ -20,12 +20,12 @@ export const carePhotoStyles = css`
   button.thumb:focus-visible, button.recent-thumb:focus-visible { outline: 2px solid var(--sp-primary); outline-offset: 2px; }
   .thumb sp-care-photo, .recent-thumb sp-care-photo { border-radius: inherit; }
   .recent-thumb .more { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0, 0, 0, .5); color: #fff; font-size: 13px; font-weight: 500; }
-  .photo-add { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
-  .photo-add .small { margin: 0; }
-  /* 12 px between Add photo, the photos and the buttons below, so the focus
-     ring of Add photo stays clear of the photos. The gap keeps the 44 px
-     targets that overhang a photo apart from its neighbour's. */
-  ul.photo-previews { list-style: none; margin: 12px 0 8px; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 84px)); gap: 12px;
+  .photo-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .photo-field > .small { margin: 0; }
+  /* Four tiles to a row, three on a phone. The 12 px gap keeps the 44 px
+     targets that overhang a photo apart from its neighbour's, and focus
+     rings clear of the next tile. */
+  ul.photo-previews { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px;
     /* Plant colours from the theme: darker on a light card, lighter on a dark one. */
     --sp-leaf: color-mix(in srgb, var(--sp-success) 75%, var(--sp-text));
     --sp-leaf-light: color-mix(in srgb, var(--sp-success) 55%, var(--sp-card));
@@ -35,7 +35,15 @@ export const carePhotoStyles = css`
   .photo-previews li { position: relative; margin: 0; }
   /* Three larger photos to a row on a phone: the 44 px remove target then
      ends short of the middle of a photo, which opens it. */
-  @media (max-width: 600px) { ul.photo-previews { grid-template-columns: repeat(3, minmax(0, 96px)); } }
+  @media (max-width: 600px) { ul.photo-previews { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  /* Add photo: a dashed tile the size of a photo. */
+  .photo-previews li.photo-add { display: block; }
+  .photo-previews .add-tile { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; width: 100%; aspect-ratio: 1; margin: 0; padding: 4px;
+    border: 1px dashed var(--sp-text-secondary); border-radius: 8px; color: color-mix(in srgb, var(--sp-primary) 70%, var(--sp-text)); font-size: 13px; font-weight: 500; line-height: 1.25; text-align: center; cursor: pointer; transition: background-color .15s ease; }
+  .photo-previews .add-tile ha-icon { --mdc-icon-size: 24px; }
+  .photo-previews .add-tile:hover { background: color-mix(in srgb, var(--sp-primary) 8%, transparent); }
+  .photo-previews .add-tile:focus-within { outline: 2px solid var(--sp-primary); outline-offset: 2px; }
+  .photo-previews .add-tile.disabled { opacity: .5; cursor: default; background: transparent; }
   .photo-previews .preview { cursor: default; background: color-mix(in srgb, var(--sp-primary) 12%, transparent); }
   /* A prepared photo comes into focus once, when its preview first shows. */
   .photo-previews img { width: 100%; height: 100%; object-fit: cover; display: block; transition: filter .3s ease;
@@ -121,7 +129,6 @@ export const carePhotoStyles = css`
   .photo-status.saved ha-icon { --mdc-icon-size: 18px; flex: none; color: color-mix(in srgb, var(--sp-success) 75%, var(--sp-text)); }
   .photo-alert { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
   .photo-alert p { margin: 0; flex: 1 1 240px; }
-  #care-form.dropping { outline: 2px dashed var(--sp-primary); outline-offset: -6px; }
   #care-form .drop-hint { margin: 0; }
 `;
 
@@ -263,19 +270,15 @@ function pickedState(l: Localizer, photo: PickedPhoto): TemplateResult | typeof 
   }
 }
 
-// The Add photo control, then the photos of the entry: stored ones (when
-// editing), picked ones, each with its remove button, and a placeholder for
-// each photo still being prepared.
+// The photos of the entry under a small "Photos" heading: stored ones (when
+// editing), picked ones, each with its remove button, a placeholder for
+// each photo still being prepared, and the Add photo tile in the next free
+// place, until the entry or the plant is full.
 export function renderPhotoPicker(o: PickerOptions): TemplateResult {
   const l = o.l; const stored = o.event?.photos ?? [];
   const preparing = Math.max(0, o.preparing);
-  const items = stored.length + o.picked.length + preparing;
-  return html`<div class="photo-add">
-      ${o.full ? html`<p class="small muted">${o.full}</p>` : html`<label class="btn text sm"><ha-icon aria-hidden="true" icon="mdi:camera-plus-outline"></ha-icon>${l.t("care_photos.add")}<input class="file-input" type="file" accept=${o.accept} ?multiple=${o.multiple} ?disabled=${o.disabled}
-        @change=${(e: Event) => { const input = e.target as HTMLInputElement; const files = [...input.files ?? []]; input.value = ""; if (files.length) o.onPick(files); }}></label>`}
-      ${o.dropping ? html`<p class="small drop-hint">${l.t("care_photos.drop")}</p>` : nothing}
-    </div>
-    ${items ? html`<ul class="photo-previews" aria-label=${l.t("care_photos.list_label")}>
+  return html`<div class="photo-field" role="group" aria-labelledby="care-photos-label"><span class="field-label" id="care-photos-label">${l.t("care_form.photos")}</span>
+    <ul class="photo-previews" aria-label=${l.t("care_photos.list_label")}>
       ${repeat(stored, id => id, (id, index) => {
         const removed = o.removed.has(id); const meta = o.photos[id];
         const label = removed ? l.t("care_photos.item_removed", { index: index + 1 }) : l.t("care_photos.item_stored", { index: index + 1 });
@@ -297,5 +300,9 @@ export function renderPhotoPicker(o: PickerOptions): TemplateResult {
       })}
       ${repeat(Array.from({ length: preparing }, (_, i) => i), i => i, i => html`<li class="preparing"><span class="preview" role="img"
         aria-label=${l.t("care_photos.item_preparing", { index: stored.length + o.picked.length + i + 1 })}>${SEEDLING}</span></li>`)}
-    </ul>` : nothing}`;
+      ${o.full ? nothing : html`<li class="photo-add"><label class=${o.disabled ? "add-tile disabled" : "add-tile"}><ha-icon aria-hidden="true" icon="mdi:camera-plus-outline"></ha-icon><span>${l.t("care_photos.add")}</span><input class="file-input" type="file" accept=${o.accept} ?multiple=${o.multiple} ?disabled=${o.disabled}
+        @change=${(e: Event) => { const input = e.target as HTMLInputElement; const files = [...input.files ?? []]; input.value = ""; if (files.length) o.onPick(files); }}></label></li>`}
+    </ul>
+    ${o.full ? html`<p class="small muted photo-full">${o.full}</p>` : nothing}
+    ${o.dropping ? html`<p class="small drop-hint">${l.t("care_photos.drop")}</p>` : nothing}</div>`;
 }

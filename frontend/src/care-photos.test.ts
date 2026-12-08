@@ -311,6 +311,14 @@ async function pick(panel: SmartPlantsPanel, files: File[]) {
   input.dispatchEvent(new Event("change")); await flush(); await settle(panel);
 }
 const status = (panel: SmartPlantsPanel) => root(panel).querySelector("#care-form .photo-status")?.textContent?.trim() ?? "";
+// What the care history reads out once the overlay closed after a save.
+const announced = (panel: SmartPlantsPanel) => root(panel).querySelector(".care-history .care-announce")?.textContent?.trim() ?? "";
+const closeButton = (panel: SmartPlantsPanel) => root(panel).querySelector("sp-care-sheet")!.shadowRoot!.querySelector<HTMLButtonElement>("button.close")!;
+// Closes the care form overlay, answering "Discard?" when it asks.
+async function discardForm(panel: SmartPlantsPanel) {
+  closeButton(panel).click(); await flush(); await settle(panel);
+  root(panel).querySelector<HTMLButtonElement>("#care-form .care-ask .go")?.click(); await flush(); await settle(panel);
+}
 
 describe("photos in the care form", () => {
   it("uploads picked photos one after another with the revision of the previous reply", async () => {
@@ -333,9 +341,9 @@ describe("photos in the care form", () => {
     expect(added).toHaveLength(1);
     expect(FakeXhr.sent.map(xhr => new URL(xhr.url, "http://localhost").searchParams.get("expected_revision"))).toEqual(["2", "3"]);
     expect(plant.care_events![0]!.photos).toHaveLength(2);
-    expect(status(panel)).toBe("Watering saved with 2 photos.");
-    // The form stays open for the next entry, without the photos.
-    expect(root(panel).querySelector("#care-form")).not.toBeNull();
+    // The overlay closes onto the new entry and says what was saved.
+    expect(announced(panel)).toBe("Watering saved with 2 photos.");
+    expect(root(panel).querySelector("#care-form")).toBeNull();
     expect(root(panel).querySelector(".photo-previews")).toBeNull();
   });
 
@@ -362,12 +370,13 @@ describe("photos in the care form", () => {
     expect(FakeXhr.sent).toHaveLength(1);
     // A photo still being prepared when the form closes does not join the next form.
     const late = deferred<File>(); prepare.mockImplementationOnce(() => late.promise);
+    await click(panel, "Log care");
     await pick(panel, [webp()]);
-    root(panel).querySelector<HTMLButtonElement>("#care-form button[aria-label='Close form']")!.click(); await settle(panel);
+    await discardForm(panel);
     await click(panel, "Log care");
     expect(record().disabled).toBe(false);
     late.resolve(webp()); await flush(); await settle(panel);
-    expect(root(panel).querySelector(".photo-previews")).toBeNull();
+    expect(root(panel).querySelectorAll(".photo-previews [role=img]")).toHaveLength(0);
     expect(status(panel)).toBe("");
   });
 
@@ -379,7 +388,7 @@ describe("photos in the care form", () => {
     const panel = await mount(h);
     await click(panel, "Aloe"); await click(panel, "Care"); await click(panel, "Log care");
     await pick(panel, [webp(), webp()]);
-    root(panel).querySelector<HTMLButtonElement>("#care-form button[aria-label='Close form']")!.click(); await settle(panel);
+    await discardForm(panel);
     await click(panel, "Log care");
     // The new form doesn't wait for the old batch.
     await pick(panel, [webp()]); await flush(); await settle(panel);
@@ -431,7 +440,7 @@ describe("photos in the care form", () => {
     expect(placeholders()).toBe(1);
     expect(record().disabled).toBe(true);
     // The form closes while the last photo is still being prepared.
-    root(panel).querySelector<HTMLButtonElement>("#care-form button[aria-label='Close form']")!.click(); await settle(panel);
+    await discardForm(panel);
     await click(panel, "Log care");
     expect(record().disabled).toBe(false);
     expect(placeholders()).toBe(0);
@@ -453,10 +462,13 @@ describe("photos in the care form", () => {
     await click(panel, "Record care"); await flush(); await settle(panel);
     const alert = [...root(panel).querySelectorAll("#care-form [role=alert]")].map(item => item.textContent?.trim()).join(" ");
     expect(alert).toContain("Watering is saved. Photo 2 of 2 couldn't be uploaded: The photo is larger than your proxy allows (NGINX add-on: 1 MB by default).");
+    // The entry is saved: the overlay waits only for the photo.
+    expect(root(panel).querySelector("#care-form fieldset")).toBeNull();
+    expect(root(panel).querySelector("#care-form .care-saved")?.textContent?.trim()).toBe("Saved");
     await click(panel, "Retry upload"); await flush(); await settle(panel);
     expect(FakeXhr.sent).toHaveLength(3);
-    expect(root(panel).querySelector("#care-form [role=alert]")).toBeNull();
-    expect(status(panel)).toBe("Watering saved with 2 photos.");
+    expect(root(panel).querySelector("#care-form")).toBeNull();
+    expect(announced(panel)).toBe("Watering saved with 2 photos.");
   });
 
   it("asks before using a low disk and then uploads with the override", async () => {
@@ -471,7 +483,7 @@ describe("photos in the care form", () => {
     await click(panel, "Upload"); await flush(); await settle(panel);
     // "Upload" covers every photo of this entry: the second goes up without asking.
     expect(FakeXhr.sent.map(xhr => xhr.url.includes("allow_low_disk=1"))).toEqual([false, true, true]);
-    expect(status(panel)).toBe("Watering saved with 2 photos.");
+    expect(announced(panel)).toBe("Watering saved with 2 photos.");
   });
 
   it("says when the disk is too full even for an override", async () => {
@@ -515,7 +527,7 @@ describe("a note of photos only", () => {
     expect(second!.url).toMatch(/^\/api\/smart_plants\/plants\/plant-1\/care\/5d0c3c4e-8f7e-4f2a-9d55-0f6b0e2a7c11\/photos\?expected_revision=2&photo_key=[0-9a-f]{32}$/);
     expect(plant.care_events![0]!.payload).toEqual({ text: null });
     expect(plant.care_events![0]!.photos).toHaveLength(2);
-    expect(status(panel)).toBe("Note saved with 2 photos.");
+    expect(announced(panel)).toBe("Note saved with 2 photos.");
   });
 
   it("creates nothing when its first photo fails, and keeps the form for Retry", async () => {
@@ -535,7 +547,7 @@ describe("a note of photos only", () => {
     expect([...root(panel).querySelectorAll(".photo-previews [role=img]")].map(item => item.getAttribute("aria-label"))).toEqual(["Photo 1, not uploaded yet"]);
     await click(panel, "Retry upload"); await flush(); await settle(panel);
     expect(plant.care_events).toHaveLength(1);
-    expect(status(panel)).toBe("Note saved with 1 photo.");
+    expect(announced(panel)).toBe("Note saved with 1 photo.");
     expect(root(panel).querySelector(".photo-previews")).toBeNull();
   });
 
@@ -641,7 +653,7 @@ describe("care photo edge cases", () => {
     expect(root(panel).activeElement).not.toBeNull();
   });
 
-  it("stops a running upload when the form is closed", async () => {
+  it("can't be closed while a photo uploads", async () => {
     fakeXhr(); vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
     const { h } = photoBackend([careEvent({ photos: [hex(1)] })], { [hex(1)]: meta(1) });
     const panel = await mount(h);
@@ -650,13 +662,17 @@ describe("care photo edge cases", () => {
     await click(panel, "Record care"); await flush();
     expect(FakeXhr.sent).toHaveLength(1);
     expect(root(panel).querySelector<HTMLButtonElement>(".care-history .li ha-dropdown button")!.disabled).toBe(true);
-    root(panel).querySelector<HTMLButtonElement>("button[aria-label='Close form']")!.click(); await flush(); await settle(panel);
-    expect(FakeXhr.sent[0]!.aborted).toBe(true);
-    expect(root(panel).querySelector("#care-form")).toBeNull();
-    expect(root(panel).querySelector<HTMLButtonElement>(".care-history .li ha-dropdown button")!.disabled).toBe(false);
+    // The close button, Cancel, Escape and the backdrop all leave it open.
+    expect(closeButton(panel).disabled).toBe(true);
+    expect(root(panel).querySelector<HTMLButtonElement>("#care-form .care-actions .cancel")!.disabled).toBe(true);
+    const dialog = root(panel).querySelector("sp-care-sheet")!.shadowRoot!.querySelector("dialog")!;
+    dialog.dispatchEvent(new Event("cancel", { cancelable: true })); dialog.click(); await flush(); await settle(panel);
+    expect(FakeXhr.sent[0]!.aborted).toBe(false);
+    expect(root(panel).querySelector("#care-form")).not.toBeNull();
+    expect(root(panel).querySelector("#care-form .care-ask")).toBeNull();
   });
 
-  it("answers a waiting low-disk question when the form is closed", async () => {
+  it("waits for the low-disk answer before the form can close", async () => {
     fakeXhr(); vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
     const { h } = photoBackend([]);
     FakeXhr.onSend = xhr => xhr.respond(507, { error: { code: "disk_low", message: "little free space", free_bytes: 640 * 1024 * 1024, override_allowed: true } });
@@ -665,8 +681,12 @@ describe("care photo edge cases", () => {
     await pick(panel, [webp()]);
     await click(panel, "Record care"); await flush(); await settle(panel);
     expect(root(panel).querySelector("#care-form .photo-alert")?.textContent).toContain("Upload anyway?");
-    root(panel).querySelector<HTMLButtonElement>("button[aria-label='Close form']")!.click(); await flush(); await settle(panel);
+    expect(closeButton(panel).disabled).toBe(true);
+    root(panel).querySelector<HTMLButtonElement>("#care-form .photo-alert button")!.click(); await flush(); await settle(panel);
     expect(FakeXhr.sent).toHaveLength(1);
+    expect(closeButton(panel).disabled).toBe(false);
+    await discardForm(panel);
+    expect(root(panel).querySelector("#care-form")).toBeNull();
     await click(panel, "Log care");
     expect(root(panel).querySelector<HTMLButtonElement>("#care-form fieldset")!.disabled).toBe(false);
   });
@@ -683,7 +703,7 @@ describe("care photo edge cases", () => {
     const text = root(panel).querySelector<HTMLInputElement>("#care-form input[type=text]")!;
     text.value = ""; text.dispatchEvent(new Event("input")); await settle(panel);
     await pick(panel, [webp()]);
-    await click(panel, "Save care changes"); await flush(); await settle(panel);
+    await click(panel, "Save"); await flush(); await settle(panel);
     // Nothing changed: the note keeps its text, and the form its edit.
     expect(h.calls.some(c => c.type === "smart_plants/care/edit")).toBe(false);
     expect(plant.care_events![0]!.payload).toEqual({ text: "Old text" });
@@ -712,7 +732,7 @@ describe("uploads that may have been stored", () => {
     expect(keys[2]).toBe(keys[1]);
     expect(new Set(keys).size).toBe(2);
     expect(plant.care_events![0]!.photos).toEqual([keys[0], keys[1]]);
-    expect(status(panel)).toBe("Watering saved with 2 photos.");
+    expect(announced(panel)).toBe("Watering saved with 2 photos.");
   });
 
   it("does not log a note twice when its first answer was lost", async () => {
@@ -731,7 +751,7 @@ describe("uploads that may have been stored", () => {
     expect(FakeXhr.sent.map(keyOf)).toEqual([keyOf(FakeXhr.sent[0]!), keyOf(FakeXhr.sent[0]!)]);
     expect(plant.care_events).toHaveLength(1);
     expect(h.calls.some(c => c.type === "smart_plants/care/edit")).toBe(false);
-    expect(status(panel)).toBe("Note saved with 1 photo.");
+    expect(announced(panel)).toBe("Note saved with 1 photo.");
   });
 
   async function lostNote(options: { clamp?: boolean } = {}) {
@@ -800,10 +820,13 @@ describe("uploads that may have been stored", () => {
     const confirm = vi.fn(() => true); vi.stubGlobal("confirm", confirm);
     await click(panel, "Discard"); await flush(); await settle(panel);
     expect(String(fetch.mock.calls[0]![0])).toMatch(/\/care\/photos\?photo_key=[0-9a-f]{32}&replay_only=1$/);
-    expect(confirm).toHaveBeenCalledWith("Delete this note record and its photo? This cannot be undone.");
+    // The question is asked inside the overlay, not in a browser prompt.
+    expect(confirm).not.toHaveBeenCalled();
+    expect(root(panel).querySelector("#care-form .care-ask [role=alertdialog], #care-form .care-ask")?.textContent).toContain("Delete note and photo?");
+    root(panel).querySelector<HTMLButtonElement>("#care-form .care-ask .go")!.click(); await flush(); await settle(panel); await flush(); await settle(panel);
     expect(h.calls.filter(c => c.type === "smart_plants/care/delete").map(c => c.event_id)).toEqual([note.id]);
     expect(root(panel).querySelector(".photo-previews")).toBeNull();
-    expect(root(panel).querySelector<HTMLFieldSetElement>("#care-form fieldset")!.disabled).toBe(false);
+    expect(root(panel).querySelector("#care-form")).toBeNull();
   });
 
   it("starts over when a discarded note was never saved", async () => {
@@ -823,9 +846,11 @@ describe("uploads that may have been stored", () => {
     const { panel, h, plant } = await lostNote();
     const note = plant.care_events![0]!;
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ plant: structuredClone(plant), event: structuredClone(note), care_photos: {} })));
-    const confirm = vi.fn(() => false); vi.stubGlobal("confirm", confirm);
     await click(panel, "Discard"); await flush(); await settle(panel);
-    expect(confirm).toHaveBeenCalled();
+    expect(root(panel).querySelector("#care-form .care-ask")?.textContent).toContain("Delete note and photo?");
+    // Escape answers "Keep".
+    root(panel).querySelector("sp-care-sheet")!.shadowRoot!.querySelector("dialog")!.dispatchEvent(new Event("cancel", { cancelable: true })); await flush(); await settle(panel); await flush(); await settle(panel);
+    expect(root(panel).querySelector("#care-form .care-ask")).toBeNull();
     expect(h.calls.some(c => c.type === "smart_plants/care/delete")).toBe(false);
     expect(locked(panel)).toBe(true);
     expect(alertButtons(panel)).toEqual(["Discard", "Retry upload"]);
@@ -845,13 +870,15 @@ describe("uploads that may have been stored", () => {
     expect(alertButtons(panel)).toEqual(["Discard", "Retry upload"]);
   });
 
-  it("closing the form while a note is pending asks first, then closes", async () => {
+  it("can't be closed while a note is pending; Retry and Discard stay at the bottom", async () => {
     const { panel } = await lostNote();
     const fetch = vi.fn(async () => Response.json({ error: { code: "not_found" } }, { status: 404 }));
     vi.stubGlobal("fetch", fetch);
-    root(panel).querySelector<HTMLButtonElement>("button[aria-label='Close form']")!.click(); await flush(); await settle(panel); await flush(); await settle(panel);
-    expect(fetch).toHaveBeenCalledTimes(1);
-    expect(root(panel).querySelector("#care-form")).toBeNull();
+    expect(closeButton(panel).disabled).toBe(true);
+    root(panel).querySelector("sp-care-sheet")!.shadowRoot!.querySelector("dialog")!.dispatchEvent(new Event("cancel", { cancelable: true })); await flush(); await settle(panel);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(root(panel).querySelector("#care-form")).not.toBeNull();
+    expect(root(panel).querySelector("#care-form [slot=footer] .photo-alert")).not.toBeNull();
   });
 
   it("unlocks without the photo when its key belongs to another entry", async () => {
@@ -896,6 +923,9 @@ describe("uploads that may have been stored", () => {
     expect(plant.care_events![0]!.photos).toHaveLength(1);
     expect(root(panel).querySelector(".photo-previews")).toBeNull();
     expect(root(panel).querySelector("#care-form .photo-alert")).toBeNull();
+    // The overlay stays open with the reason until it is closed.
+    await click(panel, "Close");
+    expect(root(panel).querySelector("#care-form")).toBeNull();
   });
 });
 
@@ -931,14 +961,14 @@ describe("saving an edit", () => {
     await click(panel, "Edit watering");
     const note = [...root(panel).querySelectorAll<HTMLInputElement>("#care-form input[type=text]")].at(-1)!;
     note.value = "New"; note.dispatchEvent(new Event("input")); await settle(panel);
-    await click(panel, "Save care changes"); await flush(); await settle(panel);
+    await click(panel, "Save"); await flush(); await settle(panel);
     const edits = backend.h.calls.filter(c => c.type === "smart_plants/care/edit");
     expect(edits.map(c => c.expected_revision)).toEqual([1, 2]);
     expect(backend.plant.care_events![0]!.payload).toEqual({ note: "New" });
     expect(root(panel).textContent).toContain("This plant was changed somewhere else");
   });
 
-  it("stops after an aborted upload: no edit and no removal", async () => {
+  it("can't be closed while an edit's photo uploads, and edits nothing before it is up", async () => {
     fakeXhr(); vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
     const { h, plant } = photoBackend([careEvent({ kind: "note", payload: { text: "Old" } })]);
     const panel = await mount(h);
@@ -947,15 +977,16 @@ describe("saving an edit", () => {
     const text = root(panel).querySelector<HTMLInputElement>("#care-form input[type=text]")!;
     text.value = ""; text.dispatchEvent(new Event("input")); await settle(panel);
     await pick(panel, [webp()]);
-    await click(panel, "Save care changes"); await flush();
+    await click(panel, "Save"); await flush();
     expect(FakeXhr.sent).toHaveLength(1);
-    root(panel).querySelector<HTMLButtonElement>("button[aria-label='Close form']")!.click(); await flush(); await settle(panel);
-    expect(FakeXhr.sent[0]!.aborted).toBe(true);
+    closeButton(panel).click(); await flush(); await settle(panel);
+    expect(FakeXhr.sent[0]!.aborted).toBe(false);
+    expect(root(panel).querySelector("#care-form")).not.toBeNull();
     expect(h.calls.some(c => c.type === "smart_plants/care/edit")).toBe(false);
     expect(plant.care_events![0]!.payload).toEqual({ text: "Old" });
   });
 
-  it("does nothing more for a form closed while its entry was saved", async () => {
+  it("can't be closed while its entry is saved, and shows a failed save inside", async () => {
     fakeXhr(); vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
     const added = deferred<unknown>();
     const { h } = photoBackend([], {}, { "smart_plants/care/add": () => added.promise });
@@ -963,10 +994,15 @@ describe("saving an edit", () => {
     await click(panel, "Aloe"); await click(panel, "Care"); await click(panel, "Log care");
     await pick(panel, [webp()]);
     await click(panel, "Record care");
-    root(panel).querySelector<HTMLButtonElement>("button[aria-label='Close form']")!.click(); await settle(panel);
+    expect(closeButton(panel).disabled).toBe(true);
+    closeButton(panel).click(); await settle(panel);
+    expect(root(panel).querySelector("#care-form")).not.toBeNull();
     const event = careEvent({ kind: "watering", payload: { note: null } });
     added.resolve({ plant: { ...structuredClone(sample), revision: 2, care_events: [event] }, event, summary: { watering_count: 1, last_watered_at: event.occurred_at, last_watered_local_date: event.local_date }, care_photos: {} });
-    await flush(); await settle(panel); await flush();
+    await flush(); await settle(panel); await flush(); await settle(panel); await flush();
+    // This answer lacks what the panel needs: the error shows in the overlay, which stays open with the photo.
+    expect(root(panel).querySelector("#care-form .care-error")?.textContent).toContain("unexpected answer");
+    expect(root(panel).querySelectorAll("#care-form .photo-previews [role=img]")).toHaveLength(1);
     expect(FakeXhr.sent).toHaveLength(0);
   });
 });
@@ -1031,12 +1067,12 @@ describe("how photos in the care form look", () => {
       onPick: () => undefined, onRemovePicked: () => undefined, onToggleStored: () => undefined, ...patch }), container);
     return container;
   };
-  const tile = (container: HTMLElement, index: number) => container.querySelectorAll<HTMLElement>(".photo-previews li")[index]!;
+  const tile = (container: HTMLElement, index: number) => container.querySelectorAll<HTMLElement>(".photo-previews li:not(.photo-add)")[index]!;
   const leaves = (item: HTMLElement) => item.querySelectorAll(".vine .vl.on").length;
 
   it("shows a seedling for each photo being prepared, after the picked ones, without a remove button", () => {
     const container = draw({ picked: [picked(1)], preparing: 2 });
-    const items = [...container.querySelectorAll<HTMLElement>(".photo-previews li")];
+    const items = [...container.querySelectorAll<HTMLElement>(".photo-previews li:not(.photo-add)")];
     expect(items.map(item => item.className)).toEqual(["picked", "preparing", "preparing"]);
     expect(items.map(item => item.querySelector("[role=img]")!.getAttribute("aria-label"))).toEqual(["Photo 1, not uploaded yet", "Photo 2, preparing", "Photo 3, preparing"]);
     for (const item of items.slice(1)) {
@@ -1134,7 +1170,7 @@ describe("the care form while photos are prepared and saved", () => {
     expect(labels(panel)).toHaveLength(4);
   });
 
-  it("puts a leaf before the saved line and lets only the new entry's thumbnails sprout in, once", async () => {
+  it("says what was saved and lets only the new entry's thumbnails sprout in, once", async () => {
     fakeXhr(); vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
     const timers: Array<() => void> = [];
     const setTimer = window.setTimeout.bind(window);
@@ -1149,11 +1185,7 @@ describe("the care form while photos are prepared and saved", () => {
     await pick(panel, [webp(), webp()]);
     expect(root(panel).querySelector("#care-form .photo-status ha-icon")).toBeNull();
     await click(panel, "Record care"); await flush(); await settle(panel);
-    expect(status(panel)).toBe("Watering saved with 2 photos.");
-    const line = root(panel).querySelector("#care-form .photo-status")!;
-    expect(line.classList.contains("saved")).toBe(true);
-    expect(line.querySelector("ha-icon")?.getAttribute("icon")).toBe("mdi:leaf");
-    expect(line.querySelector("ha-icon")?.getAttribute("aria-hidden")).toBe("true");
+    expect(announced(panel)).toBe("Watering saved with 2 photos.");
     const grids = () => [...root(panel).querySelectorAll<HTMLElement>(".care-history .photo-grid")];
     const sprouting = () => grids().filter(grid => grid.classList.contains("sprouting"));
     expect(grids()).toHaveLength(2);
@@ -1164,6 +1196,8 @@ describe("the care form while photos are prepared and saved", () => {
     timers[0]!(); await settle(panel);
     expect(sprouting()).toHaveLength(0);
     // A later message in the status line has no leaf.
+    await click(panel, "Log care");
+    expect(announced(panel)).toBe("");
     await pick(panel, [webp()]);
     expect(root(panel).querySelector("#care-form .photo-status ha-icon")).toBeNull();
   });

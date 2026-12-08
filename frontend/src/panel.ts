@@ -1,6 +1,7 @@
 import { LitElement, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import type { PropertyValues } from "lit";
+import { repeat } from "lit/directives/repeat.js";
 import { api, ApiError } from "./api.js";
 import type { UpdatePlantInput } from "./api.js";
 import { aggregationLabel, areaEditor, moistureEditor, placementEditor, placementLabel, roleSourcesEditor, selectField, snapshotView, textField, wateringDetectionEditor } from "./editors.js";
@@ -9,7 +10,9 @@ import type { Localizer, MessageKey } from "./localize.js";
 import { CO2_STRESS_BUILTIN_DEFAULTS, CO2_STRESS_KEYS, CONDUCTIVITY_STRESS_BUILTIN_DEFAULTS, CONDUCTIVITY_STRESS_KEYS, HUMIDITY_STRESS_BUILTIN_DEFAULTS, HUMIDITY_STRESS_KEYS, LOW_BATTERY_STRESS_BUILTIN_DEFAULTS, LOW_BATTERY_STRESS_KEYS, LOW_LIGHT_STRESS_BUILTIN_DEFAULTS, LOW_LIGHT_STRESS_KEYS, SOIL_TEMPERATURE_STRESS_BUILTIN_DEFAULTS, SOIL_TEMPERATURE_STRESS_KEYS, TEMPERATURE_STRESS_BUILTIN_DEFAULTS, TEMPERATURE_STRESS_KEYS, builtin, canonicalMoisture, co2StressInput, conductivityStressInput, confidenceGloss, confidenceLabel, contributorLabel, effectiveThresholds, humidityStressInput, keys, lowBatteryInput, lowLightInput, manualSpecies, missingMainSensor, moistureInput, moistureRole, plantDevice, problemBinaries, resolveSource, roleSourceConfig, roleSourceInput, roleSourceSpec, ROLE_SOURCE_SPECS, canonicalRoleSources, validateRoleSources, soilTemperatureStressInput, speciesCommonName, tags, temperatureStressInput, validateCo2StressOverrides, validateConductivityStressOverrides, validateHumidityStressOverrides, validateLowBatteryOverrides, validateLowLightOverrides, validateMoisture, validateSoilTemperatureStressOverrides, validateTaxonomy, validateTemperatureStressOverrides } from "./model.js";
 import type { ProblemBinaryRole, SourceRole } from "./model.js";
 import "./components/index.js";
-import { fadeIn } from "./components/motion.js";
+import { fadeIn, reducedMotion } from "./components/motion.js";
+import "./components/sp-care-sheet.js";
+import { sheetLayout } from "./components/sp-care-sheet.js";
 import { photoRetryAt } from "./photo-retry.js";
 import { photoQueue } from "./photo-queue.js";
 import { PhotoSource, announcedProgress, carePhotoError, freeMegabytes, lowDiskOverride, multiplePickAllowed, newPhotoKey, parseCarePhotoLimits, photoCount, stopsUploads, touchScreen } from "./care-photos.js";
@@ -33,7 +36,7 @@ import { RANGE_SPECS, isHistoryRange } from "./history-model.js";
 import type { HistoryPoint, HistoryRange } from "./history-model.js";
 import { CARE_ICONS, CARE_KINDS, DETAIL_SECTIONS, SECTION_LABELS, careDetails, expander, formatDuration, friendlyName, headerReason, readingPhrase, plantStyles, readingsInOrder, renderHistoryCard, renderKeyReadings, renderReadingRow, reportedAt } from "./views/plant.js";
 import type { DetailSection, HistoryStale, HistoryStatus } from "./views/plant.js";
-import { TASK_KINDS, careOnlyChange, draftFromTask, dueTasks, localDate, matchingTask, mergeTaskChanges, pickMonth, rebaseTaskDraft, presetDraft, restDraft, restTaskChanges, suggestionDraft, summaryName, taskChip, taskEntityUniqueIds, taskName, validateDraft, validateRest } from "./care-plan.js";
+import { TASK_KINDS, careOnlyChange, shortDate, draftFromTask, dueTasks, localDate, matchingTask, mergeTaskChanges, pickMonth, rebaseTaskDraft, presetDraft, restDraft, restTaskChanges, suggestionDraft, summaryName, taskChip, taskEntityUniqueIds, taskName, validateDraft, validateRest } from "./care-plan.js";
 import type { RestDraft, TaskDraft } from "./care-plan.js";
 import { carePlanStyles, renderAutomate, renderCarePlan, renderRestEditor, renderTaskEditor, taskEditorTitle } from "./views/care-plan.js";
 import type { AutomateRow, TaskAction, TaskEditorState } from "./views/care-plan.js";
@@ -186,6 +189,13 @@ const DISCARD_LOOKUP_MS = 30_000;
 // How long the thumbnails of an entry just saved with photos may sprout in:
 // long enough for the history to show them, short enough to happen once.
 const SPROUT_MS = 2500;
+// The care history shows this many entries, and this many more on each
+// "Show older".
+const CARE_PAGE = 10;
+// How long an entry just saved stays highlighted in the care history.
+const CARE_FLASH_MS = 2000;
+// How long "Saved." stays at the top of the page.
+const SAVED_NOTICE_MS = 4000;
 // Photos that could not be uploaded to a saved entry, offered again.
 interface PhotoRetry { plantId: string; eventId: string; kind: string; photos: PickedPhoto[]; total: number; message: string }
 interface PhotoReview { mode: "new" | "edit"; keys: number[]; trigger: HTMLElement | null; error: string; announcement: string }
@@ -390,6 +400,29 @@ export class SmartPlantsPanel extends LitElement {
   @state() private _settingsOpen: ReadonlySet<SettingRow> = new Set();
   @state() private _careFilter: CareEvent["kind"] | "all" | "photos" = "all";
   @state() private _careFormOpen = false;
+  // How many entries of the filtered care history are shown.
+  @state() private _careLimit = CARE_PAGE;
+  // A question inside the care form overlay, such as "Discard?".
+  @state() private _careAsk: { text: string; confirm: string; cancel: string; answer: (ok: boolean) => void } | null = null;
+  // The entry just saved, highlighted for a moment in the care history.
+  @state() private _careFlash: string | null = null;
+  private _careFlashTimer: number | undefined;
+  private _planFlashTimer: number | undefined;
+  private _savedTimer: number | undefined;
+  // The form's values when it opened, to tell whether closing loses anything.
+  private _careInitial = "";
+  // Where focus goes back to when the overlay closes: the element that
+  // opened it, or, when that was rendered again meanwhile, the button marked
+  // with the same `data-care-open`, and the tab it was opened from.
+  private _careReturn: HTMLElement | null = null;
+  private _careReturnKey = "";
+  private _careReturnSection: DetailSection | null = null;
+  // An entry saved while some of its photos wait for Retry or Skip; the
+  // overlay closes onto it once they are settled.
+  @state() private _careSavedId: string | null = null;
+  // Read out once the overlay closed after a save, such as "Watering saved
+  // with 2 photos."
+  @state() private _careAnnounce = "";
   // Care photos: those picked in the form, stored ones marked for removal
   // while an entry is edited, the form's status and alert lines, uploads that
   // failed and can be tried again, the question about a low disk, a drag over
@@ -514,6 +547,19 @@ export class SmartPlantsPanel extends LitElement {
     // Some DOM implementations throw when the focused element was just removed, for example by a tab switch.
     try { active = this.shadowRoot?.activeElement; } catch { active = null; }
     if (dialog?.open && (!active || !dialog.contains(active) || active.matches(":disabled"))) dialog.querySelector<HTMLElement>("button")?.focus();
+    this._keepCareFocus(active);
+  }
+  // Focus that a render took away inside the care overlay (a field disabled
+  // as the form locks, the save button replaced by Retry, Reload gone after
+  // a reload) moves on deliberately: to Retry, to Reload, or to the heading.
+  private _keepCareFocus(active: Element | null | undefined): void {
+    if (this._careAsk) return;
+    const sheet = this.shadowRoot?.querySelector("sp-care-sheet");
+    if (!sheet?.dialog?.open) return;
+    if (active?.isConnected && !active.matches(":disabled") && !active.closest("fieldset[disabled]")) return;
+    const target = sheet.querySelector<HTMLElement>(".photo-alert .retry:not(:disabled)") ?? sheet.querySelector<HTMLElement>(".care-stale .reload:not(:disabled)")
+      ?? sheet.querySelector<HTMLElement>("[slot=heading]");
+    target?.focus({ preventScroll: true });
   }
   // The chart and the care history fade in once when they replace their
   // placeholders; a refresh of content already shown does not animate.
@@ -541,7 +587,7 @@ export class SmartPlantsPanel extends LitElement {
     this._hoverQuery?.addEventListener?.("change", this._hoverChanged);
   }
   disconnectedCallback(): void {
-    this._context++; this._formBusy = false; this._request++; this._providerRequest++; this._clearImage(); this._clearThumbnails(true); this._unbind(); clearInterval(this._timer); document.removeEventListener("visibilitychange", this._visible); this._clearCareTimer(); this._resetCarePhotos(); window.removeEventListener("beforeunload", this._beforeUnload); this._unloadGuard = false; this._hoverQuery?.removeEventListener?.("change", this._hoverChanged); super.disconnectedCallback();
+    this._context++; this._formBusy = false; this._request++; this._providerRequest++; this._clearImage(); this._clearThumbnails(true); this._unbind(); clearInterval(this._timer); document.removeEventListener("visibilitychange", this._visible); this._clearCareTimer(); this._resetCarePhotos(); window.clearTimeout(this._careFlashTimer); window.clearTimeout(this._planFlashTimer); window.clearTimeout(this._savedTimer); window.removeEventListener("beforeunload", this._beforeUnload); this._unloadGuard = false; this._hoverQuery?.removeEventListener?.("change", this._hoverChanged); super.disconnectedCallback();
   }
   private readonly _visible = () => { if (!document.hidden) this._refreshQuietly(); };
   private _refreshQuietly(): void {
@@ -904,7 +950,8 @@ export class SmartPlantsPanel extends LitElement {
     if (view.kind === "detail") {
       this._detailSection = "overview"; this._expanded = new Set(); this._opened = new Set(); this._settingsOpen = new Set(); this._moistureMode = null;
       this._winterOpen = false;
-      this._careFilter = "all"; this._careFormOpen = false; this._careEditingId = null; this._careTaskId = null; this._careKind = "watering"; this._careFields = {};
+      this._careFilter = "all"; this._careLimit = CARE_PAGE; this._careFormOpen = false; this._careEditingId = null; this._careSavedId = null; this._careReturn = null; this._careReturnKey = ""; this._careReturnSection = null; this._careAnnounce = "";
+      this._careAsk?.answer(false); window.clearTimeout(this._careFlashTimer); this._careFlash = null; this._careTaskId = null; this._careKind = "watering"; this._careFields = {};
       this._resetCarePhotos();
       const now = new Date(); this._careDate = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16); this._careNote = "";
       const plant = this._plantById(view.plantId); if (plant) this._beginEdit(plant);
@@ -1681,6 +1728,7 @@ export class SmartPlantsPanel extends LitElement {
     if (revision === undefined) return;
     await this._mutate(async () => (await this._uploadPhotos(hass, retry.plantId, retry.eventId, revision, retry.photos, retry.kind, { total: retry.total })).plant ?? undefined,
       false, undefined, "care");
+    if (!this._error && !this._photoRetry && this._careSavedId && this._careFormOpen) this._closeCareForm();
   }
   // Removes a photo of an entry with one retry after a revision conflict.
   // The viewer closes once the entry has no photo left.
@@ -1794,18 +1842,18 @@ export class SmartPlantsPanel extends LitElement {
     return html`<p class=${saved ? "small photo-status saved" : "small photo-status"} role="status">${saved ? html`<ha-icon aria-hidden="true" icon="mdi:leaf"></ha-icon>` : nothing}${status}</p>
       ${(this._photoAlert && this._formRetry) || this._notePending ? html`<div class="photo-alert" role="alert"><p>${[this._photoAlert, this._notePending ? l.t("care_photos.note_unknown") : ""].filter(Boolean).join(" ")}</p>
         ${this._notePending ? html`<button type="button" class="btn text sm" ?disabled=${this._formBusy || this._blocked || !!this._conflict} @click=${() => { const plant = this._view.kind === "detail" ? this._plantById(this._view.plantId) : undefined; if (plant) void this._discardPendingNote(plant); }}>${l.t("care_photos.discard")}</button>` : nothing}
-        <button type="button" class="btn tonal sm" ?disabled=${this._formBusy || this._blocked || !!this._conflict} @click=${() => { const plant = this._view.kind === "detail" ? this._plantById(this._view.plantId) : undefined; if (plant) void this._saveCare(plant); }}>${l.t("care_photos.retry")}</button></div>`
+        <button type="button" class="btn tonal sm retry" ?disabled=${this._formBusy || this._blocked || !!this._conflict} @click=${() => { const plant = this._view.kind === "detail" ? this._plantById(this._view.plantId) : undefined; if (plant) void this._saveCare(plant); }}>${l.t("care_photos.retry")}</button></div>`
         : this._photoAlert ? html`<p class="error" role="alert">${this._photoAlert}</p>` : nothing}
       ${question ? html`<div class="photo-alert" role="alert"><p>${l.t("care_photos.low_disk", { free: freeMegabytes(l, question.free) })}</p>
         <button type="button" class="btn text sm" @click=${() => question.answer(false)}>${l.t("common.cancel")}</button>
         <button type="button" class="btn filled sm" @click=${() => question.answer(true)}>${l.t("care_photos.low_disk_upload")}</button></div>` : nothing}
       ${retry ? html`<div class="photo-alert" role="alert"><p>${retry.message}</p>
-        <button type="button" class="btn text sm" ?disabled=${this._formBusy} @click=${() => { this._clearPhotoRetry(); }}>${l.t("care_photos.skip")}</button>
-        <button type="button" class="btn tonal sm" ?disabled=${this._formBusy || this._blocked || !!this._conflict} @click=${() => void this._retryPhotos()}>${l.t("care_photos.retry")}</button></div>` : nothing}`;
+        <button type="button" class="btn text sm" ?disabled=${this._formBusy} @click=${() => { this._clearPhotoRetry(); if (this._careSavedId && this._careFormOpen) this._closeCareForm(); }}>${l.t("care_photos.skip")}</button>
+        <button type="button" class="btn tonal sm retry" ?disabled=${this._formBusy || this._blocked || !!this._conflict} @click=${() => void this._retryPhotos()}>${l.t("care_photos.retry")}</button></div>` : nothing}`;
   }
   private async _saveCare(plant: PlantRecord): Promise<void> {
     const history = this._careHistory;
-    if (this._photosPreparing()) return;
+    if (this._photosPreparing() || this._formBusy) return;
     if (!this.hass || !history || history.revision !== plant.revision || this._formBusy || this._blocked || this._conflict) {
       this._careError = this._l.t("care.error_refresh_save"); return;
     }
@@ -1845,10 +1893,11 @@ export class SmartPlantsPanel extends LitElement {
     if (picked.length) this._clearPhotoRetry();
     const gen = this._formGen;
     const live = () => { if (gen !== this._formGen) throw new DOMException("The form was closed.", "AbortError"); };
-    let complete = true;
+    let complete = true; let savedId: string | null = null;
     await this._mutate(async () => {
       try {
         if (edited) {
+          savedId = edited.id;
           const result = await this._saveEdit(hass, plant, edited, kind, occurredAt, payload, removed, picked, title, gen);
           complete = result.complete;
           return result.plant;
@@ -1867,7 +1916,7 @@ export class SmartPlantsPanel extends LitElement {
             if (created.aborted || !created.uploaded || !created.event || !created.plant) { complete = false; return created.plant ?? undefined; }
             note = created.event; current = created.plant;
           }
-          const noteId = this._savedNote!;
+          const noteId = this._savedNote!; savedId = noteId;
           // A note found again keeps what was sent first; the form's values
           // win.
           if (!note || (note.payload.text ?? null) !== (payload.text ?? null) || note.occurred_at !== occurredAt || note.kind !== kind) {
@@ -1884,8 +1933,8 @@ export class SmartPlantsPanel extends LitElement {
         const result = taskId
           ? await api.completeCareTask(hass, plant.id, taskId, plant.revision, { occurred_at: occurredAt, note })
           : await api.addCareEvent(hass, plant.id, plant.revision, kind, occurredAt, payload);
+        const eventId = "event" in result ? result.event.id : result.event_id; savedId = eventId;
         if (!picked.length) return result.plant;
-        const eventId = "event" in result ? result.event.id : result.event_id;
         const run = await this._uploadPhotos(hass, plant.id, eventId, result.plant.revision, picked, title, { gen });
         if (run.aborted) complete = false;
         return run.plant ?? result.plant;
@@ -1895,11 +1944,18 @@ export class SmartPlantsPanel extends LitElement {
         throw e;
       }
     }, false, undefined, edited || picked.length ? "care" : false);
-    if (!this._error && complete && gen === this._formGen) { this._careEditingId = null; this._careTaskId = null; this._careKind = "watering"; this._careFields = {}; this._careNote = ""; this._careRemoved = new Set(); this._clearPicked(); }
+    if (this._error || !complete || gen !== this._formGen) return;
+    this._careEditingId = null; this._careTaskId = null; this._careKind = "watering"; this._careFields = {}; this._careNote = ""; this._careRemoved = new Set(); this._clearPicked();
+    // Photos that failed keep the overlay open with Retry and Skip, and a
+    // photo left out keeps it open with the reason; it closes onto the entry
+    // once they are settled or read.
+    this._careSavedId = savedId;
+    if (!this._photoRetry?.photos.length && !this._photoAlert) this._closeCareForm();
+    else this._careInitial = this._careSnapshot();
   }
   // Discard for a note whose upload ended without an answer: asks the server
   // whether the note was stored (without storing it), offers to delete it,
-  // then starts the form over.
+  // then closes the form.
   private async _discardPendingNote(plant: PlantRecord): Promise<void> {
     const key = this._notePending; const hass = this.hass;
     if (!key || !hass || this._formBusy) return;
@@ -1917,9 +1973,9 @@ export class SmartPlantsPanel extends LitElement {
       if (context !== this._context) return;
       if (!stored) { reset = true; return; }
       const found = stored.event;
-      const kind = this._l.t("care_kind_phrase.note");
-      // Cancel keeps the locked form with Retry and Discard.
-      if (!window.confirm(this._l.tn(photoCount(found), "care.confirm_delete_photos_one", "care.confirm_delete_photos_other", { kind }))) return;
+      // "Keep" leaves the locked form with Retry and Discard.
+      const count = photoCount(found);
+      if (!await this._askInSheet(this._l.tn(count, "care_form.delete_note_one", "care_form.delete_note_other", { count }), this._l.t("care_form.delete"), this._l.t("care_form.keep_note"))) return;
       try {
         const result = await this._onRevision(hass, plant.id, this._plantById(plant.id)?.revision ?? plant.revision, revision => api.deleteCareEvent(hass, plant.id, revision, found.id));
         if (context !== this._context) return;
@@ -1930,8 +1986,7 @@ export class SmartPlantsPanel extends LitElement {
       if (context === this._context) {
         this._formBusy = false;
         if (reset) {
-          this._formGen++; this._formRetry = false; this._photoAlert = ""; this._photoStatus = "";
-          this._careEditingId = null; this._careTaskId = null; this._careKind = "watering"; this._careFields = {}; this._careNote = ""; this._careRemoved = new Set(); this._clearPicked();
+          this._notePending = null; this._closeCareForm();
           void this._refresh(false);
         }
       }
@@ -1968,11 +2023,11 @@ export class SmartPlantsPanel extends LitElement {
     await this._mutate(async () => (await api.deleteCareEvent(hass, plant.id, plant.revision, event.id)).plant);
   }
   private _openCareForm(): void {
-    if (this._formBusy || this._notePending) { this._goTo("care", "#care-form"); return; }
-    if (!this._careFormOpen && this._careEditingId === null) this._formGen++;
-    if (this._careTaskId) { this._careTaskId = null; this._careKind = "watering"; this._careFields = {}; }
-    this._careFormOpen = true;
-    this._goTo("care", "#care-form select, #care-form input");
+    if (this._careFormOpen || this._careEditingId !== null) { this._showCareSheet(); return; }
+    this._formGen++;
+    this._careTaskId = null; this._careKind = "watering"; this._careFields = {}; this._careNote = ""; this._careError = "";
+    const now = new Date(); this._careDate = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    this._showCareSheet("select, input");
   }
   // Opens the care form for a new entry of this kind at a past time, picked on
   // the History chart; with pickKind the type select gets focus to change it.
@@ -1983,99 +2038,212 @@ export class SmartPlantsPanel extends LitElement {
     if (this._careEditingId) { this._clearPicked(); this._careRemoved = new Set(); }
     this._careEditingId = null; this._careTaskId = null; this._careKind = kind; this._careFields = {}; this._careNote = ""; this._careError = "";
     this._careDate = new Date(when.getTime() - when.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-    this._careFormOpen = true; this._goTo("care", pickKind ? "#care-form select" : "#care-form input[type=datetime-local]");
+    this._showCareSheet(pickKind ? "select" : "input[type=datetime-local]");
   }
-  private _cancelCareEdit(): void {
-    this._formGen++;
-    this._careEditingId = null; this._careKind = "watering"; this._careFields = {}; this._careNote = "";
-    this._clearPicked(); this._careRemoved = new Set(); this._photoAlert = ""; this._photoStatus = "";
+  // The element that had focus, inside the panel's own elements as far as
+  // they let it be seen.
+  private _focused(): HTMLElement | null {
+    return (this.shadowRoot?.activeElement as HTMLElement | null) ?? null;
+  }
+  // The form's values, to tell whether closing the overlay would lose any.
+  private _careSnapshot(): string {
+    return JSON.stringify([this._careEditingId, this._careTaskId, this._careKind, this._careDate, this._careFields, this._careNote, this._carePicked.map(photo => photo.key), [...this._careRemoved]]);
+  }
+  private _careDirty(): boolean {
+    return this._careSnapshot() !== this._careInitial || this._staged.length > 0 || this._photosPreparing() > 0 || !!this._photoRetry?.photos.length;
+  }
+  // The overlay shows the page's error itself, right above its save button.
+  private _careSheetShown(): boolean {
+    return this._view.kind === "detail" && this._detailSection === "care" && (this._careFormOpen || this._careEditingId !== null);
+  }
+  // While a save or an upload runs, or a new note's saving is not known, the
+  // overlay can't be closed: closing would stop the upload.
+  private _careLocked(): boolean {
+    return this._formBusy || !!this._uploadAbort || !!this._notePending || !!this._lowDisk;
+  }
+  // Shows the care form overlay over the Care tab. Phones start on the
+  // heading, so the keyboard doesn't open at once; wider screens on
+  // `field`. `always` moves to `field` on phones too.
+  private _showCareSheet(field?: string, always = false, trigger: HTMLElement | null = this._focused()): void {
+    const open = this._careFormOpen;
+    if (!open) {
+      this._careReturn = trigger; this._careReturnKey = trigger?.dataset.careOpen ?? ""; this._careReturnSection = this._detailSection;
+      this._careAsk = null; this._careSavedId = null; this._careAnnounce = "";
+      if (this._notice === this._l.t("notice.saved")) { this._notice = ""; window.clearTimeout(this._savedTimer); }
+    }
+    this._careFormOpen = true;
+    if (!open) this._careInitial = this._careSnapshot();
+    this._selectSection("care");
+    const context = this._context;
+    void this.updateComplete.then(async () => {
+      const sheet = this.shadowRoot?.querySelector("sp-care-sheet");
+      if (context !== this._context || !sheet) return;
+      await sheet.updateComplete;
+      const heading = sheet.querySelector<HTMLElement>("[slot=heading]");
+      const target = field && (always || !sheetLayout()) ? sheet.querySelector<HTMLElement>(field) : null;
+      (target ?? heading)?.focus({ preventScroll: true });
+    });
+  }
+  // Escape, the backdrop, the close button, Cancel or a swipe down: an open
+  // question is answered "no", a locked form stays, and changes are only
+  // dropped after "Discard?".
+  private _requestCareClose(): void {
+    if (this._careAsk) { this._careAsk.answer(false); return; }
+    if (this._careLocked()) return;
+    if (!this._careDirty()) { this._closeCareForm(); return; }
+    const l = this._l;
+    // The entry is saved; only photos that failed would be lost.
+    const photosOnly = !!this._careSavedId && !!this._photoRetry?.photos.length;
+    void this._askInSheet(l.t(photosOnly ? "care_form.discard_photos_q" : "care_form.discard_q"), l.t("care_form.discard"), l.t(photosOnly ? "care_form.keep_note" : "care_form.keep")).then(ok => { if (ok) this._closeCareForm(); });
+  }
+  // Asks inside the overlay. Escape or a tap beside the question answers
+  // "no", and focus goes back into the form.
+  // "No" gives focus back to the field it came from.
+  private _askInSheet(text: string, confirm: string, cancel: string): Promise<boolean> {
+    this._careAsk?.answer(false);
+    const before = this._focused();
+    return new Promise(resolve => {
+      const answer = (ok: boolean) => {
+        if (this._careAsk?.answer !== answer) return;
+        this._careAsk = null; resolve(ok);
+        if (!ok) void this.updateComplete.then(() => {
+          const sheet = this.shadowRoot?.querySelector("sp-care-sheet");
+          if (!sheet) return;
+          if (before && before !== sheet && sheet.contains(before) && !before.matches(":disabled")) before.focus();
+          else if (!sheet.locked) sheet.focusClose(); else sheet.querySelector<HTMLElement>("[slot=heading]")?.focus();
+        });
+      };
+      this._careAsk = { text, confirm, cancel, answer };
+      void this.updateComplete.then(() => this.shadowRoot?.querySelector<HTMLElement>("#care-form .care-ask .keep")?.focus());
+    });
   }
   private _closeCareForm(): void {
     if (this._notePending) {
       const plant = this._view.kind === "detail" ? this._plantById(this._view.plantId) : undefined;
-      if (plant) void this._discardPendingNote(plant).then(() => { if (!this._notePending) this._closeCareForm(); });
+      if (plant) void this._discardPendingNote(plant);
       return;
     }
     this._formGen++;
     this._uploadAbort?.abort(); this._uploadAbort = undefined;
     const question = this._lowDisk; this._lowDisk = null; question?.answer(false);
+    this._careAsk?.answer(false);
     this._formRetry = false;
+    const photoSaved = this._photoStatus && this._photoStatus === this._photoSavedText ? this._photoStatus : "";
     this._careFormOpen = false; this._careEditingId = null; this._careTaskId = null; this._careKind = "watering"; this._careFields = {}; this._careNote = ""; this._careError = "";
     this._clearPicked(); this._clearPhotoRetry(); this._careRemoved = new Set(); this._photoAlert = ""; this._photoStatus = "";
+    const saved = this._careSavedId; this._careSavedId = null;
+    const trigger = this._careReturn; const key = this._careReturnKey; const section = this._careReturnSection;
+    this._careReturn = null; this._careReturnKey = ""; this._careReturnSection = null;
+    if (saved) { this._careAnnounce = photoSaved || this._l.t("care_form.saved"); this._flashCare(saved); return; }
+    // Closed without saving: back to the tab it was opened from.
+    if (section) this._selectSection(section);
+    const context = this._context;
+    void this.updateComplete.then(() => {
+      if (context !== this._context) return;
+      const root = this.shadowRoot;
+      const usable = (node: HTMLElement | null | undefined) => node?.isConnected && !node.matches(":disabled") ? node : null;
+      const tab = section && section !== "care" ? root?.querySelector<HTMLElement>(`#tab-${section}`) ?? [...root?.querySelectorAll<HTMLElement & { panel?: string }>("ha-tab-group-tab") ?? []].find(item => item.panel === section) : null;
+      const target = usable(trigger) ?? usable(key ? root?.querySelector<HTMLElement>(`[data-care-open="${key}"]`) : null) ?? tab
+        ?? root?.querySelector<HTMLElement>(".care-history .card-h button") ?? root?.querySelector<HTMLElement>("h1");
+      target?.focus();
+    });
+  }
+  // After a save: the overlay is closed and the entry is shown, highlighted
+  // for a moment and focused. The filter and "Show older" make room for it.
+  private _flashCare(eventId: string): void {
+    const event = this._careHistory?.events.find(item => item.id === eventId);
+    if (event) {
+      let { events } = this._visibleCare();
+      if (!events.includes(event)) { this._careFilter = "all"; events = this._visibleCare().events; }
+      const index = events.indexOf(event);
+      if (index >= this._careLimit) this._careLimit = Math.ceil((index + 1) / CARE_PAGE) * CARE_PAGE;
+    }
+    window.clearTimeout(this._careFlashTimer);
+    this._careFlash = eventId;
+    this._careFlashTimer = window.setTimeout(() => { this._careFlash = null; }, CARE_FLASH_MS);
+    const context = this._context;
+    void this.updateComplete.then(() => {
+      if (context !== this._context) return;
+      const row = [...this.shadowRoot?.querySelectorAll<HTMLElement>(".care-history li[data-event]") ?? []].find(item => item.dataset.event === eventId);
+      const target = row ?? this.shadowRoot?.querySelector<HTMLElement>(".care-history .card-h button");
+      row?.scrollIntoView?.({ block: "center", behavior: reducedMotion() ? "auto" : "smooth" });
+      target?.focus({ preventScroll: !!row });
+    });
+  }
+  // The care history as filtered now. Filters only help once the history
+  // holds more than one kind of entry, or photos.
+  private _visibleCare(): { events: CareEvent[]; filter: CareEvent["kind"] | "all" | "photos"; showFilters: boolean; hasPhotos: boolean } {
+    const history = this._careHistory;
+    const hasPhotos = !!history?.events.some(event => photoCount(event));
+    const showFilters = new Set(history?.events.map(event => event.kind)).size > 1 || hasPhotos;
+    const filter = !showFilters || (this._careFilter === "photos" && !hasPhotos) ? "all" : this._careFilter;
+    const events = history?.events.filter(event => filter === "all" || (filter === "photos" ? photoCount(event) > 0 : event.kind === filter)) ?? [];
+    return { events, filter, showFilters, hasPhotos };
+  }
+  // Shows the next older entries; focus moves to the first of them.
+  private _showOlder(): void {
+    const first = this._careLimit; this._careLimit += CARE_PAGE;
+    void this.updateComplete.then(() => this.shadowRoot?.querySelectorAll<HTMLElement>(".care-history li[data-event]")[first]?.focus());
+  }
+  // The Plan chip: brings the care plan below the history into view.
+  private _jumpToPlan(): void {
+    const card = this.shadowRoot?.querySelector<HTMLElement>(".care-plan"); if (!card) return;
+    card.scrollIntoView?.({ block: "center", behavior: reducedMotion() ? "auto" : "smooth" });
+    window.clearTimeout(this._planFlashTimer);
+    card.classList.remove("flash"); void card.offsetWidth; card.classList.add("flash");
+    this._planFlashTimer = window.setTimeout(() => card.classList.remove("flash"), CARE_FLASH_MS);
+    (card.querySelector<HTMLElement>(".empty-box button:not(:disabled)") ?? card.querySelector<HTMLElement>("#care-plan-heading"))?.focus({ preventScroll: true });
+  }
+  // Reload for a form that can't save: the plant changed elsewhere, or the
+  // integration can't be reached. A change elsewhere is taken over as "Keep
+  // my changes" does, so unsaved plant settings stay.
+  private _reloadCareForm(): void {
+    if (this._conflict) this._reviewConflict();
+    void this._refresh(false);
   }
   private _renderCare(plant: PlantRecord) {
     const l = this._l;
     const history = this._careHistory;
-    const fieldLabel = (key: string) => { const k = `care_field.${key}`; return isMessageKey(k) ? l.t(k) : key; };
     const kindLabel = (kind: CareEvent["kind"]) => l.t(`care_kind.${kind}`);
     const kindPhrase = (kind: CareEvent["kind"]) => l.t(`care_kind_phrase.${kind}`);
     const busy = this._formBusy || !!this._conflict || !!this._notePending;
     const limits = this._photoLimits();
-    const hasPhotos = !!history?.events.some(event => photoCount(event));
-    // Filters only help once the history holds more than one kind of entry,
-    // or photos.
-    const showFilters = new Set(history?.events.map(event => event.kind)).size > 1 || hasPhotos;
-    const careFilter = !showFilters || (this._careFilter === "photos" && !hasPhotos) ? "all" : this._careFilter;
-    const events = history?.events.filter(event => careFilter === "all" || (careFilter === "photos" ? photoCount(event) > 0 : event.kind === careFilter)) ?? [];
+    const { events, filter: careFilter, showFilters, hasPhotos } = this._visibleCare();
+    const shown = events.slice(0, this._careLimit);
     const filters: [CareEvent["kind"] | "all" | "photos", string][] = [["all", l.t("care.filter_all")], ...CARE_KINDS.map(kind => [kind, kind === "note" ? l.t("care.filter_notes") : kindLabel(kind)] as [CareEvent["kind"], string]),
       ...hasPhotos ? [["photos", l.t("care_photos.filter")] as ["photos", string]] : []];
-    const formOpen = this._careFormOpen || this._careEditingId !== null;
-    const formTask = this._careTaskId ? (plant.care_tasks ?? []).find(task => task.id === this._careTaskId) : undefined;
-    const editedEvent = this._careEditingId ? history?.events.find(event => event.id === this._careEditingId) : undefined;
-    // An entry linked to a care task, or a generic task entry, keeps its kind.
-    const kindLocked = !formTask && !!editedEvent && (editedEvent.kind === "task" || !!editedEvent.task_id);
-    const alsoCompletes = !this._careEditingId && !formTask ? matchingTask(plant.care_tasks ?? [], this._careKind) : undefined;
+    const fieldLabel = (key: string) => { const k = `care_field.${key}`; return isMessageKey(k) ? l.t(k) : key; };
     const eventTitle = (event: CareEvent) => this._eventTitle(plant, event);
-    const formLocked = this._formBusy || this._blocked || !!this._conflict || !!this._notePending || !history || history.revision !== plant.revision;
-    // A note being edited may drop its text while it keeps a photo.
-    const noteOptional = !formTask && ((editedEvent?.photos ?? []).some(id => !this._careRemoved.has(id)) || this._carePicked.length > 0);
-    const textLabel = (key: string) => key === "text" && noteOptional ? l.t("care_photos.note_label") : fieldLabel(key);
-    const canDrop = !!limits && !formLocked;
     const today = this._today();
     const carePlan = renderCarePlan({ l, plant, overview: this._overview[plant.id], today, timeZone: this._timeZone(), states: this._states, disabled: busy || this._blocked, pending: this._carePending,
       onAdd: () => this._openTaskEditor(), onRest: () => this._openRestEditor(plant), onDone: task => void this._completeTask(plant.id, task), onAction: (task, action) => this._taskAction(plant, task, action) });
     // Care logging is the core of this tab. An unused care plan waits below the
-    // history as a quiet offer; once it has a task or a rest period it leads.
+    // history as a quiet offer, reached from the Plan chip; once it has a task
+    // or a rest period it leads.
     const planFirst = (plant.care_tasks ?? []).length > 0 || !!plant.rest_period;
     const plantFull = !!limits && this._plantPhotoCount() >= limits.per_plant;
     return html`${planFirst ? carePlan : nothing}
-      ${this._careError ? html`<p class="error" role="alert">${this._careError}</p>` : nothing}
-      ${formOpen ? html`<section class="sp-card ${this._photoDrop ? "dropping" : ""}" id="care-form" aria-labelledby="care-form-heading"
-          @dragover=${(e: DragEvent) => { if (!canDrop || !e.dataTransfer?.types.includes("Files")) return; e.preventDefault(); this._photoDrop = true; }}
-          @dragleave=${(e: DragEvent) => { if (!(e.currentTarget as Element).contains(e.relatedTarget as Node | null)) this._photoDrop = false; }}
-          @drop=${(e: DragEvent) => { if (!canDrop) return; e.preventDefault(); this._photoDrop = false; const files = [...e.dataTransfer?.files ?? []]; if (files.length) void this._pickPhotos(files); }}><div class="card-h"><h3 id="care-form-heading">${this._careEditingId ? l.t("care.edit_kind", { kind: kindPhrase(this._careKind) }) : l.t("care.record")}</h3>
-          <button type="button" class="icon-btn" aria-label=${l.t("care.close_form")} @click=${() => this._closeCareForm()}><ha-icon aria-hidden="true" icon="mdi:close"></ha-icon></button></div>
-        <div class="card-b care-form"><fieldset ?disabled=${formLocked} aria-busy=${this._formBusy ? "true" : "false"}>
-        <legend class="sr-only">${this._careEditingId ? l.t("care.edit_kind", { kind: kindPhrase(this._careKind) }) : l.t("care.record")}</legend>
-        ${formTask ? html`<p class="care-note"><ha-icon aria-hidden="true" .icon=${"mdi:check-circle-outline"}></ha-icon><span>${l.t("care_plan.form_marks_done", { name: taskName(l, formTask) })}</span></p>`
-          : kindLocked ? html`<p class="care-kind"><span class="small muted">${l.t("care.type")}</span><span>${eventTitle({ ...editedEvent!, kind: this._careKind })}</span></p>`
-          : html`<label>${l.t("care.type")}<select aria-label=${l.t("care.type")} .value=${this._careKind} @change=${(e: Event) => { this._careKind = (e.target as HTMLSelectElement).value as CareEvent["kind"]; this._careFields = {}; }}>${CARE_KINDS.map(kind => html`<option value=${kind} ?selected=${kind === this._careKind}>${kindLabel(kind)}</option>`)}</select></label>`}
-        ${alsoCompletes ? html`<p class="small care-note"><ha-icon aria-hidden="true" .icon=${"mdi:check-circle-outline"}></ha-icon><span>${l.t("care_plan.form_also_marks", { name: taskName(l, alsoCompletes) })}</span></p>` : nothing}
-        <label>${l.t("care.when")}<input type="datetime-local" .value=${this._careDate} @input=${(e: Event) => this._careDate = (e.target as HTMLInputElement).value}></label>
-        ${[...CARE_DETAIL_FIELDS[this._careKind] ?? [], ...this._careKind === "note" ? ["text"] : []].map(key => html`<label>${textLabel(key)}<input aria-label=${textLabel(key)} type=${key === "amount" ? "number" : "text"} maxlength=${inputMaxLength(key === "text" ? 1000 : 120)} .value=${this._careFields[key] ?? ""} @input=${(e: Event) => this._careFields = { ...this._careFields, [key]: (e.target as HTMLInputElement).value }}></label>`)}
-        ${this._careKind !== "note" ? html`<label>${l.t("care.note_optional")}<input type="text" maxlength=${inputMaxLength(500)} .value=${this._careNote} @input=${(e: Event) => this._careNote = (e.target as HTMLInputElement).value}></label>` : nothing}
-        ${this._careKind === "fertilizing" ? html`<label>${l.t("care.unit")}<select aria-label=${l.t("care.unit")} .value=${this._careFields.unit ?? ""} @change=${(e: Event) => this._careFields = { ...this._careFields, unit: (e.target as HTMLSelectElement).value }}><option value="">${l.t("care.no_amount")}</option><option value="g">g</option><option value="mL">mL</option></select></label>` : nothing}
-        ${this._careKind === "watering" ? html`<p class="small muted">${l.t("care.no_irrigation")}</p>` : nothing}
-        ${this._renderFormPhotos(plant, editedEvent, formLocked)}
-        <div class="actions"><button type="button" class="primary" ?disabled=${this._photosPreparing() > 0} @click=${() => void this._saveCare(plant)}>${this._careEditingId ? l.t("care.save_changes") : l.t("care.record")}</button>
-        ${this._careEditingId ? html`<button type="button" @click=${() => this._cancelCareEdit()}>${l.t("care.cancel_editing")}</button>` : nothing}</div>
-      </fieldset>${limits ? this._renderPhotoMessages() : nothing}</div></section>` : nothing}
-      <section class="sp-card care-history" aria-labelledby="care-heading"><div class="card-h"><h3 id="care-heading">${l.t("care.heading")}</h3>
-        <button type="button" class="btn text sm" ?disabled=${this._blocked} @click=${() => this._openCareForm()}><ha-icon aria-hidden="true" icon="mdi:plus"></ha-icon>${l.t("detail.log_care")}</button></div>
+      ${this._careError && !this._careFormOpen ? html`<p class="error" role="alert">${this._careError}</p>` : nothing}
+      <section class="sp-card care-history" aria-labelledby="care-heading"><p class="sr-only care-announce" role="status">${this._careAnnounce}</p><div class="card-h"><h3 id="care-heading">${l.t("care.heading")}</h3>
+        <button type="button" class="btn text sm" aria-haspopup="dialog" ?disabled=${this._blocked} @click=${() => this._openCareForm()}><ha-icon aria-hidden="true" icon="mdi:plus"></ha-icon>${l.t("detail.log_care")}</button></div>
       ${history?.events.length ? html`<div class="care-filters">
-        ${showFilters ? html`<div class="row" role="group" aria-label=${l.t("care.filter_label")}>${filters.map(([kind, label]) => html`<button type="button" class="fchip" aria-pressed=${careFilter === kind ? "true" : "false"} @click=${() => { this._careFilter = kind; }}>${label}</button>`)}</div>` : nothing}
-        <p class="small muted" role="status">${l.tn(history.summary.watering_count, "care.watering_count_one", "care.watering_count_other")} ${history.summary.last_watered_local_date ? l.t("care.last_watered", { date: l.date(history.summary.last_watered_local_date) }) : l.t("care.never_watered")}</p>
+        ${showFilters ? html`<div class="row" role="group" aria-label=${l.t("care.filter_label")}>${filters.map(([kind, label]) => html`<button type="button" class="fchip" aria-pressed=${careFilter === kind ? "true" : "false"} @click=${() => { this._careFilter = kind; this._careLimit = CARE_PAGE; }}>${label}</button>`)}</div>` : nothing}
+        <div class="care-status"><p class="small muted" role="status">${!history.summary.watering_count ? l.t("care.never_watered")
+          : [l.tn(history.summary.watering_count, "care.watering_count_one", "care.watering_count_other"),
+            ...history.summary.last_watered_local_date ? [l.t("care.last_watered", { date: shortDate(l, history.summary.last_watered_local_date, today) })] : []].join(" · ")}</p>
+          ${planFirst ? nothing : html`<button type="button" class="plan-chip" @click=${() => this._jumpToPlan()}><ha-icon aria-hidden="true" icon="mdi:calendar-check-outline"></ha-icon>${l.t("care_form.plan")}</button>`}</div>
       </div>` : nothing}
       <div class="care-content">${!history ? this._renderCareMissing(plant.id) : !history.events.length ? html`<p class="card-b muted">${l.t("care.empty")}</p>` : !events.length ? html`<p class="card-b muted">${l.t("care.filter_empty")}</p>`
-        : html`<ul class="list" aria-label=${l.t("care.events_label")}>${events.map(event => {
+        : html`<ul class="list" aria-label=${l.t("care.events_label")}>${repeat(shown, event => event.id, event => {
           const extra = careDetails(l, event, fieldLabel);
           const when = l.recordedDateTime(event.occurred_at);
           const entryFull = !!limits && photoCount(event) >= limits.per_entry;
-          return html`<li class="li"><span class="ic tonal" aria-hidden="true"><ha-icon .icon=${CARE_ICONS[event.kind]}></ha-icon></span>
+          return html`<li class=${this._careFlash === event.id ? "li flash" : "li"} data-event=${event.id} tabindex="-1"><span class="ic tonal" aria-hidden="true"><ha-icon .icon=${CARE_ICONS[event.kind]}></ha-icon></span>
             <span class="li-main"><span class="li-title">${eventTitle(event)}</span><span class="li-sub"><time datetime=${event.occurred_at}>${when}</time>${event.provenance === "sensor" ? ` · ${l.t("care.from_sensor")}` : nothing}${extra.map(part => html` · <span class="prose">${part}</span>`)}</span>${renderThumbGrid(this._historyThumbOptions(plant, event))}</span>
             <ha-dropdown @wa-select=${(e: CustomEvent<{ item: { value: string } }>) => {
               const value = e.detail.item.value;
-              if (value === "edit" || value === "add_photos") { this._careTaskId = null; this._editCare(event); this._goTo("care", value === "add_photos" ? "#care-form .photo-add input, #care-form .photo-add" : "#care-form select, #care-form input"); }
+              const trigger = (e.currentTarget as HTMLElement).querySelector<HTMLElement>("[slot=trigger]");
+              if (value === "edit" || value === "add_photos") { this._careTaskId = null; this._editCare(event); this._showCareSheet(value === "add_photos" ? ".photo-add input" : "select, input", value === "add_photos", trigger); }
               else if (value === "delete") void this._deleteCare(plant, event);
             }}>
               <button slot="trigger" type="button" class="icon-btn" ?disabled=${busy} aria-label=${l.t("care.event_menu", { kind: kindLabel(event.kind), date: when })}><ha-icon aria-hidden="true" icon="mdi:dots-vertical"></ha-icon></button>
@@ -2083,8 +2251,71 @@ export class SmartPlantsPanel extends LitElement {
               <ha-dropdown-item value="edit" ?disabled=${busy}>${l.t("care.edit_kind", { kind: kindPhrase(event.kind) })}<ha-icon slot="icon" icon="mdi:pencil-outline"></ha-icon></ha-dropdown-item>
               <ha-dropdown-item value="delete" ?disabled=${busy}>${l.t("care.delete_kind", { kind: kindPhrase(event.kind) })}<ha-icon slot="icon" icon="mdi:delete-outline"></ha-icon></ha-dropdown-item>
             </ha-dropdown></li>`;
-        })}</ul>`}</div></section>
-      ${planFirst ? nothing : carePlan}`;
+        })}</ul>
+        ${events.length > shown.length ? html`<div class="care-more"><button type="button" class="btn text sm" @click=${() => this._showOlder()}><ha-icon aria-hidden="true" icon="mdi:chevron-down"></ha-icon>${l.t("care_form.show_older")}</button></div>` : nothing}`}</div></section>
+      ${planFirst ? nothing : carePlan}
+      ${this._careFormOpen || this._careEditingId !== null ? this._renderCareSheet(plant) : nothing}`;
+  }
+  // The care form as an overlay: a bottom sheet on phones, a dialog on wider
+  // screens. Messages, Retry and the question about a low disk sit right
+  // above the save button, which stays in view.
+  private _renderCareSheet(plant: PlantRecord) {
+    const l = this._l;
+    const history = this._careHistory;
+    const fieldLabel = (key: string) => { const k = `care_field.${key}`; return isMessageKey(k) ? l.t(k) : key; };
+    const kindLabel = (kind: CareEvent["kind"]) => l.t(`care_kind.${kind}`);
+    const kindPhrase = (kind: CareEvent["kind"]) => l.t(`care_kind_phrase.${kind}`);
+    const limits = this._photoLimits();
+    const formTask = this._careTaskId ? (plant.care_tasks ?? []).find(task => task.id === this._careTaskId) : undefined;
+    const editedEvent = this._careEditingId ? history?.events.find(event => event.id === this._careEditingId) : undefined;
+    // An entry linked to a care task, or a generic task entry, keeps its kind.
+    const kindLocked = !formTask && !!editedEvent && (editedEvent.kind === "task" || !!editedEvent.task_id);
+    const alsoCompletes = !this._careEditingId && !formTask ? matchingTask(plant.care_tasks ?? [], this._careKind) : undefined;
+    // The form can't save until the plant is read again.
+    const stale = this._blocked || !!this._conflict || !history || history.revision !== plant.revision;
+    const formLocked = this._formBusy || !!this._notePending || stale;
+    // A note being edited may drop its text while it keeps a photo.
+    const noteOptional = !formTask && ((editedEvent?.photos ?? []).some(id => !this._careRemoved.has(id)) || this._carePicked.length > 0);
+    const textLabel = (key: string) => key === "text" && noteOptional ? l.t("care_photos.note_label") : fieldLabel(key);
+    const canDrop = !!limits && !formLocked;
+    const saved = !!this._careSavedId;
+    const heading = formTask ? l.t("care_form.task_done", { name: taskName(l, formTask) }) : this._careEditingId ? l.t("care.edit_kind", { kind: kindPhrase(this._careKind) }) : l.t("detail.log_care");
+    const saving = this._formBusy && !this._careAsk;
+    const saveLabel = saving ? l.t("care_form.saving") : formTask ? l.t("care_form.done") : this._careEditingId ? l.t("care_form.save") : l.t("care.record");
+    const ask = this._careAsk;
+    return html`<sp-care-sheet id="care-form" .label=${heading} .closeLabel=${l.t("care.close_form")} ?locked=${this._careLocked()} ?dropping=${this._photoDrop}
+        @sheet-close-request=${() => this._requestCareClose()}
+        @dragover=${(e: DragEvent) => { if (!canDrop || saved || !e.dataTransfer?.types.includes("Files")) return; e.preventDefault(); this._photoDrop = true; }}
+        @dragleave=${(e: DragEvent) => { if (!(e.currentTarget as Element).contains(e.relatedTarget as Node | null)) this._photoDrop = false; }}
+        @drop=${(e: DragEvent) => { if (!canDrop || saved) return; e.preventDefault(); this._photoDrop = false; const files = [...e.dataTransfer?.files ?? []]; if (files.length) void this._pickPhotos(files); }}>
+      <h2 slot="heading" id="care-form-heading" tabindex="-1">${heading}</h2>
+      ${saved ? html`<p class="care-saved"><ha-icon aria-hidden="true" icon="mdi:check-circle-outline"></ha-icon>${l.t("care_form.saved")}</p>` : html`<fieldset ?disabled=${formLocked} aria-busy=${this._formBusy ? "true" : "false"}>
+        <legend class="sr-only">${heading}</legend>
+        ${formTask ? html`<p class="care-note"><ha-icon aria-hidden="true" .icon=${"mdi:check-circle-outline"}></ha-icon><span>${l.t("care_plan.form_marks_done", { name: taskName(l, formTask) })}</span></p>`
+          : kindLocked ? html`<p class="care-kind"><span class="small muted">${l.t("care.type")}</span><span>${this._eventTitle(plant, { ...editedEvent!, kind: this._careKind })}</span></p>`
+          : html`<label>${l.t("care.type")}<select aria-label=${l.t("care.type")} .value=${this._careKind} @change=${(e: Event) => { this._careKind = (e.target as HTMLSelectElement).value as CareEvent["kind"]; this._careFields = {}; }}>${CARE_KINDS.map(kind => html`<option value=${kind} ?selected=${kind === this._careKind}>${kindLabel(kind)}</option>`)}</select></label>`}
+        ${alsoCompletes ? html`<p class="small care-note"><ha-icon aria-hidden="true" .icon=${"mdi:check-circle-outline"}></ha-icon><span>${l.t("care_plan.form_also_marks", { name: taskName(l, alsoCompletes) })}</span></p>` : nothing}
+        <label>${l.t("care.when")}<input type="datetime-local" .value=${this._careDate} @input=${(e: Event) => this._careDate = (e.target as HTMLInputElement).value}></label>
+        ${[...CARE_DETAIL_FIELDS[this._careKind] ?? [], ...this._careKind === "note" ? ["text"] : []].map(key => html`<label>${textLabel(key)}<input aria-label=${textLabel(key)} type=${key === "amount" ? "number" : "text"} maxlength=${inputMaxLength(key === "text" ? 1000 : 120)} .value=${this._careFields[key] ?? ""} @input=${(e: Event) => this._careFields = { ...this._careFields, [key]: (e.target as HTMLInputElement).value }}></label>`)}
+        ${this._careKind === "fertilizing" ? html`<label>${l.t("care.unit")}<select aria-label=${l.t("care.unit")} .value=${this._careFields.unit ?? ""} @change=${(e: Event) => this._careFields = { ...this._careFields, unit: (e.target as HTMLSelectElement).value }}><option value="">${l.t("care.no_amount")}</option><option value="g">g</option><option value="mL">mL</option></select></label>` : nothing}
+        ${this._careKind !== "note" ? html`<label>${l.t("care.note_optional")}<input type="text" maxlength=${inputMaxLength(500)} .value=${this._careNote} @input=${(e: Event) => this._careNote = (e.target as HTMLInputElement).value}></label>` : nothing}
+        ${this._renderFormPhotos(plant, editedEvent, formLocked)}
+      </fieldset>`}
+      <div slot="footer" class="care-foot">
+        ${this._careError ? html`<p class="care-error" role="alert">${this._careError}</p>` : nothing}
+        ${this._error ? html`<p class="care-error" role="alert">${this._error}</p>` : nothing}
+        ${stale && (!saved || this._photoRetry?.photos.length) ? html`<div class="care-stale" role="status"><p>${l.t(this._blocked ? "care_form.offline" : "care_form.stale")}</p><button type="button" class="btn text sm reload" ?disabled=${this._formBusy} @click=${() => this._reloadCareForm()}>${l.t("care_form.reload")}</button></div>` : nothing}
+        ${limits ? this._renderPhotoMessages() : nothing}
+        ${saved ? html`<div class="actions care-actions">${this._photoRetry?.photos.length ? nothing : html`<button type="button" class="btn filled save" @click=${() => this._requestCareClose()}>${l.t("care_form.close")}</button>`}</div>` : html`<div class="actions care-actions">
+          <button type="button" class="btn text cancel" ?disabled=${this._careLocked()} @click=${() => this._requestCareClose()}>${l.t("common.cancel")}</button>
+          <button type="button" class="btn filled save" ?disabled=${this._photosPreparing() > 0 || (formLocked && !this._formBusy)} aria-disabled=${this._formBusy ? "true" : "false"} aria-busy=${saving ? "true" : "false"}
+            @click=${() => void this._saveCare(plant)}>${saveLabel}</button></div>`}
+      </div>
+      ${ask ? html`<div slot="overlay" class="care-ask-layer" @click=${(e: Event) => { if (e.target === e.currentTarget) ask.answer(false); }}>
+        <div class="care-ask" role="alertdialog" aria-modal="true" aria-labelledby="care-ask-text"><p id="care-ask-text">${ask.text}</p>
+          <button type="button" class="btn text keep" @click=${() => ask.answer(false)}>${ask.cancel}</button>
+          <button type="button" class="btn filled danger go" @click=${() => ask.answer(true)}>${ask.confirm}</button></div></div>` : nothing}
+    </sp-care-sheet>`;
   }
   private _edit(part: Partial<Edits>): void { if (this._edits) this._edits = { ...this._edits, ...part }; }
   private async _save(kind: SaveKind): Promise<void> {
@@ -2121,6 +2352,12 @@ export class SmartPlantsPanel extends LitElement {
   // its result is taken over.
   // `photo` "care" marks a change of care photos, which touches only the
   // care history; see _carePhotosSaved.
+  // "Saved." at the top of the page, for a few seconds.
+  private _showSaved(): void {
+    const text = this._l.t("notice.saved"); this._notice = text;
+    window.clearTimeout(this._savedTimer);
+    this._savedTimer = window.setTimeout(() => { if (this._notice === text) this._notice = ""; }, SAVED_NOTICE_MS);
+  }
   private async _mutate(operation: () => Promise<PlantRecord | void>, deleted = false, saved?: SaveKind, photo: boolean | "care" = false): Promise<void> {
     if (this._formBusy || this._blocked || (this._conflict && !photo)) return;
     this._formBusy = true; this._error = "";
@@ -2138,7 +2375,7 @@ export class SmartPlantsPanel extends LitElement {
         else if (photo && before && this._base?.id === plant.id) this._photoUploaded(before, plant);
         else if (before && this._base?.id === plant.id) this._rebaseEdits(before, plant, saved);
         if (saved === "area" && selectedArea !== undefined) { this._baseArea = selectedArea; this._edit({ area: selectedArea }); this._areaReview = false; }
-        this._syncImage(); this._notice = this._l.t("notice.saved");
+        this._syncImage(); this._showSaved();
       }
       if (deleted) { this._show({ kind: "list" }, true); }
       await this._refresh(false);
@@ -2530,7 +2767,7 @@ export class SmartPlantsPanel extends LitElement {
         this._careEditingId = null; this._careFields = {}; this._careNote = ""; this._careError = "";
         this._careTaskId = kind === "task" ? task.id : null; this._careKind = kind;
         const now = new Date(); this._careDate = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-        this._careFormOpen = true; this._goTo("care", "#care-form input, #care-form select");
+        this._showCareSheet("input, select");
         return;
       }
       case "skip": void this._skipTask(plant.id, task); return;
@@ -3558,7 +3795,7 @@ export class SmartPlantsPanel extends LitElement {
           ${history?.events.length ? html`<button type="button" class="btn text sm" @click=${() => this._openSection("care")}>${l.t("recent.show_all")}</button>` : nothing}</div>
           <div class="care-content">${!history ? this._renderCareMissing(plant.id) : recent.length ? html`<ul class="list">${recent.map(event => html`<li class="li"><span class="ic tonal" aria-hidden="true"><ha-icon .icon=${CARE_ICONS[event.kind]}></ha-icon></span>
             <span class="li-main"><span class="li-title">${l.t(`care_done.${event.kind}`)}</span><span class="li-sub">${l.date(event.local_date)}</span></span>${renderRecentThumb(this._thumbOptions(plant, event))}</li>`)}</ul>`
-            : html`<div class="card-b"><div class="empty-box"><span>${l.t("care.empty")}</span><button type="button" class="btn tonal sm" @click=${() => this._openCareForm()}>${l.t("detail.log_care")}</button></div></div>`}</div>
+            : html`<div class="card-b"><div class="empty-box"><span>${l.t("care.empty")}</span><button type="button" class="btn tonal sm" data-care-open="recent" @click=${() => this._openCareForm()}>${l.t("detail.log_care")}</button></div></div>`}</div>
         </section>
       </div>
       <div class="stack">
@@ -3830,7 +4067,7 @@ export class SmartPlantsPanel extends LitElement {
          <ha-dropdown-item value="integration-options">${l.t("overview.integration_options")}<ha-icon slot="icon" icon="mdi:cog-outline"></ha-icon></ha-dropdown-item>
          <ha-dropdown-item value="documentation">${l.t("overview.documentation")}<ha-icon slot="icon" icon="mdi:help-circle-outline"></ha-icon></ha-dropdown-item>
        </ha-dropdown>
-       <div class="panel-content">${this._updateAvailable ? html`<div class="update-banner" role="status"><p>${l.t("panel.update_available")}</p><button type="button" @click=${() => this._reload()}>${l.t("panel.reload")}</button></div>` : nothing}${this._error ? html`<p class="error" role="alert">${this._error}</p>` : nothing}${this._notice ? html`<p class="notice" role="status">${this._notice}</p>` : nothing}${this._registryError ? html`<p class="notice" role="alert">${l.t("panel.registry_unavailable")}</p>` : nothing}${this._view.kind === "list" && this._rejected.length ? html`<p class="notice" role="status">${l.tn(this._rejected.length, "notice.unreadable_one", "notice.unreadable_other")}</p>` : nothing}
+       <div class="panel-content">${this._updateAvailable ? html`<div class="update-banner" role="status"><p>${l.t("panel.update_available")}</p><button type="button" @click=${() => this._reload()}>${l.t("panel.reload")}</button></div>` : nothing}${this._error && !this._careSheetShown() ? html`<p class="error" role="alert">${this._error}</p>` : nothing}${this._notice ? html`<p class="notice" role="status">${this._notice}</p>` : nothing}${this._registryError ? html`<p class="notice" role="alert">${l.t("panel.registry_unavailable")}</p>` : nothing}${this._view.kind === "list" && this._rejected.length ? html`<p class="notice" role="status">${l.tn(this._rejected.length, "notice.unreadable_one", "notice.unreadable_other")}</p>` : nothing}
       ${this._creationNotice && this._view.kind !== "create" ? html`<p class="notice" role="status">${this._creationNotice}</p>${this._createdPlantId && !(this._view.kind === "detail" && this._view.plantId === this._createdPlantId) ? html`<button ?disabled=${this._formBusy} @click=${() => { if (this._createdPlantId) this._show({ kind: "detail", plantId: this._createdPlantId }); }}>${l.t("panel.open_created")}</button>` : nothing}` : nothing}
       ${this._view.kind === "list" && this._overviewError ? this._renderStatusError() : nothing}
       <smart-plants-overview ?hidden=${this._view.kind !== "list"} .l=${l} .plants=${this._plants} .overview=${this._overview} .areaNames=${this._plantAreaNames()}

@@ -154,11 +154,13 @@ describe("picked photos on a touch screen", () => {
     expect(shadow.querySelector(".crop")!.getAttribute("aria-label")).toBe("Crop photo 1");
     expect(shadow.querySelectorAll(".thumbs button")).toHaveLength(2);
     // Nothing is in the form yet.
-    expect(root(panel).querySelector("#care-form .photo-previews")).toBeNull();
+    expect(root(panel).querySelectorAll("#care-form .photo-previews [role=img]")).toHaveLength(0);
     expect(vi.mocked(prepareImage)).toHaveBeenCalledTimes(2);
     await press(panel, shadow.querySelector<HTMLButtonElement>(".close"));
     expect(review(panel)).toBeNull();
-    expect(root(panel).querySelector("#care-form .photo-previews")).toBeNull();
+    expect(root(panel).querySelectorAll("#care-form .photo-previews [role=img]")).toHaveLength(0);
+    // Focus goes back into the overlay, to Add photo.
+    expect(root(panel).activeElement).toBe(root(panel).querySelector("#care-form .photo-add input"));
     expect(status(panel)).toBe("");
     // Both working copies are let go.
     expect(copies.map(copy => vi.mocked(copy.release).mock.calls.length)).toEqual([1, 1]);
@@ -441,7 +443,7 @@ describe("the order, the queue and the limits", () => {
     expect(FakeXhr.sent).toHaveLength(2);
     expect((FakeXhr.sent[1]!.body as File).name).toBe("cropped-leaf.webp");
     stored(FakeXhr.sent[1]!); await flush(); await settle(panel);
-    expect(status(panel)).toBe("Watering saved with 1 photo.");
+    expect(root(panel).querySelector(".care-history .care-announce")?.textContent?.trim()).toBe("Watering saved with 1 photo.");
   });
 });
 
