@@ -5,7 +5,7 @@ import { careLine, careNote, careOnlyChange, careSuggestions, draftFromTask, dra
 import { matchesFilter } from "./overview-model.js";
 import type { CareTaskSummary, PlantOverview } from "./overview-model.js";
 import type { CareEvent, CareTask, HAEntity, HAState, HomeAssistantLike, PlantRecord, PlantSpecies, RestPeriod } from "./types.js";
-import { click, harness, overviewFor, sample, settle } from "./test-helpers.js";
+import { browserClose, click, deferred, harness, overviewFor, sample, settle } from "./test-helpers.js";
 
 const l = ENGLISH;
 const TODAY = "2026-10-19";
@@ -193,6 +193,34 @@ describe("care plan card", () => {
     expect(carePlan(el).textContent).toContain("Not done yet");
     // With a task the plan leads the tab again.
     expect(carePlan(el).compareDocumentPosition(el.shadowRoot!.querySelector("#care-heading")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("keeps the task editor open while it saves when the browser closes it, and closes it as Cancel when idle", async () => {
+    const backend = careBackend(plantWith({}));
+    const send = backend.h.hass.connection.sendMessagePromise;
+    const held = deferred<void>();
+    backend.h.hass.connection.sendMessagePromise = (async (msg: Record<string, unknown>) => {
+      if (msg.type === "smart_plants/care_tasks/create") await held.promise;
+      return send(msg);
+    }) as typeof send;
+    const el = await openCare(backend);
+    const opener = carePlan(el).querySelector<HTMLButtonElement>("button.btn.tonal")!;
+    opener.focus(); opener.click(); await settle(el);
+    // Idle: closes as Cancel, focus goes back and the editor opens again.
+    browserClose(dialog(el)!); await settle(el);
+    expect(dialog(el)).toBeNull();
+    expect(el.shadowRoot!.activeElement).toBe(opener);
+    opener.click(); await settle(el);
+    [...dialog(el)!.querySelectorAll<HTMLButtonElement>("button.preset")].find(b => b.textContent?.includes("Fertilize"))!.click(); await settle(el);
+    const save = dialogButton(el, "Add task");
+    save.click(); await settle(el);
+    // Saving: the editor opens again at once and keeps its step.
+    browserClose(dialog(el)!); await settle(el);
+    expect(dialog(el)?.open).toBe(true);
+    expect(dialog(el)?.textContent).toContain("Fertilize · Every 4 weeks");
+    held.resolve(); await settle(el); await settle(el);
+    expect(dialog(el)).toBeNull();
+    expect(backend.h.calls.filter(c => c.type === "smart_plants/care_tasks/create")).toHaveLength(1);
   });
 
   it("validates the editor inline and disables presets that already exist", async () => {

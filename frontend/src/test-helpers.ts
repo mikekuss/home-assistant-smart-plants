@@ -84,6 +84,14 @@ export function panelText(panel: { shadowRoot: ShadowRoot | null }): string {
   return panel.shadowRoot ? collect(panel.shadowRoot) : "";
 }
 export async function settle(element: { updateComplete: Promise<unknown> }): Promise<void> { await element.updateComplete; await new Promise(resolve => setTimeout(resolve, 0)); await element.updateComplete; }
+// Closes a modal dialog as Chromium does after Escape without user
+// activation: a cancel event the page cannot refuse, then the close.
+export function browserClose(dialog: HTMLDialogElement): void {
+  dialog.dispatchEvent(new Event("cancel", { cancelable: false }));
+  if (!dialog.open) return;
+  dialog.open = false;
+  dialog.dispatchEvent(new Event("close"));
+}
 export function button(root: ShadowRoot, name: string): HTMLButtonElement {
   if (name === "Back to overview" && root.querySelector("ha-icon-button.back")) {
     const back = root.querySelector<HTMLElement>("ha-icon-button.back")!;

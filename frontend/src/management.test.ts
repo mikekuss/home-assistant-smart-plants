@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SmartPlantsPanel } from "./panel.js";
 import type { SmartPlantsWizard } from "./wizard.js";
-import { button, capabilities, click, deferred, field, fill, harness, overviewOf, panelText, pngFile, preview, role, sample, settle, snapshot } from "./test-helpers.js";
+import { browserClose, button, capabilities, click, deferred, field, fill, harness, overviewOf, panelText, pngFile, preview, role, sample, settle, snapshot } from "./test-helpers.js";
 import type { HAEntity, HAState, HomeAssistantLike, PlantRecord } from "./types.js";
 
 async function mount(hass: HomeAssistantLike): Promise<SmartPlantsPanel> {
@@ -460,6 +460,13 @@ describe("reviewed species and accessible destructive actions", () => {
     expect(el.shadowRoot?.activeElement).toBe(cancel); cancel.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true, cancelable: true })); expect(el.shadowRoot?.activeElement).toBe(confirm);
     confirm.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true })); expect(el.shadowRoot?.activeElement).toBe(cancel);
     dialog.dispatchEvent(new Event("cancel", { cancelable: true })); await settle(el); expect(el.shadowRoot?.querySelector("dialog")).toBeNull(); expect(el.shadowRoot?.activeElement).toBe(trigger); expect(h.calls.some(c => c.type === "smart_plants/plants/delete")).toBe(false);
+  });
+  it.each(["Delete", "Retire"])("closes the %s dialog the browser closed as Cancel and opens it again", async name => {
+    const h = harness(); const el = await detail(h.hass); const trigger = button(el.shadowRoot!, name); trigger.focus(); await click(el, name);
+    browserClose(el.shadowRoot!.querySelector("dialog")!); await settle(el);
+    expect(el.shadowRoot?.querySelector("dialog")).toBeNull(); expect(el.shadowRoot?.activeElement).toBe(trigger);
+    expect(h.calls.some(c => c.type === "smart_plants/plants/delete" || c.type === "smart_plants/plants/archive")).toBe(false);
+    await click(el, name); expect(el.shadowRoot?.querySelector("dialog")?.open).toBe(true);
   });
   it("deletes only after native dialog confirmation and supports disable and re-enable", async () => {
     let plant = sample; let deleted = false;

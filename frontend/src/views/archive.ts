@@ -5,6 +5,7 @@
 import { LitElement, css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
+import { closeModal, modalClosed, noteModalFocus, openModal } from "../modal.js";
 import type { PropertyValues } from "lit";
 import { api, ApiError } from "../api.js";
 import { isMessageKey } from "../localize.js";
@@ -130,7 +131,7 @@ export class SmartPlantsArchive extends LitElement {
   protected updated(changed: PropertyValues): void {
     if (changed.has("_dialog") && this._dialog) {
       const dialog = this.shadowRoot?.querySelector("dialog");
-      if (dialog && !dialog.open) dialog.showModal();
+      openModal(dialog);
       this.shadowRoot?.querySelector<HTMLElement>("dialog h2")?.focus();
     }
   }
@@ -195,7 +196,7 @@ export class SmartPlantsArchive extends LitElement {
     finally { this._busy = false; }
   }
   private _close(): void {
-    this.shadowRoot?.querySelector("dialog")?.close();
+    closeModal(this.shadowRoot?.querySelector("dialog"));
     this._dialog = null; this._dialogError = ""; this._check = null;
     void this.updateComplete.then(() => this.shadowRoot?.querySelector<HTMLElement>(".footer button")?.focus());
   }
@@ -207,7 +208,7 @@ export class SmartPlantsArchive extends LitElement {
     this._busy = true; this._dialogError = "";
     try {
       const plant: PlantRecord = await api.restore(hass, detail.id, detail.revision, name, this._shareSensors, check);
-      this.shadowRoot?.querySelector("dialog")?.close(); this._dialog = null;
+      closeModal(this.shadowRoot?.querySelector("dialog")); this._dialog = null;
       this.dispatchEvent(new CustomEvent("archive-restored", { detail: { plant } }));
     } catch (e) {
       if (e instanceof ApiError && e.code === "conflict") await this._recheck(check);
@@ -235,7 +236,7 @@ export class SmartPlantsArchive extends LitElement {
     this._busy = true; this._dialogError = "";
     try {
       await api.deleteArchived(hass, detail.id, detail.revision);
-      this.shadowRoot?.querySelector("dialog")?.close(); this._dialog = null;
+      closeModal(this.shadowRoot?.querySelector("dialog")); this._dialog = null;
       this.dispatchEvent(new CustomEvent("archive-deleted", { detail: { plantId: detail.id, name: detail.name } }));
     } catch (e) { this._dialogError = this._friendly(e); }
     finally { this._busy = false; }
@@ -314,7 +315,7 @@ export class SmartPlantsArchive extends LitElement {
   private _renderRestoreDialog(plant: ArchivedPlantView) {
     const l = this.l; const check = this._check; if (!check) return nothing;
     const blocked = check.blocked === "limit" ? l.t("archive.restore_blocked_limit") : check.blocked === "busy" ? l.t("archive.restore_blocked_busy") : "";
-    return html`<dialog aria-labelledby="restore-title" @cancel=${(e: Event) => { e.preventDefault(); this._close(); }} @keydown=${(e: KeyboardEvent) => this._trapFocus(e)}>
+    return html`<dialog aria-labelledby="restore-title" @cancel=${(e: Event) => { e.preventDefault(); this._close(); }} @focusin=${noteModalFocus} @close=${(e: Event) => modalClosed(e, () => this._close())} @keydown=${(e: KeyboardEvent) => this._trapFocus(e)}>
       <h2 id="restore-title" tabindex="-1">${l.t("archive.restore_title", { name: plant.name })}</h2>
       <p>${l.t("archive.restore_body")}</p>
       ${blocked ? html`<p class="error" role="alert">${blocked}</p>` : html`
@@ -333,7 +334,7 @@ export class SmartPlantsArchive extends LitElement {
   }
   private _renderDeleteDialog(plant: ArchivedPlantView) {
     const l = this.l;
-    return html`<dialog aria-labelledby="delete-title" @cancel=${(e: Event) => { e.preventDefault(); this._close(); }} @keydown=${(e: KeyboardEvent) => this._trapFocus(e)}>
+    return html`<dialog aria-labelledby="delete-title" @cancel=${(e: Event) => { e.preventDefault(); this._close(); }} @focusin=${noteModalFocus} @close=${(e: Event) => modalClosed(e, () => this._close())} @keydown=${(e: KeyboardEvent) => this._trapFocus(e)}>
       <h2 id="delete-title" tabindex="-1">${l.t("archive.delete_title", { name: plant.name })}</h2>
       <p>${l.t("archive.delete_body")}</p>
       ${this._dialogError ? html`<p class="error" role="alert">${this._dialogError}</p>` : nothing}

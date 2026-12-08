@@ -9,6 +9,7 @@ import { plantDevice } from "../model.js";
 import { DELAY_CHOICES, allPlantsEntityId, buildNotification, coverageText, delayText, notificationMarker, notifyTargets, openAutomationEditor, targetValue } from "../notifications.js";
 import type { FoundNotification, NotificationKind, NotifyTarget } from "../notifications.js";
 import { relativeTime } from "../status.js";
+import { closeModal, modalClosed, noteModalFocus, openModal } from "../modal.js";
 import { styles } from "../styles.js";
 import { themeFallbacks } from "../components/shared-styles.js";
 import { carePlanStyles } from "./care-plan.js";
@@ -48,7 +49,7 @@ export class SmartPlantsNotifications extends LitElement {
   }
   protected firstUpdated(): void {
     const dialog = this.shadowRoot?.querySelector("dialog");
-    if (dialog && !dialog.open) dialog.showModal();
+    openModal(dialog);
     this.shadowRoot?.querySelector<HTMLElement>("h2")?.focus();
   }
   // A select's value can only be set once its options exist, which is after
@@ -61,7 +62,7 @@ export class SmartPlantsNotifications extends LitElement {
     if (send) send.value = targetValue(targets.find(item => targetValue(item) === this._draft.target) ?? targets[0]!);
   }
   private _close(): void {
-    this.shadowRoot?.querySelector("dialog")?.close();
+    closeModal(this.shadowRoot?.querySelector("dialog"));
     this.dispatchEvent(new CustomEvent("notifications-close"));
   }
   private _trapFocus(e: KeyboardEvent): void {
@@ -107,7 +108,7 @@ export class SmartPlantsNotifications extends LitElement {
     const deviceIds = this._deviceIds();
     const exists = (!deviceIds || deviceIds.length > 0) && (this.found ?? []).some(item => item.marker === notificationMarker(draft.kind, deviceIds) && this.states[item.entityId]);
     const option = (target: NotifyTarget, label: string) => html`<option value=${targetValue(target)} ?selected=${targetValue(target) === targetValue(selected)}>${label}</option>`;
-    return html`<dialog class="care-dialog notifications-dialog" aria-labelledby="notifications-title" aria-describedby="notifications-intro" @cancel=${(e: Event) => { e.preventDefault(); this._close(); }} @keydown=${(e: KeyboardEvent) => this._trapFocus(e)}>
+    return html`<dialog class="care-dialog notifications-dialog" aria-labelledby="notifications-title" aria-describedby="notifications-intro" @cancel=${(e: Event) => { e.preventDefault(); this._close(); }} @focusin=${noteModalFocus} @close=${(e: Event) => modalClosed(e, () => this._close())} @keydown=${(e: KeyboardEvent) => this._trapFocus(e)}>
       <h2 id="notifications-title" tabindex="-1">${l.t("notifications.add_title")}</h2>
       <div class="dialog-body">
         <p class="muted hint" id="notifications-intro">${l.t("notifications.intro")}</p>
