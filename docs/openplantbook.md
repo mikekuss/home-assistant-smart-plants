@@ -30,7 +30,7 @@ an existing plant it also shows what would change. A preview expires after 10 mi
 
 ## Apply species data
 
-- **In the wizard,** tick **I reviewed and accept this species information**, then select
+- **In the wizard,** tick **Use this species**, then select
   **Create plant**.
 - **For an existing plant,** select **Accept and apply reviewed species**.
 

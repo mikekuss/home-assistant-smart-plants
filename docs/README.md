@@ -26,3 +26,4 @@
 - [Contributing](../CONTRIBUTING.md)
 - [Local Home Assistant rig](development/local-ha-testing.md)
 - [Translations](development/translations.md)
+- [Writing UI text](development/ui-text.md)

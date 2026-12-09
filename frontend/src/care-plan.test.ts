@@ -249,7 +249,9 @@ describe("care plan card", () => {
     const el = await openCare(backend);
     await menu(el, 1, "mark_done");
     const form = el.shadowRoot!.querySelector<HTMLElement>("#care-form")!;
-    expect(form.textContent).toContain("Marks Check for pests as done.");
+    // The heading names the task; no second line repeats it.
+    expect(form.querySelector("h2")?.textContent?.trim()).toBe("Check for pests done");
+    expect(form.textContent).not.toContain("as done.");
     expect(form.querySelector("select")).toBeNull();
     const when = form.querySelector<HTMLInputElement>('input[type="datetime-local"]')!;
     when.value = "2026-10-18T09:30"; when.dispatchEvent(new Event("input", { bubbles: true }));
@@ -281,7 +283,7 @@ describe("care plan card", () => {
 
     const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true); vi.stubGlobal("confirm", confirm);
     await menu(el, 0, "delete");
-    expect(confirm.mock.calls[0]![0]).toContain("automations that use them stop working");
+    expect(confirm.mock.calls[0]![0]).toBe("Delete Fertilize? Automations that use it stop working.");
     expect(backend.h.calls.some(c => c.type === "smart_plants/care_tasks/delete")).toBe(false);
     await menu(el, 0, "delete"); await settle(el);
     expect(backend.h.calls.find(c => c.type === "smart_plants/care_tasks/delete")).toMatchObject({ task_id: FERTILIZE_ID, expected_revision: 2 });
@@ -375,7 +377,7 @@ describe("rest period editor, header chips and overview", () => {
     el.addEventListener("hass-notification", e => toasts.push((e as CustomEvent<{ message: string }>).detail.message));
     expect(carePlan(el).querySelector(".restline")).toBeNull();
     carePlan(el).querySelector("ha-dropdown:not(.task-menu)")!.dispatchEvent(new CustomEvent("wa-select", { detail: { item: { value: "rest" } } })); await settle(el);
-    expect(dialog(el)!.textContent).toContain("Watering alerts are not affected.");
+    expect(dialog(el)!.textContent).toContain("Months with little growth, for example winter for outdoor plants.");
     const box = (name: string) => [...dialog(el)!.querySelectorAll<HTMLLabelElement>("label.check")].find(label => label.textContent?.includes(name))!.querySelector("input")!;
     expect(box("Fertilize").checked).toBe(true);
     expect(box("Check for pests").checked).toBe(false);
@@ -503,7 +505,7 @@ describe("care suggestions", () => {
   it("adds a task from a suggestion with the care text as instructions", async () => {
     const backend = careBackend(plantWith({ species: openPlantBook({ fertilization: FEED, pruning: PRUNE }) }));
     const el = await openCare(backend);
-    expect(carePlan(el).textContent).toContain("They show up as suggestions when you add a task.");
+    expect(carePlan(el).textContent).not.toContain("OpenPlantBook");
     carePlan(el).querySelector<HTMLButtonElement>("button.btn.tonal")!.click(); await settle(el);
     const box = dialog(el)!.querySelector<HTMLElement>(".suggestions")!;
     expect(box.textContent).toContain("Suggestions for Olea europaea");
@@ -518,17 +520,18 @@ describe("care suggestions", () => {
     expect(dialogButton(el, "Show less").getAttribute("aria-expanded")).toBe("true");
     dialogButton(el, "Add Prune task").click(); await settle(el);
     expect(dialog(el)!.querySelector("textarea")!.value).toBe(PRUNE);
-    expect(dialog(el)!.textContent).toContain("From OpenPlantBook. Edit the text to make it your own.");
+    expect(dialog(el)!.textContent).toContain("From OpenPlantBook");
     expect(dialog(el)!.textContent).toContain("Prune · Once a year, March–April");
     dialogButton(el, "Add task").click(); await settle(el);
     expect(backend.h.calls.find(c => c.type === "smart_plants/care_tasks/create")).toMatchObject({ task_type: "prune", instructions: PRUNE, schedule: { kind: "yearly", start_month: 3, end_month: 4 } });
   });
 
-  it("mentions the suggestions on an empty plan when only a minimum temperature is known", async () => {
+  it("keeps an empty plan to its offer when only a minimum temperature is known", async () => {
     const species = openPlantBook({});
     const snapshot = { ...species.snapshot, min_temperature: 5, field_sources: { ...species.snapshot.field_sources, min_temperature: "OpenPlantBook" } };
     const el = await openCare(careBackend(plantWith({ species: { ...species, snapshot } })));
-    expect(carePlan(el).textContent).toContain("OpenPlantBook has care information for this species.");
+    expect(carePlan(el).querySelector(".empty-box")).not.toBeNull();
+    expect(carePlan(el).textContent).not.toContain("OpenPlantBook");
   });
 
   it("keeps the text of a task that already exists but offers no second task", async () => {
@@ -553,7 +556,7 @@ describe("care suggestions", () => {
     dialogButton(el, "Use as instructions").click(); await settle(el);
     const textarea = dialog(el)!.querySelector("textarea")!;
     expect(textarea.value).toBe(SOIL);
-    expect(dialog(el)!.textContent).toContain("From OpenPlantBook.");
+    expect(dialog(el)!.textContent).toContain("From OpenPlantBook");
     await typeInto(el, textarea, `${SOIL} Use a pot one size larger.`);
     expect(dialog(el)!.textContent).not.toContain("From OpenPlantBook.");
     expect(dialog(el)!.textContent).not.toContain("OpenPlantBook has a care note for this");
@@ -1027,7 +1030,7 @@ describe("forecast reading tasks in the panel", () => {
     expect(dialog(el)!.querySelector(".more-options")!.textContent).toContain("· look ahead, due again");
     dialog(el)!.querySelector<HTMLButtonElement>(".more-options button")!.click(); await settle(el);
     expect(field(el, "Only after (optional)")).toBeUndefined();
-    expect(dialog(el)!.textContent).toContain("The forecast is fetched again at the forecast refresh interval from the integration options (30 minutes by default) and when the weather entity changes.");
+    expect(dialog(el)!.textContent).toContain("Shorter times are more reliable.");
     await choose(el, field(el, "Look ahead")!, "48");
     expect(field(el, "Reading")!.selectedOptions[0]!.textContent).toBe("Lowest temperature · next 2 days");
     expect(dialog(el)!.querySelector(".task-summary")!.textContent).toContain("When the forecast low for the next 2 days is below 5 °C");

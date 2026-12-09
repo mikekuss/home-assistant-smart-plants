@@ -12,6 +12,8 @@ type HarnessWindow = { __smartPlantsHarness: CarePhotoHarness };
 const url = "/frontend/e2e/harness.html";
 const harness = (page: Page) => page.evaluate(() => (window as unknown as HarnessWindow).__smartPlantsHarness);
 const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name, exact: typeof name === "string" });
+// The save button of a new entry shares its name with the buttons that open the form.
+const saveButton = (page: Page) => page.locator("smart-plants-panel #care-form .care-actions").getByRole("button", { name: "Log care", exact: true });
 
 // `editor`: the crop editor or the review is open. axe can't see the colour behind text in the
 // top layer, or behind the care form they cover, so only there contrast may stay undecided.
@@ -106,7 +108,7 @@ test("on a touch screen picked photos open in a review where each can be cropped
   await expect(review).toHaveCount(0);
   await expect(list.getByRole("img")).toHaveCount(2);
 
-  await button(page, "Record care").click();
+  await saveButton(page).click();
   await expect(page.locator("smart-plants-panel .care-history .care-announce")).toHaveText("Watering saved with 2 photos.");
   const posts = (await harness(page)).requests.filter(r => r.method === "POST");
   // The cropped photo was encoded again; the other went up as it was picked.
@@ -185,7 +187,7 @@ test("with a mouse a crop button shows on hover, and a crop is uploaded instead 
   await expect(editor).toHaveCount(0);
   await expect(list.getByRole("img", { name: "Photo 1, cropped, not uploaded yet" })).toBeVisible();
   await expect(list.getByRole("button", { name: "Change crop of photo 1" })).toBeFocused();
-  await button(page, "Record care").click();
+  await saveButton(page).click();
   await expect(page.locator("smart-plants-panel .care-history .care-announce")).toHaveText("Watering saved with 1 photo.");
   const posts = (await harness(page)).requests.filter(r => r.method === "POST");
   expect(posts.map(r => r.contentType)).toEqual(["image/webp"]);

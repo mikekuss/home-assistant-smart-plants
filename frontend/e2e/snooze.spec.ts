@@ -154,7 +154,7 @@ test("snoozes all plants from the overview menu and undoes it", async ({ page },
 test("keeps a later end and resumes every snooze", async ({ page }, info) => {
   await openOverview(page, "?seed&snoozed&tz=UTC");
   await menu(page, "Snooze all plants…");
-  await expect(dialog(page).locator(".snooze-summary")).toHaveText("Snoozes 1 plant. Paused plants are left out. 1 plant already snoozed longer keeps its end.");
+  await expect(dialog(page).locator(".snooze-summary")).toHaveText("Snoozes 1 plant. Paused plants are left out. 1 plant is already snoozed longer.");
   const resume = dialog(page).getByRole("button", { name: "Resume all" });
   await expect(resume).toHaveAccessibleDescription("Ends the snooze of 1 plant.");
   await audit(page, info, "snooze-all-dialog-snoozed");

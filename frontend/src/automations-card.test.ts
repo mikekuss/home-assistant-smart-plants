@@ -42,7 +42,7 @@ describe("Automations card", () => {
       { type: "search/related", item_type: "entity", item_id: "binary_sensor.smart_plants_all_plants" },
     ]);
     expect(card(el).querySelector("ul.rel")).toBeNull();
-    expect(card(el).textContent).toContain("Pick Smart Plants triggers such as “Plant needs water” in the automation editor");
+    expect(card(el).textContent).toContain("Use this plant in an automation or set up a notification.");
     expect(card(el).textContent).not.toContain("aren't listed");
     expect([...card(el).querySelectorAll("a.btn")].map(a => a.textContent?.trim())).toEqual(["Open device", "Create automation"]);
   });
@@ -55,9 +55,9 @@ describe("Automations card", () => {
     expect(title(rows(el)[0]!)).toBe("Water reminder for Aloe");
     expect(link.querySelector(".li-sub")!.textContent).toBe("Last ran 2 hours ago");
     expect(link.querySelector('ha-icon[icon="mdi:chevron-right"]')).not.toBeNull();
-    expect(card(el).textContent).not.toContain("Pick Smart Plants triggers");
+    expect(card(el).textContent).not.toContain("Use this plant in an automation");
     const foot = card(el).querySelector(".rel-foot")!;
-    expect(foot.textContent).toContain("Automations that only use a template, the plant's area or a sensor assigned to the plant aren't listed.");
+    expect(foot.textContent).not.toContain("aren't listed");
     expect([...foot.querySelectorAll("a.btn")].map(a => a.textContent?.trim())).toEqual(["Open device", "Create automation"]);
     const navigations: Event[] = []; window.addEventListener("location-changed", e => navigations.push(e), { once: true });
     link.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, composed: true, button: 0 }));
@@ -162,7 +162,7 @@ describe("Automations card", () => {
   it("says once that automations could not be loaded when both searches fail", async () => {
     const { el } = await mount({ device: FAILED, allPlants: FAILED, states: [WATER] });
     expect(card(el).querySelector("ul.rel")).toBeNull();
-    expect(card(el).textContent).toContain("Pick Smart Plants triggers");
+    expect(card(el).textContent).toContain("Use this plant in an automation");
     expect(panelText(el).split("Related automations could not be loaded.")).toHaveLength(2);
   });
 
@@ -189,6 +189,6 @@ describe("Automations card", () => {
     expect(rows(el).map(row => row.querySelector(".li-sub")!.textContent)).toEqual(["Zuletzt ausgeführt vor 2 Stunden", "In YAML definiert · Noch nie ausgeführt"]);
     expect(rows(el)[1]!.querySelector(".cchip")!.textContent).toBe("Aus");
     expect(card(el).querySelector("h4")!.textContent).toBe("Für alle Pflanzen");
-    expect(card(el).querySelector(".rel-foot")!.textContent).toContain("Automatisierungen, die nur ein Template, den Bereich der Pflanze oder einen ihr zugewiesenen Sensor verwenden, werden nicht aufgeführt.");
+    expect(card(el).querySelector(".rel-foot")!.textContent).toContain("Gerät öffnen");
   });
 });

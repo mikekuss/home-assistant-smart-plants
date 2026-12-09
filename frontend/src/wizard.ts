@@ -2,7 +2,7 @@ import { LitElement, css, html, nothing } from "lit";
 import type { PropertyValues, TemplateResult } from "lit";
 import { property, state } from "lit/decorators.js";
 import { api, ApiError } from "./api.js";
-import { placementInfo, placementLabel, snapshotView } from "./editors.js";
+import { placementLabel, snapshotView } from "./editors.js";
 import { isDefined } from "./ha-elements.js";
 import type { HaElement } from "./ha-elements.js";
 import { createLocalizer, isMessageKey } from "./localize.js";
@@ -12,7 +12,7 @@ import type { SourceRole } from "./model.js";
 import { imageAccept, prepareImage } from "./image.js";
 import { READING_ROLES, ROLE_META, formatValue, readingLabel } from "./status.js";
 import type { ReadingRole } from "./status.js";
-import { infoTip, srOnly, themeFallbacks } from "./components/shared-styles.js";
+import { srOnly, themeFallbacks } from "./components/shared-styles.js";
 import type { HAArea, HADevice, HAEntity, HAState, HomeAssistantLike, MoistureInput, PanelCapabilities, PlantPlacement, PlantRecord, SensorSource, SpeciesSearchResult, SpeciesSnapshot, WizardCreateInput, WizardDraft, WizardPreview } from "./types.js";
 import { SPECIES_QUERY_MAX, inputMaxLength, withinChars } from "./text.js";
 
@@ -33,7 +33,7 @@ const STORAGE_ERROR_KEYS = new Set(["api_error.storage_full", "api_error.pending
 // final request is built once and resent unchanged on retry, so an uncertain
 // result can never create a second plant.
 export class SmartPlantsWizard extends LitElement {
-  static styles = [themeFallbacks, srOnly, infoTip, css`
+  static styles = [themeFallbacks, srOnly, css`
     :host { display: block; container-type: inline-size; color: var(--sp-text);
       --sp-primary-strong: color-mix(in srgb, var(--sp-primary) 78%, #000);
       /* Secondary text a little darker than the theme's so it keeps 4.5:1 on tinted rows and filled fields. */
@@ -538,8 +538,7 @@ export class SmartPlantsWizard extends LitElement {
         <div>${areaPicker}<div class="helper" id="area-helper">${l.t("wizard.area_helper")}</div></div>
         <div><div class="field"><label for="placement">${l.t("placement.label")}</label><select id="placement" ?disabled=${this.busy || this.blocked} @change=${(e: Event) => { this.placement = (e.target as HTMLSelectElement).value; }}>
           <option value="" ?selected=${!this.placement}>${l.t("common.not_specified")}</option>
-          ${placements.map(p => html`<option value=${p} ?selected=${p === this.placement}>${capital(placementLabel(l, p))}</option>`)}</select><ha-icon class="trail" aria-hidden="true" icon="mdi:menu-down"></ha-icon></div>
-          ${placementInfo(l, l.t("placement.info"))}</div>
+          ${placements.map(p => html`<option value=${p} ?selected=${p === this.placement}>${capital(placementLabel(l, p))}</option>`)}</select><ha-icon class="trail" aria-hidden="true" icon="mdi:menu-down"></ha-icon></div></div>
         ${this.renderPhoto()}
       </div>`;
   }
@@ -648,7 +647,7 @@ export class SmartPlantsWizard extends LitElement {
     const speciesSummary = this.accepted && species ? l.t("wizard.species_summary_accepted", { species })
       : species ? l.t("wizard.species_summary_manual", { species, min: l.percent(eff("min")), max: l.percent(eff("max")) })
       : l.t("wizard.species_summary_default", { min: l.percent(eff("min")), max: l.percent(eff("max")) });
-    return html`<h2 tabindex="-1">${l.t("wizard.review_heading")}</h2><p class="intro" style="margin-bottom:8px">${l.t("wizard.review_intro")}</p>
+    return html`<h2 tabindex="-1">${l.t("wizard.review_heading")}</h2>
       <div class="review">
         <div class="li"><span class="ic" aria-hidden="true"><ha-icon icon="mdi:sprout"></ha-icon></span><div><div class="p">${this.name.trim()}</div><div class="s">${areaName}${this.photo ? ` · ${l.t("wizard.with_photo")}` : ""}</div></div>
           <button type="button" class="btn text sm" aria-label=${l.t("wizard.edit_plant")} @click=${() => void this.go(1)}>${l.t("wizard.edit")}</button></div>

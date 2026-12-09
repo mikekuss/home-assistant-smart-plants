@@ -41,9 +41,9 @@ test("manual watering history is accessible and survives a refresh", async ({ pa
   await button(page, "Log care").last().click();
   // The care form opens over the page, on its first field with a mouse and on its heading on a phone.
   await expect(info.project.name === "mobile" ? page.getByRole("heading", { name: "Log care" }) : page.getByLabel("Care type")).toBeFocused();
-  await page.getByLabel("When (your local time)").fill("2026-01-02T11:15");
+  await page.getByLabel("When", { exact: true }).fill("2026-01-02T11:15");
   await page.getByLabel("Note (optional)").fill("Watered by hand");
-  await button(page, "Record care").click();
+  await saveButton(page).click();
   await expect(page.getByRole("dialog", { name: "Log care" })).toHaveCount(0);
   await expect(page.getByText("Watered by hand")).toBeVisible();
   await expect(page.getByText("Watered 1×", { exact: false })).toBeVisible();
@@ -61,8 +61,8 @@ test("care history creates, edits and confirms deletion of other event kinds", a
   await page.getByLabel("Product", { exact: true }).fill("Synthetic fertilizer");
   await page.getByLabel("Amount", { exact: true }).fill("12");
   await page.getByLabel("Unit", { exact: true }).selectOption("g");
-  await page.getByLabel("When (your local time)").fill("2026-01-02T11:15");
-  await button(page, "Record care").click();
+  await page.getByLabel("When", { exact: true }).fill("2026-01-02T11:15");
+  await saveButton(page).click();
   await expect(page.getByText("Synthetic fertilizer")).toBeVisible();
   await expect(page.getByRole("status").filter({ hasText: "Never watered" })).toBeVisible();
   // The new entry is highlighted for a moment after saving; audit the settled row.
@@ -89,7 +89,7 @@ test("care history creates, edits and confirms deletion of other event kinds", a
 });
 test("pruning, repotting and note events have accessible kind-specific forms", async ({ page }, info) => {
   await detail(page, "Office Aloe", "Care");
-  const date = page.getByLabel("When (your local time)");
+  const date = page.getByLabel("When", { exact: true });
   for (const item of [
     { kind: "pruning", label: "Pruning", fields: { "Plant part": "dry leaves" } },
     { kind: "repotting", label: "Repotting", fields: { Container: "clay pot", "Growing medium": "bark mix" } },
@@ -99,7 +99,7 @@ test("pruning, repotting and note events have accessible kind-specific forms", a
     await page.getByLabel("Care type").selectOption(item.kind);
     await date.fill("2026-01-02T11:15");
     for (const [label, value] of Object.entries(item.fields)) await page.getByLabel(label, { exact: true }).fill(value);
-    await button(page, "Record care").click();
+    await saveButton(page).click();
     await expect(page.getByRole("list", { name: "Plant care events" }).getByText(item.label, { exact: false }).first()).toBeVisible();
     await audit(page, info, `${item.kind}-history`);
   }
@@ -107,12 +107,12 @@ test("pruning, repotting and note events have accessible kind-specific forms", a
 });
 test("care events with nullable detail fields can be recorded", async ({ page }) => {
   await detail(page, "Office Aloe", "Care");
-  const date = page.getByLabel("When (your local time)");
+  const date = page.getByLabel("When", { exact: true });
   for (const kind of ["fertilizing", "pruning", "repotting"]) {
     await button(page, "Log care").last().click();
     await page.getByLabel("Care type").selectOption(kind);
     await date.fill("2026-01-02T11:15");
-    await button(page, "Record care").click();
+    await saveButton(page).click();
     await expect(page.getByRole("alert")).toHaveCount(0);
   }
   const requests = await messages(page, "care/add");
@@ -126,6 +126,8 @@ const ws = (type: string) => `smart_plants/${type}`;
 const messages = (page: Page, type: string) => page.evaluate(t => window.__smartPlantsHarness.messages.filter(m => m.type === t), ws(type));
 const inventory = (page: Page) => page.evaluate(() => window.__smartPlantsHarness.plants);
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+// The save button of a new entry shares its name with the buttons that open the form.
+const saveButton = (page: Page) => page.locator("smart-plants-panel #care-form .care-actions").getByRole("button", { name: "Log care", exact: true });
 const dialogButton = (page: Page, name: string) => page.getByRole("dialog").getByRole("button", { name, exact: true });
 const menuItem = (page: Page, name: string) => page.getByRole("menuitem", { name, exact: true });
 async function menuAction(page: Page, name: string) {
@@ -242,7 +244,7 @@ async function photo(page: Page, label: string, width = 160) {
 async function noOverflow(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 }
-async function audit(page: Page, info: TestInfo, name: string, scroll: "top" | "end" = "top") {
+async function audit(page: Page, info: TestInfo, name: string, scroll: "top" | "end" = "top", underBar: ReadonlySet<string> = new Set()) {
   // Start from the top of the scrolled content so no control is half hidden
   // under its scroll edge, where axe cannot determine the text contrast.
   await page.evaluate(end => {
@@ -259,7 +261,7 @@ async function audit(page: Page, info: TestInfo, name: string, scroll: "top" | "
   // line and can flag different underlying cards as partially obscuring it.
   // Resolve only this exact flag with real hit-testing and WCAG luminance;
   // retain the unmodified axe JSON and separate verification evidence.
-  let covered = 0;
+  const covered = new Set<string>();
   for (const rule of result.incomplete) {
     expect(rule.id).toBe("color-contrast");
     for (const node of rule.nodes) {
@@ -273,7 +275,18 @@ async function audit(page: Page, info: TestInfo, name: string, scroll: "top" | "
       // element; the audit then repeats at the end of the scroll range, where
       // the same fields are uncovered and must pass the contrast rule.
       if (selector === "smart-plants-wizard" && inner && ["bgOverlap", "emptyValue"].includes(reason)) {
-        expect(scroll, `${name}: ${inner} is still covered at the end of the scroll range`).toBe("top");
+        if (scroll === "end") {
+          // At the end of the scroll range an element can sit across the top
+          // edge of the scrolled content. Accept it only if the audit at the
+          // top checked its contrast in full, not if the bar covered it there.
+          const clipped = await page.locator(`smart-plants-panel smart-plants-wizard ${inner}`).first().evaluate(el => {
+            const content = document.querySelector("smart-plants-panel")?.shadowRoot?.querySelector("ha-top-app-bar-fixed")?.shadowRoot?.querySelector(".content");
+            return content ? el.getBoundingClientRect().top < content.getBoundingClientRect().top : false;
+          });
+          expect(clipped, `${name}: ${inner} is still covered at the end of the scroll range`).toBe(true);
+          expect(underBar.has(inner), `${name}: ${inner} was never checked uncovered`).toBe(false);
+          continue;
+        }
         const evidence = await page.locator(`smart-plants-panel smart-plants-wizard ${inner}`).first().evaluate(el => {
           const root = el.getRootNode() as ShadowRoot;
           const bar = root.querySelector(".actions")!;
@@ -285,7 +298,7 @@ async function audit(page: Page, info: TestInfo, name: string, scroll: "top" | "
         expect(evidence, `${name}: ${inner}`).toMatchObject({ position: "sticky", covered: true });
         expect(evidence.background, `${name}: ${inner} needs an opaque action bar`).toMatch(/^rgb\(\d+, \d+, \d+\)$/);
         process.stdout.write(`Verified ${info.project.name}/${name} ${inner}: under the opaque sticky action bar; rechecked at the end of the scroll range\n`);
-        covered++;
+        covered.add(inner);
         continue;
       }
       // Otherwise only text partially overlapping other elements may be reported.
@@ -368,7 +381,7 @@ async function audit(page: Page, info: TestInfo, name: string, scroll: "top" | "
     }
   }
   await noOverflow(page);
-  if (covered) await audit(page, info, `${name}-end`, "end");
+  if (covered.size) await audit(page, info, `${name}-end`, "end", covered);
 }
 async function screenshot(page: Page, info: TestInfo, name: string) {
   const path = info.outputPath(`${name}.png`);
@@ -507,7 +520,7 @@ test("wizard creates soil moisture and two more sensors in one request and keeps
   expect(await messages(page, "wizard/create")).toHaveLength(0);
   await button(page, "Create plant").click();
   await expect(done(page, "Manual Aloe")).toBeVisible();
-  await expect(wizard(page)).toContainText("The plant is now a device in Office.");
+  await expect(wizard(page)).toContainText("It's now a device in Office.");
   const create = (await messages(page, "wizard/create"))[0]!;
   expect(create).toMatchObject({ confirmed: true, expected_revision: 0, area_id: "office", tags: ["sunny", "office"], category: "Succulent", acquired_at: "2026-09-01T00:00:00.000Z", placement: { mode: "indoor", exposure: null, rain_exposure: null, container: null },
     moisture: { sources: [{ entity_id: "sensor.soil", registry_id: id(101) }], primary_entity_id: "sensor.soil", aggregation: "primary", stale_after_seconds: 86400, threshold_overrides: { min: null, target: 40, max: null } },
@@ -530,9 +543,9 @@ test("wizard creates soil moisture and two more sensors in one request and keeps
   await expect(button(page, "Save category and tags")).toBeEnabled();
   await page.getByRole("combobox", { name: "Home Assistant area", exact: true }).selectOption("garden");
   await button(page, "Save area").click();
-  await expect(page.getByText(/Garden · also sets the device area/)).toBeVisible();
+  await expect(page.locator("smart-plants-panel .setrow-d").getByText("Garden", { exact: true })).toBeVisible();
   await page.getByLabel("Common name", { exact: true }).fill("Local variety");
-  await button(page, "Save manual species").click();
+  await button(page, "Save species").click();
   await expect(page.getByRole("heading", { name: "Local variety", exact: true })).toBeVisible();
   await button(page, "Reset to defaults").click();
   await button(page, "Save targets").click();
@@ -552,9 +565,9 @@ test("wizard species search is read-only until explicit preview acceptance and f
   await expect(page.getByText("Values marked — are not supplied by the species; the built-in default applies.", { exact: true })).toBeVisible();
   expect(await inventory(page)).toHaveLength(0);
   await button(page, "Create plant").click();
-  await expect(page.getByRole("alert").filter({ hasText: "Review and explicitly accept the selected species" })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "Confirm the species or remove it." })).toBeVisible();
   expect(await messages(page, "wizard/create")).toHaveLength(0);
-  await page.getByLabel("I reviewed and accept this species information").click();
+  await page.getByLabel("Use this species").click();
   await expect(page.getByLabel("Needs water below", { exact: true })).toHaveValue("20");
   await expect(page.getByLabel("Too wet above", { exact: true })).toHaveValue("60");
   await page.getByLabel("Ideal", { exact: true }).fill("42");
@@ -665,10 +678,10 @@ test("UUID rename and successful retained missing-source saves never bind a reus
     h.emit("entity_registry_updated");
   });
   await show(page, "Sensors");
-  await expect(page.getByText("Missing registered sensor — replace it or review Repairs.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Sensor missing. Replace it.", { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Open Home Assistant Repairs" })).toHaveAttribute("href", "/config/repairs");
   await openMoisture(page, "combine");
-  await page.getByLabel("Not updating after (seconds, 60–604800)", { exact: true }).fill("3600");
+  await page.getByLabel("Not updating after (s)", { exact: true }).fill("3600");
   await show(page, "Settings");
   await page.getByLabel("Ideal", { exact: true }).fill("42");
   await button(page, "Save targets").click();
@@ -682,9 +695,9 @@ test("UUID rename and successful retained missing-source saves never bind a reus
   await show(page, "Overview");
   await expect(page.getByText("99 %", { exact: true })).toHaveCount(0);
   await show(page, "Sensors");
-  await expect(page.getByLabel("Not updating after (seconds, 60–604800)", { exact: true })).toHaveValue("3600");
+  await expect(page.getByLabel("Not updating after (s)", { exact: true })).toHaveValue("3600");
   await openMoisture(page, "pick");
-  await expect(page.getByText("Missing registered sensor — replace it or review Repairs.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Sensor missing. Replace it.", { exact: true })).toBeVisible();
   await expect(page.getByText("99 %", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Open Home Assistant Repairs" })).toBeVisible();
   await expand(page, "Troubleshooting");
@@ -702,12 +715,12 @@ test("source metadata fallback and explicit unregistered input display availabil
   await openMoisture(page, "pick");
   const selector = page.getByRole("combobox", { name: "Add moisture sensor", exact: true });
   expect(await selector.locator("option").allTextContents()).not.toEqual(expect.arrayContaining([expect.stringContaining("Metadata-free")]));
-  await page.getByLabel("Show all sensors, including ones that don't look like a match").check();
+  await page.getByLabel("Show all sensors", { exact: true }).check();
   await selector.selectOption("sensor.metadata_free");
-  await expect(page.getByText("Unexpected metadata: evaluation requires numeric 0–100 %", { exact: true })).toBeVisible();
-  await page.getByLabel("Assign an unavailable or unregistered sensor", { exact: true }).fill("sensor.offline");
-  await page.getByLabel("Assign an unavailable or unregistered sensor", { exact: true }).press("Enter");
-  await expect(page.getByText("Unregistered: renames cannot be followed reliably. Currently unavailable", { exact: true })).toBeVisible();
+  await expect(page.getByText("Expects a value in %", { exact: true })).toBeVisible();
+  await page.getByLabel("Entity ID", { exact: true }).fill("sensor.offline");
+  await page.getByLabel("Entity ID", { exact: true }).press("Enter");
+  await expect(page.getByText("Not in the entity registry. Unavailable", { exact: true })).toBeVisible();
   await button(page, "Save soil moisture sensors").click();
   await expect(button(page, "Add sensor")).toBeEnabled();
   expect((await messages(page, "moisture/configure"))[0]).toMatchObject({ moisture: { sources: [{ entity_id: "sensor.soil", registry_id: id(101) }, { entity_id: "sensor.metadata_free", registry_id: id(103) }, { entity_id: "sensor.offline", registry_id: null }] } });
@@ -715,7 +728,7 @@ test("source metadata fallback and explicit unregistered input display availabil
 
 test("invalid thresholds and staleness block writes; inherit restores attributed defaults", async ({ page }) => {
   await detail(page, "Office Aloe");
-  await expect(page.getByText("Values come from the species unless you change them.", { exact: false })).toBeVisible();
+  await expect(page.getByText("Values from the species.", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Needs water below", { exact: true })).toHaveAttribute("placeholder", "20");
   await page.getByLabel("Needs water below", { exact: true }).fill("50");
   await button(page, "Save targets").click();
@@ -724,16 +737,16 @@ test("invalid thresholds and staleness block writes; inherit restores attributed
   await page.getByLabel("Needs water below", { exact: true }).fill("");
   await show(page, "Sensors");
   await openMoisture(page, "combine");
-  await page.getByLabel("Not updating after (seconds, 60–604800)", { exact: true }).fill("59");
+  await page.getByLabel("Not updating after (s)", { exact: true }).fill("59");
   await button(page, "Save soil moisture sensors").click();
   await expect(page.getByRole("alert")).toContainText("“Not updating after” must be a whole number");
   expect(await messages(page, "moisture/configure")).toHaveLength(0);
-  await page.getByLabel("Not updating after (seconds, 60–604800)", { exact: true }).fill("60");
+  await page.getByLabel("Not updating after (s)", { exact: true }).fill("60");
   await show(page, "Settings");
   await page.getByLabel("Ideal", { exact: true }).fill("40");
   await button(page, "Save targets").click();
   await expect(button(page, "Save targets")).toBeEnabled();
-  await expect(page.getByText("You set your own values", { exact: false })).toBeVisible();
+  await expect(page.getByText("Values from the species.", { exact: true })).toHaveCount(0);
   await button(page, "Reset to defaults").click();
   await button(page, "Save targets").click();
   await expect(button(page, "Save targets")).toBeEnabled();
@@ -759,7 +772,7 @@ test("authenticated image upload, decoded display, replacement, navigation and r
   await button(page, "Office Aloe").click(); await show(page, "Settings");
   await expect(image).toBeVisible();
   await button(page, "Remove photo").click();
-  await expect(page.getByText("No photo yet.", { exact: true })).toBeVisible();
+  await expect(page.getByText("No photo", { exact: true })).toBeVisible();
   const requests = await page.evaluate(() => window.__smartPlantsHarness.requests);
   // The GET after the second upload's GET is the overview card thumbnail.
   expect(requests.map(r => r.method)).toEqual(["POST", "GET", "POST", "GET", "GET", "GET", "DELETE"]);
@@ -812,7 +825,7 @@ test("late image reads and uploads cannot replace a newer navigation context", a
   await backToOverview(page);
   await button(page, "Garden Fern").click(); await show(page, "Settings");
   await page.evaluate(() => window.__smartPlantsHarness.release("image/GET"));
-  await expect(page.getByText("No photo yet.", { exact: true })).toBeVisible();
+  await expect(page.getByText("No photo", { exact: true })).toBeVisible();
   // Every photo blob is released: the plant page has no photo, and the
   // overview cards, which make their own object URLs, aren't drawn meanwhile.
   await expect.poll(() => page.evaluate(() => {
@@ -830,7 +843,7 @@ test("late image reads and uploads cannot replace a newer navigation context", a
   await expect(button(page, "Save name")).toBeEnabled();
   await page.evaluate(() => window.__smartPlantsHarness.release("image/POST"));
   await expect(page.getByRole("heading", { name: "Garden Fern", level: 2, exact: true })).toBeVisible();
-  await expect(page.getByText("No photo yet.", { exact: true })).toBeVisible();
+  await expect(page.getByText("No photo", { exact: true })).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
@@ -846,7 +859,7 @@ test("held creation rejects double submission and late provider preview is ignor
   await page.evaluate(() => window.__smartPlantsHarness.emit("ready"));
   await expect(button(page, "Create plant")).toBeEnabled();
   await page.evaluate(() => window.__smartPlantsHarness.release("smart_plants/wizard/preview"));
-  await expect(page.getByLabel("I reviewed and accept this species information")).toHaveCount(0);
+  await expect(page.getByLabel("Use this species")).toHaveCount(0);
   await page.evaluate(() => { window.__smartPlantsHarness.holdNext["smart_plants/wizard/create"] = true; });
   await button(page, "Create plant").click();
   await expect(button(page, "Retry same creation request")).toBeDisabled();
@@ -869,7 +882,7 @@ for (const removed of [false, true]) {
     await button(page, "Replay photo plant").click(); await show(page, "Settings");
     await photo(page, "Add photo");
     await expect(page.getByAltText("Photo of Replay photo plant")).toHaveJSProperty("naturalWidth", 160);
-    if (removed) { await button(page, "Remove photo").click(); await expect(page.getByText("No photo yet.", { exact: true })).toBeVisible(); }
+    if (removed) { await button(page, "Remove photo").click(); await expect(page.getByText("No photo", { exact: true })).toBeVisible(); }
     const current = (await inventory(page))[0]!;
     expect(current.revision).toBe(removed ? 3 : 2);
     const writesBefore = await page.evaluate(() => window.__smartPlantsHarness.requests.filter(r => r.method !== "GET"));
@@ -884,7 +897,7 @@ for (const removed of [false, true]) {
     expect((await inventory(page))[0]).toEqual(current);
     expect(await page.evaluate(() => window.__smartPlantsHarness.requests.filter(r => r.method !== "GET"))).toEqual(writesBefore);
     const requests = await messages(page, "wizard/create"); expect(requests).toHaveLength(2); expect(requests[1]).toEqual(requests[0]);
-    if (removed) await expect(page.getByText("No photo yet.", { exact: true })).toBeVisible();
+    if (removed) await expect(page.getByText("No photo", { exact: true })).toBeVisible();
     else await expect(page.getByAltText("Photo of Replay photo plant")).toHaveJSProperty("naturalWidth", 160);
   });
 }
@@ -934,7 +947,7 @@ for (const withPhoto of [false, true]) {
     await expect(page.getByLabel("Category", { exact: true })).toHaveValue("Unsaved category");
     await backToOverview(page); await button(page, "Background plant").click();
     if (withPhoto) await expect(page.getByAltText("Photo of Background plant")).toHaveJSProperty("naturalWidth", 160);
-    else { await show(page, "Settings"); await expect(page.getByText("No photo yet.", { exact: true })).toBeVisible(); }
+    else { await show(page, "Settings"); await expect(page.getByText("No photo", { exact: true })).toBeVisible(); }
   });
 }
 
@@ -948,7 +961,7 @@ test("native area changes require review of a dirty selection without automatic 
   await button(page, "I reviewed the native area change").click();
   await expect(page.getByRole("combobox", { name: "Home Assistant area", exact: true })).toHaveValue("garden");
   await button(page, "Save area").click();
-  await expect(page.getByText(/Garden · also sets the device area/)).toBeVisible();
+  await expect(page.locator("smart-plants-panel .setrow-d").getByText("Garden", { exact: true })).toBeVisible();
   expect((await messages(page, "plants/set_area"))[0]).toMatchObject({ area_id: "garden", expected_revision: 1 });
 });
 
@@ -1037,14 +1050,14 @@ test("lifecycle and permanent deletion require explicit keyboard-accessible dial
   await expect(dialog).toBeVisible();
   await expect(dialogButton(page, "Cancel")).toBeFocused();
   await page.keyboard.press("Shift+Tab");
-  await expect(dialogButton(page, "Permanently delete plant")).toBeFocused();
+  await expect(dialogButton(page, "Delete")).toBeFocused();
   await page.keyboard.press("Tab"); await expect(dialogButton(page, "Cancel")).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0); await expect(trigger).toBeFocused();
   expect(await messages(page, "plants/delete")).toHaveLength(0);
   await page.keyboard.press("Enter"); await dialogButton(page, "Cancel").click();
   expect(await inventory(page)).toHaveLength(3);
-  await trigger.click(); await dialogButton(page, "Permanently delete plant").click();
+  await trigger.click(); await dialogButton(page, "Delete").click();
   await expect(button(page, "Office Aloe")).toHaveCount(0);
   await expect(button(page, "Garden Fern")).toBeVisible();
   expect(await messages(page, "plants/delete")).toEqual([{ type: ws("plants/delete"), plant_id: id(1), expected_revision: 3 }]);
@@ -1297,10 +1310,10 @@ test("axe full-rule audit and screenshots cover overview, every wizard step, det
   await expect(button(page, "Aloe vera · Aloe vera")).toBeVisible();
   await audit(page, info, "wizard-provider-results"); await screenshot(page, info, "wizard-provider-results");
   await button(page, "Aloe vera · Aloe vera").click();
-  await expect(page.getByLabel("I reviewed and accept this species information")).toBeVisible();
+  await expect(page.getByLabel("Use this species")).toBeVisible();
   await audit(page, info, "wizard-provider-preview"); await screenshot(page, info, "wizard-provider-preview");
   await page.locator("smart-plants-wizard .preview summary", { hasText: "Source details" }).click();
-  await page.getByLabel("I reviewed and accept this species information").click();
+  await page.getByLabel("Use this species").click();
   await audit(page, info, "wizard-provider-attribution-expanded");
   await start(page, "Offline Aloe");
   await page.evaluate(() => { window.__smartPlantsHarness.providerAvailable = false; });

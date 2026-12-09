@@ -87,7 +87,7 @@ test("temperature editor: open, filtered picker, add, save, axe", async ({ page 
   await expect(editor).toBeVisible();
   // The filtered picker offers the temperature sensor but not a moisture one.
   const picker = editor.getByRole("combobox", { name: "Add air temperature sensor", exact: true });
-  const options = await picker.locator("option").allTextContents();
+  const options = await picker.locator("option").evaluateAll(els => els.map(o => (o as HTMLOptionElement).value));
   expect(options.some(o => o.includes("sensor.living_temp"))).toBe(true);
   expect(options.some(o => o.includes("sensor.soil"))).toBe(false);
   await picker.selectOption("sensor.living_temp");
@@ -102,7 +102,7 @@ test("single active editor: switching with unsaved changes prompts", async ({ pa
   await openSensors(page);
   await roleRow(page, "Temperature").locator("button.source-toggle").click();
   const editor = page.locator("smart-plants-panel div#temperature-sources-editor");
-  await editor.getByLabel("Not updating after (seconds, 60–604800)", { exact: true }).fill("3600");
+  await editor.getByLabel("Not updating after (s)", { exact: true }).fill("3600");
   await roleRow(page, "Humidity").locator("button.source-toggle").click();
   const alert = page.locator("smart-plants-panel #detail-panel > div.notice[role='alert']");
   await expect(alert).toBeVisible();

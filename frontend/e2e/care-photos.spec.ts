@@ -11,6 +11,8 @@ type HarnessWindow = { __smartPlantsHarness: CarePhotoHarness };
 const url = "/frontend/e2e/harness.html";
 const harness = (page: Page) => page.evaluate(() => (window as unknown as HarnessWindow).__smartPlantsHarness);
 const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name, exact: typeof name === "string" });
+// The save button of a new entry shares its name with the buttons that open the form.
+const saveButton = (page: Page) => page.locator("smart-plants-panel #care-form .care-actions").getByRole("button", { name: "Log care", exact: true });
 const tab = (page: Page, name: string) => page.getByRole("tab", { name, exact: true });
 // A 2 × 2 PNG, small enough to go up as it is.
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGNk+M/AwMDAxMDAwMDAAAA3cwMB2mTr3QAAAABJRU5ErkJggg==", "base64");
@@ -43,9 +45,9 @@ test("a photo picked in the care form uploads after the entry is saved", async (
   await expect(form.getByText("Add photo", { exact: true })).toBeVisible();
   await addPhoto(page, info);
   await expect(form.getByRole("list", { name: "Photos for this entry" }).getByRole("img", { name: "Photo 1, not uploaded yet" })).toBeVisible();
-  await expect(form.getByRole("status").filter({ hasText: "1 photo uploads after the entry is saved." })).toBeVisible();
+  await expect(form.getByRole("status").filter({ hasText: "1 photo is uploaded on save." })).toBeVisible();
   await audit(page, info, "care-form-photo");
-  await button(page, "Record care").click();
+  await saveButton(page).click();
   // The overlay closes onto the new entry and says what was saved.
   await expect(form).toHaveCount(0);
   await expect(page.locator("smart-plants-panel .care-history .care-announce")).toHaveText("Watering saved with 1 photo.");
@@ -86,7 +88,7 @@ test("a photo shows a seedling while it is prepared and a vine while it uploads"
   await expect(list.getByRole("img", { name: "Photo 1, not uploaded yet" })).toBeVisible();
   await expect(form.locator(".photo-previews li.preparing")).toHaveCount(0);
   await holdUpload(page);
-  await button(page, "Record care").click();
+  await saveButton(page).click();
   await expect(list.getByRole("img", { name: "Photo 1, uploading, 50%" })).toBeVisible();
   await expect(form.getByRole("status").filter({ hasText: "Uploading photo 1 of 1, 50%" })).toBeVisible();
   await expect(form.locator(".photo-previews .vine")).toBeVisible();
@@ -136,7 +138,7 @@ test("a note can be only a photo", async ({ page }, info) => {
   await addPhoto(page, info);
   await expect(form.getByRole("textbox", { name: "Note (optional with a photo)" })).toBeVisible();
   await audit(page, info, "photo-note-form");
-  await button(page, "Record care").click();
+  await saveButton(page).click();
   await expect(page.locator("smart-plants-panel .care-history .care-announce")).toHaveText("Note saved with 1 photo.");
   const posts = (await harness(page)).requests.filter(r => r.method === "POST");
   expect(posts.map(r => r.path)).toEqual([expect.stringMatching(/\/care\/photos$/)]);

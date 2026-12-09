@@ -61,7 +61,7 @@ test("German inventory, detail tabs and sensors use the German catalog", async (
   await expect(page.getByText("Noch keine Pflege erfasst.")).toBeVisible();
   await button(page, "Pflege eintragen").last().click();
   await expect(page.getByRole("combobox", { name: "Pflegeart" })).toContainText("Gießen");
-  await expect(page.locator("smart-plants-panel #care-form").getByRole("button", { name: "Pflege erfassen" })).toBeVisible();
+  await expect(page.locator("smart-plants-panel #care-form").getByRole("button", { name: "Pflege eintragen", exact: true })).toBeVisible();
   await audit(page, info, "german-care");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog", { name: "Pflege eintragen" })).toHaveCount(0);
@@ -93,7 +93,7 @@ test("German diagnostics format thresholds and composite health", async ({ page 
   await temperature.getByRole("button", { name: "Schwellenwerte bearbeiten" }).click();
   const editor = page.getByRole("group", { name: "Schwellenwerte für Temperaturstress" });
   await editor.getByLabel("Kälte-Auslöser (°C)").fill("10.5");
-  await expect(editor).toContainText("Standard 10 °C · wirksam 10,5 °C");
+  await expect(editor).toContainText("Standard 10 °C");
   await editor.getByLabel("Kälte-Auslöser (°C)").fill("30");
   await editor.getByRole("button", { name: "Schwellenwerte speichern" }).click();
   await expect(editor.getByRole("alert")).toContainText("Prüfe die Werte: Sie müssen von Kälte-Auslöser über Kälte-Aufhebung");
@@ -107,8 +107,7 @@ test("German add-plant wizard keeps every step accessible", async ({ page }, inf
   await page.getByLabel("Pflanzenname", { exact: true }).fill("Basilikum");
   await page.getByLabel("Bereich", { exact: true }).selectOption("office");
   await page.getByLabel("Standort", { exact: true }).selectOption("indoor");
-  await page.locator("smart-plants-wizard").getByText("Was der Standort ändert", { exact: true }).click();
-  await expect(page.locator("smart-plants-wizard").getByText(/^Der Standort entscheidet auch/)).toBeVisible();
+  await expect(page.locator("smart-plants-wizard").getByText("Nur der Name ist nötig.", { exact: true })).toBeVisible();
   await audit(page, info, "german-wizard-plant");
   await button(page, "Weiter").click();
   await expect(page.getByRole("heading", { name: "Vorschläge aus Office", exact: true })).toBeVisible();

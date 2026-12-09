@@ -71,14 +71,14 @@ describe("three-step creation wizard", () => {
     expect(button(root(el), "Skip for now")).toBeDefined();
     await click(el, "Skip for now");
     expect(heading(el)).toBe("Check and create");
-    expect(text(el)).toContain("Without a soil moisture sensor there are no watering alerts.");
+    expect(text(el)).toContain("No watering alerts without a soil moisture sensor.");
     expect(h.calls.map(c => c.type)).toEqual(["smart_plants/wizard/start"]);
     await click(el, "Create plant");
     expect(h.calls.at(-1)).toEqual({ type: "smart_plants/wizard/create", draft_id: draft.draft_id, draft_token: draft.draft_token, expected_revision: 0, confirmed: true, name: "My Aloe", acquired_at: null, area_id: null, placement: null, category: null, tags: [], moisture: { sources: [], primary_entity_id: null, aggregation: "primary", stale_after_seconds: 86400, threshold_overrides: { min: null, target: null, max: null } }, species: null });
     expect(created).toHaveBeenCalledOnce();
     expect(text(el)).toContain(`${sample.name} is ready`);
-    expect(text(el)).toContain("The plant is now a device in Home Assistant.");
-    expect(text(el)).toContain("Get a message when it needs water, or a daily report for all your plants.");
+    expect(text(el)).toContain("It's now a device in Home Assistant.");
+    expect(text(el)).toContain("Get a message when it needs water.");
     expect(root(el).activeElement?.tagName).toBe("H2");
     expect(text(el)).not.toContain(draft.draft_token);
     // The notification setup is a real button that names the new plant.
@@ -171,7 +171,7 @@ describe("three-step creation wizard", () => {
     await toReview(el, "Aloe");
     await open(el, "species"); await fill(el, "Ideal", "10");
     await click(el, "Create plant");
-    expect(text(el)).toContain("Check the watering targets");
+    expect(text(el)).toContain("Use whole numbers from 1 to 99");
     expect(h.calls.map(c => c.type)).toEqual(["smart_plants/wizard/start"]);
     await click(el, "Reset to defaults"); await click(el, "Create plant");
     expect(h.calls.at(-1)).toMatchObject({ type: "smart_plants/wizard/create", moisture: { threshold_overrides: { min: null, target: null, max: null } } });
@@ -184,7 +184,7 @@ describe("three-step creation wizard", () => {
     expect(text(el)).toContain("min 20% · target — · max 60%"); expect(text(el)).toContain("not supplied by the species"); expect(text(el)).not.toContain("Proposed changes");
     expect(h.calls.find(c => c.type === "smart_plants/wizard/preview")).toEqual({ type: "smart_plants/wizard/preview", draft_id: draft.draft_id, draft_token: draft.draft_token, expected_revision: 0, provider: "openplantbook", provider_ref: "aloe", locale: "en" });
     await click(el, "Create plant");
-    expect(text(el)).toContain("Review and explicitly accept the selected species");
+    expect(text(el)).toContain("Confirm the species or remove it.");
     expect(h.calls.filter(c => c.type === "smart_plants/wizard/create")).toHaveLength(0);
     const accept = root(el).querySelector<HTMLInputElement>('input[type="checkbox"]')!; accept.checked = true; accept.dispatchEvent(new Event("change")); await settle(el);
     expect((field(root(el), "Needs water below") as HTMLInputElement).value).toBe("20");
@@ -284,7 +284,7 @@ describe("three-step creation wizard", () => {
     const el = await mount(h.hass); await toReview(el, "Aloe"); await open(el, "species");
     await fill(el, "Search OpenPlantBook", "Aloe"); await click(el, "Search"); await click(el, "Aloe · Aloe vera");
     const accept = root(el).querySelector<HTMLInputElement>('input[type="checkbox"]')!; accept.checked = true; accept.dispatchEvent(new Event("change")); await settle(el);
-    await click(el, "Create plant"); expect(text(el)).toContain("Check the watering targets");
+    await click(el, "Create plant"); expect(text(el)).toContain("Use whole numbers from 1 to 99");
     await fill(el, "Ideal", "50"); await click(el, "Create plant");
     expect(h.calls.at(-1)).toMatchObject({ moisture: { threshold_overrides: { min: null, target: 50, max: null } } });
   });

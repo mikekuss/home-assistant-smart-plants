@@ -212,7 +212,7 @@ describe("card", () => {
       // Problem sensors are unavailable without a reading.
       "binary_sensor.office_aloe_temperature_stress": null, "binary_sensor.office_aloe_low_light": null, "binary_sensor.office_aloe_low_battery": null };
     const user = await mount(cardHass(empty));
-    expect(deepText(user)).toContain("No sensors assigned yet");
+    expect(deepText(user)).toContain("No sensors");
     expect($(user, ".empty-box button")).toBeNull();
     expect($(user, ".last")).toBeNull();
     document.body.replaceChildren();
@@ -233,7 +233,7 @@ describe("card", () => {
     const all = deepText(content);
     expect(all).toContain("No recent data");
     expect(all).toContain("Soil moisture: sensor is not reporting");
-    expect(all).not.toContain("No sensors assigned yet");
+    expect(all).not.toContain("No sensors");
     // The band and the last watering are not reported while the sensors are unavailable.
     expect(all).not.toContain("Target");
     expect($(content, ".last")).toBeNull();

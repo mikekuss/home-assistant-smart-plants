@@ -27,7 +27,7 @@ import type { CropApplyDetail } from "./components/sp-photo-crop.js";
 import { sameCrop } from "./crop-geometry.js";
 import type { PhotoCrop } from "./crop-geometry.js";
 import type { CarePhotoResult } from "./api.js";
-import { infoTip, skeletonStyles, themeFallbacks } from "./components/shared-styles.js";
+import { skeletonStyles, themeFallbacks } from "./components/shared-styles.js";
 import { isDefined } from "./ha-elements.js";
 import { chipText } from "./overview-model.js";
 import { READING_ROLES, ROLE_META, formatValue, isReadingRole, readingLabel, relativeTime } from "./status.js";
@@ -254,7 +254,7 @@ function stored(key: string): string | null { try { return localStorage.getItem(
 function store(key: string, value: string): void { try { localStorage.setItem(key, value); } catch { /* not persisted */ } }
 
 export class SmartPlantsPanel extends LitElement {
-  static styles = [themeFallbacks, skeletonStyles, styles, plantStyles, carePlanStyles, infoTip, carePhotoStyles];
+  static styles = [themeFallbacks, skeletonStyles, styles, plantStyles, carePlanStyles, carePhotoStyles];
   // The bundle this document is running, taken from the URL it was loaded from.
   static bundleVersion: string | null = loadedBundleVersion(import.meta.url);
   @property({ attribute: false }) public hass?: HomeAssistantLike;
@@ -1836,7 +1836,6 @@ export class SmartPlantsPanel extends LitElement {
     const status = this._photoStatus || [
       preparing ? l.tn(preparing, "care_photos.preparing_one", "care_photos.preparing_other") : "",
       waiting && ready ? l.tn(ready, "care_photos.after_save_one", "care_photos.after_save_other") : "",
-      waiting && this._careRemoved.size ? l.t("care_photos.removed_on_save") : "",
     ].filter(Boolean).join(" ");
     const saved = !!status && status === this._photoSavedText;
     return html`<p class=${saved ? "small photo-status saved" : "small photo-status"} role="status">${saved ? html`<ha-icon aria-hidden="true" icon="mdi:leaf"></ha-icon>` : nothing}${status}</p>
@@ -2291,7 +2290,7 @@ export class SmartPlantsPanel extends LitElement {
       <h2 slot="heading" id="care-form-heading" tabindex="-1">${heading}</h2>
       ${saved ? html`<p class="care-saved"><ha-icon aria-hidden="true" icon="mdi:check-circle-outline"></ha-icon>${l.t("care_form.saved")}</p>` : html`<fieldset ?disabled=${formLocked} aria-busy=${this._formBusy ? "true" : "false"}>
         <legend class="sr-only">${heading}</legend>
-        ${formTask ? html`<p class="care-note"><ha-icon aria-hidden="true" .icon=${"mdi:check-circle-outline"}></ha-icon><span>${l.t("care_plan.form_marks_done", { name: taskName(l, formTask) })}</span></p>`
+        ${formTask ? nothing
           : kindLocked ? html`<p class="care-kind"><span class="small muted">${l.t("care.type")}</span><span>${this._eventTitle(plant, { ...editedEvent!, kind: this._careKind })}</span></p>`
           : html`<label>${l.t("care.type")}<select aria-label=${l.t("care.type")} .value=${this._careKind} @change=${(e: Event) => { this._careKind = (e.target as HTMLSelectElement).value as CareEvent["kind"]; this._careFields = {}; }}>${CARE_KINDS.map(kind => html`<option value=${kind} ?selected=${kind === this._careKind}>${kindLabel(kind)}</option>`)}</select></label>`}
         ${alsoCompletes ? html`<p class="small care-note"><ha-icon aria-hidden="true" .icon=${"mdi:check-circle-outline"}></ha-icon><span>${l.t("care_plan.form_also_marks", { name: taskName(l, alsoCompletes) })}</span></p>` : nothing}
@@ -2856,7 +2855,7 @@ export class SmartPlantsPanel extends LitElement {
         : this._imageError ? html`<span class="error-text" role="alert">${l.t("photo.load_failed", { error: this._imageError })}</span> <button type="button" class="btn text sm" @click=${() => { this._clearImage(); this._syncImage(); }}>${l.t("photo.retry")}</button>`
           : l.t("photo.stored", { type: plant.image.content_type, width: plant.image.width, height: plant.image.height })
       : l.t("photo.none");
-    return html`<div class="setrow"><div><div class="setrow-h">${l.t("settings.photo")}</div><div class="setrow-d">${status}</div><div class="setrow-d">${l.t("photo.hint")}</div></div>
+    return html`<div class="setrow"><div><div class="setrow-h">${l.t("settings.photo")}</div><div class="setrow-d">${status}</div></div>
       <div class="row">
         <label class="btn text sm">${plant.image ? l.t("photo.replace") : l.t("photo.upload")}<input class="file-input" type="file" accept=${imageAccept()} ?disabled=${disabled} @change=${(e: Event) => { const input = e.target as HTMLInputElement; const file = input.files?.[0]; input.value = ""; if (file) void this._uploadImage(plant, file); }}></label>
         ${plant.image ? html`<button type="button" class="btn text sm" ?disabled=${disabled} @click=${() => { if (this.hass) { const hass = this.hass; void this._mutate(() => api.deleteImage(hass, plant.id, plant.revision)); } }}>${l.t("photo.remove")}</button>` : nothing}
@@ -2922,8 +2921,7 @@ export class SmartPlantsPanel extends LitElement {
     // While winter values apply, the problem sensors report the winter limits,
     // so the values listed here are those; Edit thresholds changes the normal ones.
     const winterNow = !!this._overview[plant.id]?.winter?.active;
-    return html`<p class="small muted">${l.t("other_targets.intro")}</p>
-      ${winterNow ? html`<p class="notice winter-in-use" role="note">${l.t("winter.other_targets_active")}</p>` : nothing}
+    return html`${winterNow ? html`<p class="notice winter-in-use" role="note">${l.t("winter.other_targets_active")}</p>` : nothing}
       ${pending ? html`<p class="notice threshold-switch-alert" role="alert">${l.t("section.advanced_diagnostics_switch_prompt", { current: currentLabel, pending: pendingLabel })}
         <button type="button" class="primary" @click=${() => this._confirmDiscardAndSwitch()}>${l.t("section.advanced_diagnostics_switch_discard")}</button>
         <button type="button" @click=${() => { this._pendingThresholdSwitch = null; }}>${l.t("section.advanced_diagnostics_switch_keep")}</button>
@@ -3013,15 +3011,14 @@ export class SmartPlantsPanel extends LitElement {
     if (!edits) return nothing;
     const l = this._l;
     const inherited = this._inheritedThresholds(spec, plant);
-    const effective = (key: string) => { const raw = edits[key]!.trim(); const n = Number(raw); return raw === "" ? l.number(inherited.values[key]!) : Number.isFinite(n) ? l.number(n) : raw; };
-    const field = (key: string) => html`<label>${l.t(spec.labels[key]!, { unit: spec.unit })}<input type="number" step=${spec.step} min=${spec.min} max=${spec.max} inputmode="decimal" .value=${edits[key]} @input=${(e: Event) => this._editThreshold({ [key]: (e.target as HTMLInputElement).value })}></label><small>${l.t(inherited.species.has(key) ? "threshold.species_default_effective" : "threshold.default_effective", { default: l.number(inherited.values[key]!), effective: effective(key), unit: spec.unit })}</small><button type="button" @click=${() => this._editThreshold({ [key]: "" })}>${l.t("threshold.inherit")}</button>`;
+    const field = (key: string) => html`<label>${l.t(spec.labels[key]!, { unit: spec.unit })}<input type="number" step=${spec.step} min=${spec.min} max=${spec.max} inputmode="decimal" .value=${edits[key]} @input=${(e: Event) => this._editThreshold({ [key]: (e.target as HTMLInputElement).value })}></label><small>${l.t(inherited.species.has(key) ? "threshold.species_default_effective" : "threshold.default_effective", { default: l.number(inherited.values[key]!), unit: spec.unit })}</small><button type="button" @click=${() => this._editThreshold({ [key]: "" })}>${l.t("threshold.inherit")}</button>`;
     return html`<div id=${`${spec.problemRole}-editor`} class="threshold-editor" role="group" aria-label=${l.t("threshold.group_label", { label: l.t(`problem_phrase.${spec.problemRole}`) })}>
-      <p>${l.t(`threshold_intro.${spec.problemRole}`)}</p>
+      <p>${l.t(spec.problemRole === "low_light" ? "threshold.intro_light" : "threshold.intro")}</p>
       <fieldset ?disabled=${this._formBusy || this._blocked || !!this._conflict}>
         <div class="grid">${spec.keys.map(k => html`<div>${field(k)}</div>`)}</div>
         ${this._thresholdError ? html`<p class="error" role="alert">${this._thresholdError}</p>` : nothing}
         <div class="actions">
-          <button type="button" @click=${() => this._editThreshold(Object.fromEntries(spec.keys.map(k => [k, ""])))}>${l.t(inherited.species.size ? "threshold.inherit_all_species" : "threshold.inherit_all")}</button>
+          <button type="button" @click=${() => this._editThreshold(Object.fromEntries(spec.keys.map(k => [k, ""])))}>${l.t("threshold.inherit_all")}</button>
           <button type="button" @click=${() => { this._thresholdRole = null; this._thresholdEdits = null; this._thresholdBaseline = null; this._thresholdError = ""; this._pendingThresholdSwitch = null; }}>${l.t("common.cancel")}</button>
           <button type="button" class="primary" @click=${() => void this._saveThresholds(spec, plant)}>${l.t("threshold.save")}</button>
         </div>
@@ -3248,8 +3245,7 @@ export class SmartPlantsPanel extends LitElement {
   private _renderCombine(plant: PlantRecord) {
     const l = this._l; const disabled = this._formBusy || this._blocked || !!this._conflict;
     const edit = this._edits; const moistureOpen = this._moistureMode === "combine";
-    return html`<p class="small muted">${l.t("combine.intro")}</p>
-      <dl class="sensors">
+    return html`<dl class="sensors">
         <dt>${readingLabel(l, "moisture")}</dt><dd>${this._sourceSummary(plant, "moisture")}
           <button class="source-toggle btn text sm" type="button" aria-expanded=${moistureOpen ? "true" : "false"} aria-controls="moisture-sources-editor" aria-label=${moistureOpen ? l.t("common.cancel") : l.t("combine.edit_label", { role: readingPhrase(l, "moisture") })} ?disabled=${disabled || !edit?.moisture} @click=${() => { if (moistureOpen) this._closeMoistureEditor(); else this._moistureMode = "combine"; }}>${moistureOpen ? l.t("common.cancel") : l.t("sensors.edit")}</button>
           ${moistureOpen && edit?.moisture ? html`<div id="moisture-sources-editor" class="editor"><fieldset ?disabled=${disabled}>${moistureEditor(l, edit.moisture, this._defaults(plant), this._entities, this._states, this._allSensors, v => this._allSensors = v, v => this._edit({ moisture: v }), "combine")}
@@ -3788,7 +3784,7 @@ export class SmartPlantsPanel extends LitElement {
           ${readings.length ? html`<button type="button" class="btn text sm" @click=${() => this._openSection("sensors")}>${l.t("readings.manage")}</button>` : nothing}</div>
           ${readings.length ? html`<ul class="list">${readings.map(([role, reading]) => renderReadingRow(l, role, reading, this._states))}</ul>`
             : !o && this._overviewError ? html`<p class="card-b muted">${l.t("readings.unavailable")}</p>`
-            : html`<div class="card-b"><div class="empty-box"><span>${o?.status === "paused" ? l.t("readings.paused") : l.t("readings.empty")}</span><button type="button" class="btn tonal sm" @click=${() => this._openSection("sensors")}>${l.t("readings.assign")}</button></div></div>`}
+            : html`<div class="card-b"><div class="empty-box"><span>${o?.status === "paused" ? l.t("detail.reason_paused") : l.t("readings.empty")}</span><button type="button" class="btn tonal sm" @click=${() => this._openSection("sensors")}>${l.t("readings.assign")}</button></div></div>`}
         </section>
         ${this._renderHistory(plant)}
         <section class="sp-card" aria-labelledby="recent-heading"><div class="card-h"><h3 id="recent-heading">${l.t("recent.heading")}</h3>
@@ -3829,7 +3825,7 @@ export class SmartPlantsPanel extends LitElement {
     const notify = device ? html`<div class="row"><button type="button" class="btn text sm" @click=${(e: Event) => this._openNotifications(e.currentTarget as HTMLElement)}><ha-icon aria-hidden="true" icon="mdi:bell-outline"></ha-icon>${l.t("automations.notifications")}</button></div>` : nothing;
     return html`<section class="sp-card" aria-labelledby="automations-heading"><div class="card-h"><h3 id="automations-heading">${l.t("automations.heading")}</h3></div>
       ${listed ? html`${this._renderAutomationGroup("plant", related.plant)}${this._renderAutomationGroup("allPlants", related.allPlants)}
-        <div class="card-b rel-foot"><p class="small muted">${l.t("automations.not_listed")}</p>${links}${notify}</div>`
+        <div class="card-b rel-foot">${links}${notify}</div>`
         : html`<div class="card-b"><p class="small muted">${l.t("automations.body")}</p>${links}${notify}</div>`}</section>`;
   }
   private _renderAutomationGroup(group: keyof RelatedAutomations, rows: readonly AutomationRow[]) {
@@ -3890,13 +3886,15 @@ export class SmartPlantsPanel extends LitElement {
     const defaults = this._defaults(plant);
     const fromSpecies = m ? keys.some(k => m.threshold_defaults[k].source === "provider") : false;
     const custom = m ? keys.some(k => m.threshold_overrides[k] !== null) : false;
-    const targetLine = custom ? l.t(fromSpecies ? "targets.custom_species" : "targets.custom_defaults") : l.t(fromSpecies ? "targets.from_species" : "targets.from_defaults");
+    // Each field already says whether it holds the default or your own value,
+    // so the card only adds where unchanged values come from.
+    const targetLine = fromSpecies && !custom ? l.t("targets.from_species") : "";
     const targetLabels: Record<typeof keys[number], MessageKey> = { min: "targets.needs_water", target: "targets.ideal", max: "targets.too_wet" };
     const lifecycleActive = plant.lifecycle_state === "active";
     return html`<section class="sp-card" aria-labelledby="plant-settings-heading"><div class="card-h"><h3 id="plant-settings-heading">${l.t("settings.plant_heading")}</h3></div>
         ${this._settingRow("name", l.t("settings.name"), plant.name, l.t("settings.rename"), () => html`<fieldset ?disabled=${disabled}>${textField(l.t("detail.name"), edit.name, v => this._edit({ name: v }))}
           <div class="actions"><button type="button" @click=${() => { this._edit({ name: plant.name }); this._closeSetting("name"); }}>${l.t("common.cancel")}</button>${this._saveButton("identity", l.t("settings.save_name"))}</div></fieldset>`)}
-        ${this._settingRow("area", l.t("settings.area"), l.t("settings.area_value", { area: this._areaName(device?.area_id ?? "") }), l.t("settings.change_area"), () => html`
+        ${this._settingRow("area", l.t("settings.area"), this._areaName(device?.area_id ?? ""), l.t("settings.change_area"), () => html`
           ${this._areaReview ? html`<p class="notice">${l.t("detail.area_review")}</p><div class="row"><button type="button" @click=${() => this._areaReview = false}>${l.t("detail.area_reviewed")}</button><button type="button" @click=${() => { this._edit({ area: this._baseArea }); this._areaReview = false; }}>${l.t("detail.area_use_current")}</button></div>` : nothing}
           ${areaPicker}<div class="actions"><button type="button" ?disabled=${disabled} @click=${() => { this._edit({ area: this._baseArea }); this._closeSetting("area"); }}>${l.t("common.cancel")}</button><button type="button" class="primary" ?disabled=${disabled || !!this._registryError || this._areaReview} @click=${() => void this._save("area")}>${l.t("detail.save_area")}</button></div>`, this._areaReview)}
         ${this._renderPhotoRow(plant)}
@@ -3908,7 +3906,7 @@ export class SmartPlantsPanel extends LitElement {
             : html`${textField(l.t("species.search"), this._query, v => { this._query = v; this._providerRequest++; this._results = []; this._preview = null; }, "text", SPECIES_QUERY_MAX)}<div class="actions"><button type="button" @click=${() => void this._searchSpecies()}>${l.t("species.search")}</button></div><ul class="result-list">${this._results.map(r => html`<li><button type="button" @click=${() => void this._previewSpecies(r)}>${r.common_name ?? r.latin_name} · ${r.latin_name}</button><small>${r.attribution}</small></li>`)}</ul><button type="button" @click=${() => { this._provider = "manual"; this._providerRequest++; this._preview = null; }}>${l.t("common.continue_manually")}</button>`}</fieldset>`)}
       </section>
       <section class="sp-card" aria-labelledby="targets-heading"><div class="card-h"><h3 id="targets-heading">${l.t("targets.heading")}</h3></div>
-        <div class="card-b">${m && edit.moisture ? html`<p class="small muted">${targetLine}</p>
+        <div class="card-b">${m && edit.moisture ? html`${targetLine ? html`<p class="small muted">${targetLine}</p>` : nothing}
           <fieldset ?disabled=${disabled}><div class="thr">${keys.map(k => {
             const override = edit.moisture!.threshold_overrides[k];
             return html`<div><label>${l.t(targetLabels[k])}<span class="field-suffix"><input type="number" min="1" max="99" step="1" inputmode="numeric" aria-label=${l.t(targetLabels[k])} .value=${override === null ? "" : String(override)} placeholder=${String(defaults[k])}
@@ -3925,7 +3923,7 @@ export class SmartPlantsPanel extends LitElement {
           ${wateringDetectionEditor(l, edit.wateringDetection, edit.placement, v => this._edit({ wateringDetection: v }))}
           <label>${l.t("detail.acquired")}<input type="date" .value=${edit.acquired.slice(0, 10)} @input=${(e: Event) => this._edit({ acquired: (e.target as HTMLInputElement).value })}></label>
           <div class="actions">${this._saveButton("identity", l.t("more_details.save_identity"))}</div></fieldset>
-        <fieldset ?disabled=${disabled}>${textField(l.t("taxonomy.category"), edit.category, v => this._edit({ category: v }), "text", 60)}${textField(l.t("taxonomy.tags"), edit.tagText, v => this._edit({ tagText: v }), "text", 2000)}<p class="small muted">${l.t("taxonomy.hint")}</p>
+        <fieldset ?disabled=${disabled}>${textField(l.t("taxonomy.category"), edit.category, v => this._edit({ category: v }), "text", 60)}${textField(l.t("taxonomy.tags"), edit.tagText, v => this._edit({ tagText: v }), "text", 2000)}
           <div class="actions">${this._saveButton("taxonomy", l.t("taxonomy.save"))}</div></fieldset>`)}
       <section class="sp-card" aria-labelledby="manage-heading"><div class="card-h"><h3 id="manage-heading">${l.t("manage.heading")}</h3></div>
         <div class="setrow"><div><div class="setrow-h">${lifecycleActive ? l.t("manage.pause") : l.t("manage.resume")}</div><div class="setrow-d">${lifecycleActive ? l.t("manage.pause_hint") : l.t("manage.resume_hint")}</div></div>

@@ -60,7 +60,7 @@ test("adds winter values from the dormant storage hint and shows the active chip
   await chip.click();
   await expect(chip).toHaveAttribute("aria-expanded", "true");
   const box = header(page).locator("#winter-box");
-  await expect(box).toContainText("Winter values apply while the placement is dormant storage.");
+  await expect(box).toContainText("Winter values apply in dormant storage:");
   await expect(box).toContainText("Temperature 0–35 °C instead of 10–35 °C");
   await expect(header(page).locator(".keyreads .winter-range")).toHaveAttribute("title", "Winter value. Normally 10–30 °C.");
   await audit(page, info, "winter-header");

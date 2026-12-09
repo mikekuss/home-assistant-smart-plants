@@ -13,14 +13,14 @@
     "step": {
       "user": {
         "title": "Smart Plants einrichten",
-        "description": "OpenPlantBook ist optional und wird direkt über seine API angebunden. Du benötigst ein OpenPlantBook-Konto und Client-Zugangsdaten. [OpenPlantBook-API-Zugangsdaten abrufen]({openplantbook_credentials_url}). Die separate Home-Assistant-OpenPlantBook-Integration muss nicht installiert werden. Die manuelle Pflanzenverwaltung funktioniert ohne Zugangsdaten.",
+        "description": "OpenPlantBook ist optional und braucht API-Zugangsdaten. [OpenPlantBook-API-Zugangsdaten abrufen]({openplantbook_credentials_url})",
         "data": {
           "openplantbook_enabled": "OpenPlantBook verwenden",
           "openplantbook_client_id": "OpenPlantBook Client-ID",
           "openplantbook_client_secret": "OpenPlantBook Client-Secret"
         },
         "data_description": {
-          "openplantbook_enabled": "Sucht die Art einer Pflanze in OpenPlantBook und übernimmt ihren Feuchtebereich. Smart Plants funktioniert auch ohne.",
+          "openplantbook_enabled": "Sucht die Art einer Pflanze und übernimmt ihren Feuchtebereich.",
           "openplantbook_client_id": "Die Client-ID deiner OpenPlantBook-API-Zugangsdaten.",
           "openplantbook_client_secret": "Das Client-Secret, das zur Client-ID gehört."
         }
@@ -34,7 +34,7 @@
           "openplantbook_client_secret": "OpenPlantBook Client-Secret"
         },
         "data_description": {
-          "openplantbook_enabled": "Sucht die Art einer Pflanze in OpenPlantBook und übernimmt ihren Feuchtebereich. Smart Plants funktioniert auch ohne.",
+          "openplantbook_enabled": "Sucht die Art einer Pflanze und übernimmt ihren Feuchtebereich.",
           "openplantbook_client_id": "Die Client-ID deiner OpenPlantBook-API-Zugangsdaten.",
           "openplantbook_client_secret": "Das Client-Secret, das zur Client-ID gehört."
         }
@@ -59,13 +59,13 @@
           "openplantbook_client_secret": "OpenPlantBook Client-Secret"
         },
         "data_description": {
-          "preserve_inventory_on_removal": "Ist diese Option aus, löscht das Entfernen der Integration Smart Plants auch alle Pflanzen, ihren Pflegeverlauf und ihre Fotos endgültig. Schalte sie vor dem Entfernen ein, wenn du die Integration vielleicht wieder installierst.",
-          "forecast_refresh_minutes": "Wie oft Smart Plants die Vorhersage einer Wetter-Entität abruft, die eine Aufgabe mit Wettervorhersage beobachtet, zwischen 15 und 180 Minuten. Ändert sich die Wetter-Entität, wird die Vorhersage zusätzlich erneut abgerufen, höchstens alle 5 Minuten.",
-          "openplantbook_enabled": "Sucht die Art einer Pflanze in OpenPlantBook und übernimmt ihren Feuchtebereich. Smart Plants funktioniert auch ohne.",
+          "preserve_inventory_on_removal": "Ist die Option aus, löscht das Entfernen der Integration alle Pflanzen, Pflegeverläufe und Fotos.",
+          "forecast_refresh_minutes": "Wie oft Pflegeaufgaben mit Wettervorhersage sie abrufen.",
+          "openplantbook_enabled": "Sucht die Art einer Pflanze und übernimmt ihren Feuchtebereich.",
           "openplantbook_client_id": "Die Client-ID deiner OpenPlantBook-API-Zugangsdaten.",
-          "openplantbook_client_secret": "Das Client-Secret, das zur Client-ID gehört. Das gespeicherte Secret wird nie angezeigt; lass das Feld leer, um es zu behalten."
+          "openplantbook_client_secret": "Lass das Feld leer, um das gespeicherte Secret zu behalten."
         },
-        "description": "OpenPlantBook-API-Zugangsdaten sind optional. Erstelle ein Konto und Client-Zugangsdaten. [OpenPlantBook-API-Zugangsdaten abrufen]({openplantbook_credentials_url}). Smart Plants verbindet sich direkt; die separate Home-Assistant-OpenPlantBook-Integration ist nicht erforderlich. Anbieterfehler deaktivieren nie das lokale Inventar."
+        "description": "OpenPlantBook ist optional und braucht API-Zugangsdaten. [OpenPlantBook-API-Zugangsdaten abrufen]({openplantbook_credentials_url})"
       }
     }
   },
@@ -771,11 +771,11 @@
   "services": {
     "log_care": {
       "name": "Pflege eintragen",
-      "description": "Trägt Pflege für Smart-Plants-Pflanzen ein oder markiert Pflegeaufgaben als erledigt. Mit einer Pflanze oder einer ihrer Entitäten als Ziel wird Pflege für die Pflanze eingetragen, mit der Entität einer Pflegeaufgabe wird diese Aufgabe als erledigt markiert. Ein eingetragenes Gießen schaltet Braucht Wasser und Zu nass außerdem 24 Stunden lang aus.",
+      "description": "Trägt Pflege für eine Pflanze ein oder markiert eine Pflegeaufgabe als erledigt.",
       "fields": {
         "kind": {
           "name": "Pflegeart",
-          "description": "Was gemacht wurde. Erforderlich, wenn du eine Pflanze oder eine ihrer Entitäten auswählst. Bei einer Pflegeaufgabe kann das Feld leer bleiben; wenn gesetzt, muss es zur Aufgabe passen."
+          "description": "Was gemacht wurde. Bei Pflegeaufgaben optional."
         },
         "occurred_at": {
           "name": "Zeitpunkt",
@@ -783,17 +783,17 @@
         },
         "note": {
           "name": "Notiz",
-          "description": "Optionale Notiz mit bis zu 500 Zeichen. Für die Pflegeart Notiz erforderlich."
+          "description": "Für die Pflegeart Notiz erforderlich."
         }
       }
     },
     "skip_care_task": {
       "name": "Pflegeaufgabe überspringen",
-      "description": "Überspringt die aktuelle Fälligkeit von Smart-Plants-Pflegeaufgaben. Die Aufgabe wird zum nächsten geplanten Termin wieder fällig. Pflegeaufgaben, die sich nach einem Messwert richten, können nicht übersprungen werden."
+      "description": "Überspringt die aktuelle Fälligkeit einer Pflegeaufgabe."
     },
     "snooze": {
       "name": "Hinweise stummschalten",
-      "description": "Schaltet die Hinweise von Smart-Plants-Pflanzen stumm, zum Beispiel während eines Urlaubs. Die Entitäten behalten ihren echten Zustand; ihr Attribut Stummgeschaltet wird aktiv, damit Automatisierungen still bleiben können. Erneutes Stummschalten ersetzt das Ende. Mit der Entität Alle Pflanzen als Ziel werden alle aktiven Pflanzen stummgeschaltet; eine Pflanze, die schon länger stummgeschaltet ist, behält ihr Ende. Die Stummschaltung endet von selbst.",
+      "description": "Schaltet die Hinweise von Pflanzen stumm, etwa im Urlaub. Mit Alle Pflanzen als Ziel werden alle Pflanzen stummgeschaltet.",
       "fields": {
         "duration": {
           "name": "Dauer",
@@ -819,11 +819,11 @@
         },
         "include_snoozed": {
           "name": "Stummgeschaltete Pflanzen einbeziehen",
-          "description": "Auch Pflanzen auflisten, deren Hinweise stummgeschaltet sind, mit dem Vermerk stummgeschaltet."
+          "description": "Auch stummgeschaltete Pflanzen aufführen."
         },
         "language": {
           "name": "Sprache",
-          "description": "Sprache von Titel und Nachricht. Unterstützt werden Englisch, Deutsch und Italienisch; andere Sprachen ergeben Englisch. Ohne Sprache nutzt der Bericht die Systemsprache."
+          "description": "Sprache von Titel und Nachricht. Standard ist die Systemsprache."
         }
       }
     }
@@ -947,7 +947,7 @@
   "triggers": {
     "needs_water": {
       "name": "Pflanze braucht Wasser",
-      "description": "Löst aus, wenn eine oder mehrere Pflanzen Wasser brauchen. Stummgeschaltete Pflanzen lösen aus, wenn die Stummschaltung endet. Ohne Ziel gilt es für alle Pflanzen.",
+      "description": "Löst aus, wenn eine Pflanze Wasser braucht.",
       "fields": {
         "behavior": {
           "name": "Auslösen, wenn"

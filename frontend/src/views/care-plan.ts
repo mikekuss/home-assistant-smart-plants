@@ -47,8 +47,7 @@ export function renderCarePlan(ctx: CarePlanContext): TemplateResult {
       ? html`<ul class="list task-list" aria-label=${l.t("care_plan.tasks_label")}>${tasks.map(task => taskRow(ctx, task))}</ul>`
       // Without tasks the plan is a quiet offer, not the tab's main action.
       : html`<div class="card-b"><div class="empty-box"><span>${l.t("care_plan.empty")}</span>
-          <button type="button" class="btn tonal sm" ?disabled=${ctx.disabled} @click=${ctx.onAdd}><ha-icon aria-hidden="true" icon="mdi:plus"></ha-icon>${l.t("care_plan.add_task")}</button></div>
-          ${careSuggestions(plant).length || minTemperature(plant) !== null ? html`<p class="small muted care-note"><ha-icon aria-hidden="true" icon="mdi:book-open-variant"></ha-icon><span>${l.t("care_plan.empty_suggestions")}</span></p>` : nothing}</div>`}
+          <button type="button" class="btn tonal sm" ?disabled=${ctx.disabled} @click=${ctx.onAdd}><ha-icon aria-hidden="true" icon="mdi:plus"></ha-icon>${l.t("care_plan.add_task")}</button></div></div>`}
   </section>`;
 }
 
@@ -410,7 +409,6 @@ export function renderRestEditor(ctx: RestEditorContext): TemplateResult {
   const repeating = (plant.care_tasks ?? []).filter(task => task.schedule.kind === "interval");
   const selected = draft.startMonth !== null && draft.endMonth !== null ? new Set(monthsInRange(draft.startMonth, draft.endMonth)) : new Set<number>();
   return html`<p class="muted">${l.t("care_plan.rest_intro")}</p>
-    <p class="small muted">${l.t("care_plan.rest_watering")}</p>
     <div class="field-group"><span class="field-label" id="rest-months-label">${l.t("care_plan.rest_months")}</span>
       <div class="monthpick" role="group" aria-labelledby="rest-months-label" aria-describedby=${ctx.error ? "rest-error rest-months-hint" : "rest-months-hint"}>
         ${Array.from({ length: 12 }, (_, index) => index + 1).map(month => html`<button type="button" aria-pressed=${selected.has(month) ? "true" : "false"} aria-description=${monthName(l, month)} @click=${() => ctx.onMonth(month)}>${monthName(l, month, "short")}</button>`)}</div>
@@ -420,8 +418,7 @@ export function renderRestEditor(ctx: RestEditorContext): TemplateResult {
       ${repeating.length ? repeating.map(task => html`<div><label class="check"><input type="checkbox" .checked=${draft.off.has(task.id)} aria-describedby="rest-task-${task.id}"
           @change=${(e: Event) => ctx.onToggle(task.id, (e.target as HTMLInputElement).checked)}><span>${taskName(l, task)}</span></label>
           <span class="small muted growing-hint" id="rest-task-${task.id}">${scheduleText(l, task.schedule, null)}</span></div>`)
-        : html`<p class="small muted">${l.t("care_plan.rest_no_repeating")}</p>`}
-      <p class="small muted">${l.t("care_plan.rest_yearly_note")}</p></fieldset>
+        : html`<p class="small muted">${l.t("care_plan.rest_no_repeating")}</p>`}</fieldset>
     <div class="actions dialog-actions">
       ${plant.rest_period ? html`<button type="button" class="danger-text" ?disabled=${ctx.busy} @click=${ctx.onRemove}>${l.t("care_plan.rest_remove")}</button>` : nothing}<span class="spacer"></span>
       <button type="button" ?disabled=${ctx.busy} @click=${ctx.onCancel}>${l.t("common.cancel")}</button>

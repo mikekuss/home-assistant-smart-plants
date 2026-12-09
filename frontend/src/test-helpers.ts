@@ -100,6 +100,12 @@ export function button(root: ShadowRoot, name: string): HTMLButtonElement {
     proxy.click = () => item!.dispatchEvent(new CustomEvent("wa-select", { bubbles: true, composed: true, detail: { item: { value } } }));
     return proxy;
   }
+  // While the care form is open, "Log care" is its save button, not one of the
+  // buttons that open the form.
+  if (name === "Log care") {
+    const save = [...root.querySelectorAll<HTMLButtonElement>("#care-form .care-actions button")].find(b => b.textContent?.trim() === name);
+    if (save) return save;
+  }
   // Plant cards live inside the overview element's own shadow root.
   const overview = root.querySelector("smart-plants-overview");
   const scopes = overview?.shadowRoot && !overview.hidden ? [root, overview.shadowRoot] : [root];

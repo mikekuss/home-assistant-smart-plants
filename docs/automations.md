@@ -19,8 +19,8 @@ use *All plants*. Select a row to open the automation. *Off* marks a turned-off 
 *Defined in YAML* one without an `id`, which the editor can't open.
 
 The card has **Open device**, **Create automation** and **Set up notifications**. It doesn't
-find automations that reach the plant only through its area, floor, label, an assigned source
-sensor or a template.
+list automations that reach the plant only through its area, floor, label, a template or a
+sensor assigned to the plant.
 
 ## Triggers
 

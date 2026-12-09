@@ -7,7 +7,7 @@ Each plant has a care log and an optional care plan with reminders. Both are on 
 
 Select **Log care** in the plant's header or on the **Care history** card. The care form opens
 over the page: on a phone as a sheet from the bottom, on a computer as a dialog. Pick the care
-type, set the date and time (not in the future), add details and select **Record care**. The
+type, set the date and time (not in the future), add details and select **Log care**. The
 form closes, and the new entry is highlighted for a moment in **Care history**.
 
 The form closes with the close button, **Esc**, a tap beside it or, on a phone, a swipe down.
@@ -123,7 +123,7 @@ of the rise:
   photos stays as it is. **Undo** after such a replacement removes your entry, with the photos
   it took over, and doesn't bring the detected one back, so the plant has no watering logged
   for that time.
-- The care history marks the entry *logged from the soil moisture sensor*. It has no note, and
+- The care history marks the entry *from sensor*. It has no note, and
   its `provenance` is `sensor` in the WebSocket API. Edit or delete it like any other entry.
 - With several sensors, the value can jump without any water when a sensor drops out, comes
   back, is added or is swapped. Smart Plants then starts watching afresh instead of logging a
@@ -140,11 +140,10 @@ decides by default:
 - **Off** for plants that existed before Smart Plants could detect waterings, whatever their
   placement, because it writes to the care history by itself.
 
-To choose for one plant, open **Settings** > **More details** and set **Log waterings from the
-soil moisture sensor** to **On** or **Off**. **Follow placement** goes back to the default and
+To choose for one plant, open **Settings** > **More details** and set **Detect waterings** to
+**On** or **Off**. **Follow placement** goes back to the default and
 says what it means for the plant right now. A retired plant keeps this choice when you restore
-it. The add-plant wizard asks for the placement in its first step, and the info icon below
-**Placement** explains this.
+it. The add-plant wizard asks for the placement in its first step.
 
 Each plant keeps up to 256 entries. Beyond that, Smart Plants removes the oldest watering
 first, then the oldest note, then the oldest entry that isn't the latest of its type. All
@@ -186,7 +185,7 @@ Each task shows its schedule, last Done and state, for example *Due today*, *Ove
 or *In 2 weeks*. Select **Done** on a due task. The **⋮** menu has more:
 
 - **Mark as done…** opens the care form with a date and note. For fertilizing, pruning and
-  repotting it is the usual form for that care type, with its details, and **Record care** saves
+  repotting it is the usual form for that care type, with its details, and **Log care** saves
   it; for other tasks **Done** saves it.
 - **Skip this time** counts the task as handled for now. It offers **Undo**.
 - **Edit** changes name, schedule, instructions or the last Done date. The type stays.

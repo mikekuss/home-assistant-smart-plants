@@ -69,7 +69,6 @@ export class SmartPlantsArchive extends LitElement {
   static styles = [themeFallbacks, styles, plantStyles, carePhotoStyles, css`
     :host { display: block; }
     .archive { display: flex; flex-direction: column; gap: 16px; max-width: 760px; }
-    .intro { margin: 0; }
     .archive-list { list-style: none; margin: 0; padding: 0; }
     .archive-list li { margin: 0; }
     .archive-row { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 12px; align-items: center; width: 100%; min-height: 60px; padding: 10px 16px; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; border-radius: 0; }
@@ -254,7 +253,7 @@ export class SmartPlantsArchive extends LitElement {
     const l = this.l; const list = this._list;
     if (!list) return html`<p class="muted" role="status">${l.t("archive.loading")}</p>`;
     if (!list.length) return html`<div class="archive"><p>${l.t("archive.empty")}</p><div><button type="button" @click=${() => this.dispatchEvent(new CustomEvent("archive-close"))}>${l.t("panel.back_to_overview")}</button></div></div>`;
-    return html`<div class="archive"><p class="muted intro">${l.t("archive.intro")}</p>
+    return html`<div class="archive">
       <section class="sp-card" aria-label=${l.t("archive.title")}><ul class="archive-list">${repeat(list, plant => plant.id, plant => {
         const species = speciesText(l, plant);
         const dates = l.t("archive.date_range", { start: monthYear(l, plant.acquired_at ?? plant.created_at), end: monthYear(l, plant.archived_at) });

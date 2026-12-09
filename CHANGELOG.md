@@ -29,6 +29,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The care form no longer explains under a watering that care entries never operate irrigation;
   the care documentation covers it.
 - **Saved.** at the top of the page goes away after a few seconds.
+- Shorter, plainer texts across the panel and setup.
+- Some details are no longer shown in the panel: the value in effect in the threshold editors,
+  the device class, unit and registry line under each assigned sensor, the info icon next to
+  the placement, and the hint on supported photo formats.
+- The care form uses shorter labels, photo messages and errors. Its save button says **Log care**
+  like the button that opens it, and a form for a care task no longer repeats the task under its
+  title.
 
 ### Fixed
 

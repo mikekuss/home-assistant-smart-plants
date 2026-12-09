@@ -213,9 +213,9 @@ describe("winter values logic", () => {
     const storage = { mode: "dormant_storage", exposure: null, rain_exposure: null, container: null };
     const view = { active: true, reason: "dormant_storage" as const, until: null, roles: ["temperature"] };
     const both = plant({ placement: storage, rest_period: { start_month: 12, end_month: 2 }, winter_thresholds: winterSet });
-    expect(winterReasonText(ENGLISH, both, view, "2027-01-15")).toBe("Winter values apply while the placement is dormant storage and during the rest period (Dec–Feb). What changes:");
-    expect(winterReasonText(ENGLISH, both, view, "2026-06-15")).toContain("They end when you change the placement.");
-    expect(winterReasonText(ENGLISH, plant({ placement: storage, winter_thresholds: winterSet }), view, "2027-01-15")).toContain("They end when you change the placement.");
+    expect(winterReasonText(ENGLISH, both, view, "2027-01-15")).toBe("Winter values apply in dormant storage and during the rest period (Dec–Feb):");
+    expect(winterReasonText(ENGLISH, both, view, "2026-06-15")).toContain("Winter values apply in dormant storage:");
+    expect(winterReasonText(ENGLISH, plant({ placement: storage, winter_thresholds: winterSet }), view, "2027-01-15")).toContain("Winter values apply in dormant storage:");
   });
   it("ignores malformed stored winter values", () => {
     expect(winterThresholds(plant({ winter_thresholds: { temperature: { cold_threshold_celsius: 0 } } }))).toBeNull();
@@ -471,7 +471,7 @@ describe("winter values on the plant page", () => {
     await openSettings(el);
     const card = shadow(el).querySelector(".winter-card")!;
     // No rest period and not in dormant storage: winter would never apply.
-    expect(card.querySelector(".winter-never")?.textContent).toContain("Winter values don't apply yet.");
+    expect(card.querySelector(".winter-never")?.textContent).toContain("Set a rest period or dormant storage to use them.");
     const toasts: { message: string; action?: { text: string; action: () => void } }[] = [];
     el.addEventListener("hass-notification", e => toasts.push((e as CustomEvent).detail));
     await click(el, "Remove");
@@ -492,7 +492,7 @@ describe("winter values on the plant page", () => {
     expect(chip.getAttribute("aria-expanded")).toBe("false");
     chip.click(); await settle(el);
     const box = shadow(el).querySelector("#winter-box")!;
-    expect(box.textContent).toContain("Winter values apply during the rest period (Dec–Feb). What changes:");
+    expect(box.textContent).toContain("Winter values apply during the rest period (Dec–Feb):");
     expect(box.textContent).toContain("Light no alert instead of at least 500 lx");
     expect(box.textContent).not.toContain("Soil moisture");
     const range = shadow(el).querySelector(".keyreads .winter-range")!;
@@ -539,7 +539,7 @@ describe("winter values on the plant page", () => {
     const chip = shadow(el).querySelector<HTMLButtonElement>(".winter-chip")!;
     expect(chip.textContent).toContain("Winter values · dormant storage");
     chip.click(); await settle(el);
-    expect(shadow(el).querySelector("#winter-box")?.textContent).toContain("They end when you change the placement.");
+    expect(shadow(el).querySelector("#winter-box")?.textContent).toContain("Winter values apply in dormant storage:");
   });
   it("offers winter values on a cold plant in dormant storage", async () => {
     const storage = { mode: "dormant_storage", exposure: null, rain_exposure: null, container: null };

@@ -192,7 +192,7 @@ export function dryingText(l: Localizer, estimate: DryingEstimate, min: number |
   const days = estimate.daysToMin;
   const limit = min === null || min === undefined ? "" : formatValue(l, min, "%");
   return {
-    rate: l.t(estimate.sinceWatering ? "history.rate_since_watering" : "history.rate", { rate }),
+    rate: l.t("history.rate", { rate }),
     forecast: days === null || !limit ? "" : days < 1 ? l.t("history.forecast_soon", { limit }) : l.tn(Math.round(days), "history.forecast_one", "history.forecast_other", { limit }),
   };
 }

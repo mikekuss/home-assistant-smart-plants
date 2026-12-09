@@ -46,7 +46,7 @@ test("retires a plant, shows it under Retired plants and restores it", async ({ 
   await plantMenu(page, "Retire plant…");
   const dialog = page.locator("smart-plants-panel dialog");
   await expect(dialog.getByRole("heading", { name: "Retire Office Aloe?" })).toBeVisible();
-  await expect(dialog).toContainText("its sensors become free for another plant");
+  await expect(dialog).toContainText("Removes its device and frees its sensors.");
   await audit(page, info, "retire-dialog");
   await dialog.getByRole("button", { name: "Retire", exact: true }).click();
   await expect.poll(async () => (await messages(page, "smart_plants/plants/archive")).length).toBe(1);

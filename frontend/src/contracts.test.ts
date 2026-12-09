@@ -80,13 +80,13 @@ describe("moisture runtime and identity boundaries", () => {
   it("never recovers a removed UUID using a reused entity ID; canonicalizes genuine renames", () => {
     const entity: HAEntity = { id: "replacement", entity_id: "sensor.old", device_id: null, unique_id: "source", platform: "test" };
     const source = { entity_id: "sensor.old", registry_id: "original" };
-    expect(resolveSource(source, [entity])).toBeUndefined(); expect(sourceWarning(source, [entity], {})).toContain("Missing registered sensor");
+    expect(resolveSource(source, [entity])).toBeUndefined(); expect(sourceWarning(source, [entity], {})).toBe("Sensor missing. Replace it.");
     const renamed = { ...entity, id: "original", entity_id: "sensor.renamed" };
     expect(canonicalMoisture({ ...emptyMoisture(), sources: [source], primary_entity_id: source.entity_id }, [entity, renamed])).toMatchObject({ sources: [{ entity_id: "sensor.renamed", registry_id: "original" }], primary_entity_id: "sensor.renamed" });
     expect(canonicalMoisture({ ...emptyMoisture(), sources: [source] }, [entity]).sources).toEqual([source]);
   });
   it("explains weaker rename guarantees without blocking unregistered assignments", () => {
     const source = { entity_id: "sensor.unregistered", registry_id: null };
-    expect(sourceWarning(source, [], {})).toContain("renames cannot be followed reliably"); expect(validateMoisture({ ...emptyMoisture(), sources: [source] }, builtin)).toBeNull();
+    expect(sourceWarning(source, [], {})).toContain("Not in the entity registry"); expect(validateMoisture({ ...emptyMoisture(), sources: [source] }, builtin)).toBeNull();
   });
 });

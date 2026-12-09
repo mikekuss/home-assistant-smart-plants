@@ -219,7 +219,7 @@ test("shows no bell and no count without notifications, and explains them on the
   await menuItem(page, "Notifications").click();
   await expect(notificationsPage(page)).toBeVisible();
   const empty = notificationsPage(page).getByRole("region", { name: "No notifications yet" });
-  await expect(empty).toContainText("a daily report or a message as soon as a plant needs water");
+  await expect(empty).toContainText("Get a daily report or a message when a plant needs water.");
   await expect(notificationsPage(page).getByRole("region", { name: "Your notifications" })).toHaveCount(0);
   await audit(page, info, "notifications-empty");
   await empty.getByRole("button", { name: "Set one up" }).click();

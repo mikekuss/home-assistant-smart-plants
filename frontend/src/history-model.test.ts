@@ -138,18 +138,18 @@ describe("history text", () => {
   const de = createLocalizer({ language: "de" });
   it("states the rate and the forecast in whole days", () => {
     expect(dryingText(ENGLISH, { ratePerDay: 5.46, sinceWatering: true, daysToMin: 4.2 }, 30)).toEqual({
-      rate: "Dropping about 5.5% per day since the last watering.",
-      forecast: "At this rate it reaches the minimum of 30% in about 4 days.",
+      rate: "Dropping about 5.5% per day.",
+      forecast: "Reaches 30% in about 4 days.",
     });
     expect(dryingText(ENGLISH, { ratePerDay: 8, sinceWatering: false, daysToMin: 1.2 }, 30)).toEqual({
       rate: "Dropping about 8% per day.",
-      forecast: "At this rate it reaches the minimum of 30% in about 1 day.",
+      forecast: "Reaches 30% in about 1 day.",
     });
-    expect(dryingText(ENGLISH, { ratePerDay: 8, sinceWatering: false, daysToMin: 0.4 }, 30).forecast).toBe("At this rate it reaches the minimum of 30% in less than a day.");
+    expect(dryingText(ENGLISH, { ratePerDay: 8, sinceWatering: false, daysToMin: 0.4 }, 30).forecast).toBe("Reaches 30% within a day.");
     expect(dryingText(ENGLISH, { ratePerDay: 8, sinceWatering: false, daysToMin: null }, 30).forecast).toBe("");
     expect(dryingText(de, { ratePerDay: 5.46, sinceWatering: true, daysToMin: 4.2 }, 30)).toEqual({
-      rate: "Sinkt seit dem letzten Gießen um etwa 5,5 % pro Tag.",
-      forecast: "Bei diesem Tempo ist das Minimum von 30 % in etwa 4 Tagen erreicht.",
+      rate: "Sinkt um etwa 5,5 % pro Tag.",
+      forecast: "Erreicht 30 % in etwa 4 Tagen.",
     });
   });
   it("summarizes the chart in one sentence", () => {

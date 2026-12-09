@@ -10,6 +10,8 @@ type HarnessWindow = { __smartPlantsHarness: { unexpected: string[]; holdNext: R
 
 const url = "/frontend/e2e/harness.html";
 const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name, exact: typeof name === "string" });
+// The save button of a new entry shares its name with the buttons that open the form.
+const saveButton = (page: Page) => page.locator("smart-plants-panel #care-form .care-actions").getByRole("button", { name: "Log care", exact: true });
 const tab = (page: Page, name: string) => page.getByRole("tab", { name, exact: true });
 const sheet = (page: Page) => page.locator("smart-plants-panel #care-form");
 const dialog = (page: Page) => page.getByRole("dialog", { name: "Log care" });
@@ -99,11 +101,11 @@ test("on a computer the form is a 560 px dialog with 24 px edges", async ({ page
   await expect(sheet(page).getByRole("button", { name: "Cancel", exact: true })).toBeVisible();
   await audit(page, info, "care-dialog", true);
   // Tab stays inside the dialog.
-  await page.getByRole("button", { name: "Record care" }).focus();
+  await saveButton(page).focus();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Close form" })).toBeFocused();
   await page.keyboard.press("Shift+Tab");
-  await expect(page.getByRole("button", { name: "Record care" })).toBeFocused();
+  await expect(saveButton(page)).toBeFocused();
 });
 
 test("asks before dropping changes, Escape keeps editing, and focus goes back to Log care", async ({ page }, info) => {
@@ -170,7 +172,7 @@ test("Escape pressed again and again while an entry is saved changes nothing", a
   await openCare(page);
   await button(page, "Log care").last().click();
   await page.evaluate(() => { (window as unknown as HarnessWindow).__smartPlantsHarness.holdNext["smart_plants/care/add"] = true; });
-  await button(page, "Record care").click();
+  await saveButton(page).click();
   await expect(button(page, "Saving…")).toBeVisible();
   await escapes(page);
   expect(await modal(page)).toBe(true);
@@ -226,7 +228,7 @@ test("a swipe down closes the sheet, but not while it saves", async ({ page }, i
 
   await button(page, "Log care").last().click();
   await page.evaluate(() => { (window as unknown as HarnessWindow).__smartPlantsHarness.holdNext["smart_plants/care/add"] = true; });
-  await button(page, "Record care").click();
+  await saveButton(page).click();
   await expect(button(page, "Saving…")).toBeVisible();
   await expect(button(page, "Close form")).toBeDisabled();
   await swipe(200);
@@ -241,15 +243,15 @@ test("a failed save shows inside, above the save button, and the form stays open
   await openCare(page);
   await button(page, "Log care").last().click();
   await page.evaluate(() => { (window as unknown as HarnessWindow).__smartPlantsHarness.failures["smart_plants/care/add"] = "storage_failed"; });
-  await button(page, "Record care").click();
+  await saveButton(page).click();
   const error = sheet(page).locator(".care-error");
   await expect(error).toBeVisible();
-  const [errorBox, saveBox] = [await error.boundingBox(), await button(page, "Record care").boundingBox()] as Box[];
+  const [errorBox, saveBox] = [await error.boundingBox(), await saveButton(page).boundingBox()] as Box[];
   expect(errorBox!.y + errorBox!.height).toBeLessThanOrEqual(saveBox!.y);
-  await expect(button(page, "Record care")).toBeFocused();
+  await expect(saveButton(page)).toBeFocused();
   await audit(page, info, "care-error", true);
   await page.evaluate(() => { delete (window as unknown as HarnessWindow).__smartPlantsHarness.failures["smart_plants/care/add"]; });
-  await button(page, "Record care").click();
+  await saveButton(page).click();
   await expect(dialog(page)).toHaveCount(0);
 });
 
@@ -257,7 +259,7 @@ test("after saving the new entry is highlighted and focused", async ({ page }, i
   await openCare(page);
   await button(page, "Log care").last().click();
   await page.getByLabel("Note (optional)").fill("Fresh water");
-  await button(page, "Record care").click();
+  await saveButton(page).click();
   await expect(dialog(page)).toHaveCount(0);
   const row = rows(page).filter({ hasText: "Fresh water" });
   await expect(row).toHaveClass(/flash/);

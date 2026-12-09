@@ -112,7 +112,7 @@ describe("overview view", () => {
     const el = await mountView(); const opened = vi.fn();
     el.addEventListener("open-plant", e => opened((e as CustomEvent).detail));
     const card = qa(el, ".card").find(c => c.textContent!.includes("Peace Lily"))!;
-    expect(card.querySelector(".empty-box")!.textContent).toContain("No sensors assigned yet");
+    expect(card.querySelector(".empty-box")!.textContent).toContain("No sensors");
     (card.querySelector(".empty-box button") as HTMLButtonElement).click();
     expect(opened).toHaveBeenCalledWith({ plantId: "lily", section: "sensors" });
   });

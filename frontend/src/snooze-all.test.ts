@@ -102,7 +102,7 @@ describe("Snooze all plants", () => {
     expect(dialog(el)!.querySelector("h2")!.textContent).toBe("Snooze all plants");
     expect(radio(el, "1").checked).toBe(true);
     expect(dialog(el)!.textContent).toContain("Until Sun, Oct 25");
-    expect(summary(el)).toBe("Snoozes 2 plants. Paused plants are left out. 1 plant already snoozed longer keeps its end.");
+    expect(summary(el)).toBe("Snoozes 2 plants. Paused plants are left out. 1 plant is already snoozed longer.");
     await pickDate(el, "2026-12-24");
     expect(summary(el)).toBe("Snoozes 3 plants. Paused plants are left out.");
     expect(resumeHint(el)).toBe("Ends the snooze of 1 plant.");
@@ -128,7 +128,7 @@ describe("Snooze all plants", () => {
     const same = { snoozed_until: "2026-10-25T22:59:59Z" };
     const { el, h, toasts } = await mount([plant("p1", "Aloe", same), plant("p2", "Basil"), plant("p3", "Cactus")]);
     await openMenu(el);
-    expect(summary(el)).toBe("Snoozes 2 plants. 1 plant already snoozed longer keeps its end.");
+    expect(summary(el)).toBe("Snoozes 2 plants. 1 plant is already snoozed longer.");
     dialogButton(el, "Snooze")!.click(); await settle(el);
     expect(bulkCalls(h)).toHaveLength(1);
     expect(toasts.at(-1)!.message).toBe("2 plants snoozed until Sun, Oct 25");
@@ -268,7 +268,7 @@ describe("Snooze all plants", () => {
     const { el, toasts } = await mount([plant("p1", "Aloe"), plant("p2", "Basil", { snoozed_until: "2026-12-01T22:59:59Z" }), plant("p3", "Cactus", { lifecycle_state: "disabled" })], { language: "de" });
     expect(menuItem(el)!.textContent).toContain("Alle Pflanzen stummschalten…");
     await openMenu(el);
-    expect(summary(el)).toBe("Schaltet 1 Pflanze stumm. Pausierte Pflanzen bleiben außen vor. 1 Pflanze, die schon länger stummgeschaltet ist, behält ihr Ende.");
+    expect(summary(el)).toBe("Schaltet 1 Pflanze stumm. Pausierte Pflanzen bleiben außen vor. 1 Pflanze ist schon länger stummgeschaltet.");
     expect(resumeHint(el)).toBe("Beendet die Stummschaltung von 1 Pflanze.");
     expect(dialogButton(el, "Alle fortsetzen")).toBeDefined();
     dialogButton(el, "Stummschalten")!.click(); await settle(el);

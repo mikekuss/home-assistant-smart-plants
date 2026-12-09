@@ -158,7 +158,7 @@ describe("SmartPlantsPanel image loading", () => {
   it("does not request an image when the plant has no image", async () => {
     const element = await openDetail([{ ...plant, image: null }]);
     expect(fetch).not.toHaveBeenCalled();
-    expect(element.shadowRoot?.textContent).toContain("No photo yet.");
+    expect(element.shadowRoot?.textContent).toContain("No photo");
   });
 
   it("aborts image fetch and drops a late response after navigation", async () => {
@@ -202,7 +202,7 @@ describe("SmartPlantsPanel image loading", () => {
     await vi.waitFor(() => expect(button(element.shadowRoot!, "Remove photo")).toBeDefined());
     await click(element, "Remove photo");
     expect(fetch).toHaveBeenCalledWith("/api/smart_plants/plants/plt-1/image?expected_revision=1", expect.objectContaining({ method: "DELETE", headers: { Authorization: "Bearer test-token" } }));
-    expect(element.shadowRoot?.textContent).toContain("No photo yet."); expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:photo");
+    expect(element.shadowRoot?.textContent).toContain("No photo"); expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:photo");
   });
 
   it("reports a failed authenticated image read and supports retry", async () => {

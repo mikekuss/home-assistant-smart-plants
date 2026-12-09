@@ -202,13 +202,14 @@ describe("temperature stress threshold editor UI", () => {
     expect(calls.some(c => c.type === "smart_plants/roles/set_threshold_overrides")).toBe(false);
   });
 
-  it("Inherit all built-in defaults clears every field to blank", async () => {
+  it("Reset to defaults clears every field to blank", async () => {
     const plant = withTemperatureRole({ cold_threshold_celsius: 5, cold_clear_celsius: 7 });
     const entities = [stressEntity("temperature_stress")];
     const states = { [`binary_sensor.smart_plants_${PLANT_ID}_temperature_stress`]: stressState("temperature_stress", "off") };
     const { el } = await mountDetail(plant, entities, states);
     await click(el, "Edit thresholds");
-    await click(el, "Inherit all built-in defaults");
+    // The soil moisture card has a button of the same name, so use the editor's own.
+    [...el.shadowRoot!.querySelectorAll<HTMLButtonElement>("#temperature_stress-editor button")].find(b => b.textContent?.trim() === "Reset to defaults")!.click(); await settle(el);
     const inputs = [...el.shadowRoot!.querySelectorAll("#temperature_stress-editor input[type='number']")] as HTMLInputElement[];
     for (const i of inputs) expect(i.value).toBe("");
   });
@@ -1267,7 +1268,7 @@ describe("Threshold editor localization", () => {
     expect(editor.textContent).toContain("Kälte-Auslöser (°C)");
     const input = editor.querySelector("input") as HTMLInputElement;
     input.value = "10.5"; input.dispatchEvent(new Event("input", { bubbles: true })); await settle(el);
-    expect(editor.textContent).toContain("Standard 10 °C · wirksam 10,5 °C");
+    expect(editor.textContent).toContain("Standard 10 °C");
     input.value = "30"; input.dispatchEvent(new Event("input", { bubbles: true })); await settle(el);
     await click(el, "Schwellenwerte speichern");
     expect(el.shadowRoot!.querySelector("#temperature_stress-editor p.error")?.textContent).toContain("Prüfe die Werte");
@@ -1329,7 +1330,7 @@ describe("thresholds a species supplies", () => {
     expect(hints[0]).toContain("Species default 8 °C");
     expect(hints[1]).toContain("Species default 10 °C");
     expect(hints.slice(2).every(h => h.startsWith("Default"))).toBe(true);
-    expect(el.shadowRoot!.querySelector("#temperature_stress-editor")?.textContent).toContain("Inherit all species and built-in defaults");
+    expect(el.shadowRoot!.querySelector("#temperature_stress-editor")?.textContent).toContain("Reset to defaults");
   });
 
   it("saves a value that only fits the species values", async () => {
