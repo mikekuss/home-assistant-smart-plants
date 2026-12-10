@@ -42,6 +42,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - A damaged `.storage/smart_plants.photo_meta` file no longer raises a critical storage repair
   in Home Assistant. Smart Plants logs a warning and computes the photo placeholders again.
 - Icons sit in the middle of their buttons, chips and circles again; they were a few pixels too low.
+- In Chrome and Edge, pressing Escape several times no longer hides the care task, rest period or
+  winter values editor while it saves.
 
 ## [0.20.0] - 2026-11-29
 

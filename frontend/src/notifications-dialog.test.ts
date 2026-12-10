@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { SmartPlantsPanel } from "./panel.js";
 import { notificationMarker } from "./notifications.js";
 import type { HAState, PlantRecord } from "./types.js";
-import { harness, sample, settle } from "./test-helpers.js";
+import { closeWithoutCancel, harness, sample, settle } from "./test-helpers.js";
 
 const office: PlantRecord = { ...sample, id: "plant-2", name: "Office Aloe" };
 const state = (entity_id: string, value: string, attributes: Record<string, unknown> = {}): HAState => ({ entity_id, state: value, attributes, last_updated: "2026-10-27T08:00:00+00:00" } as HAState);
@@ -80,6 +80,16 @@ function captureEditor() {
 }
 
 describe("notifications page and dialog", () => {
+  it("closes the dialog the browser closed as Cancel and opens it again", async () => {
+    const { el } = await mount();
+    await openDialog(el);
+    closeWithoutCancel(dialog(el)!); await settle(el);
+    expect(dialogElement(el)).toBeNull();
+    expect(pageElement(el)!.shadowRoot!.activeElement).toBe(pageButton(el, "Add notification"));
+    pageButton(el, "Add notification").click(); await settle(el); await settle(dialogElement(el)!);
+    expect(dialog(el)?.open).toBe(true);
+  });
+
   it("adds one item to the overview menu", async () => {
     const { el } = await mount();
     const items = [...root(el).querySelectorAll("ha-dropdown-item")].map(item => item.getAttribute("value"));

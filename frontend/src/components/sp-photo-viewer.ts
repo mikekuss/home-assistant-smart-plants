@@ -5,6 +5,7 @@ import { ENGLISH } from "../localize.js";
 import type { Localizer } from "../localize.js";
 import { entryText } from "../care-photos.js";
 import type { CareEvent, CarePhotos, HomeAssistantLike } from "../types.js";
+import { closeModal, modalClosed, noteModalFocus, openModal } from "../modal.js";
 import { themeFallbacks } from "./shared-styles.js";
 import "./sp-care-photo.js";
 
@@ -64,7 +65,7 @@ export class SpPhotoViewer extends LitElement {
 
   protected firstUpdated(): void {
     const dialog = this.renderRoot.querySelector("dialog");
-    if (dialog && !dialog.open) dialog.showModal?.();
+    openModal(dialog);
     this.renderRoot.querySelector<HTMLElement>(".frame")?.focus();
   }
 
@@ -74,7 +75,7 @@ export class SpPhotoViewer extends LitElement {
   }
 
   close(): void {
-    this.renderRoot.querySelector("dialog")?.close();
+    closeModal(this.renderRoot.querySelector("dialog"));
     this.dispatchEvent(new CustomEvent("viewer-close", { bubbles: true, composed: true }));
   }
 
@@ -155,7 +156,7 @@ export class SpPhotoViewer extends LitElement {
     const shortNote = note.length > ALT_NOTE_MAX ? `${note.slice(0, ALT_NOTE_MAX - 1)}…` : note;
     const alt = shortNote ? l.t("care_photos.alt_note", { index: position, count, entry, note: shortNote }) : l.t("care_photos.alt", { index: position, count, entry });
     return html`<dialog aria-labelledby="viewer-title" aria-describedby="viewer-position"
-        @cancel=${(e: Event) => { e.preventDefault(); this.close(); }} @keydown=${(e: KeyboardEvent) => this._keydown(e)}>
+        @cancel=${(e: Event) => { e.preventDefault(); this.close(); }} @focusin=${noteModalFocus} @close=${(e: Event) => modalClosed(e, () => this.close())} @keydown=${(e: KeyboardEvent) => this._keydown(e)}>
       <div class="bar">
         <button type="button" class="round" aria-label=${l.t("care_photos.close")} @click=${() => this.close()}><ha-icon aria-hidden="true" icon="mdi:close"></ha-icon></button>
         <div class="titles"><h2 id="viewer-title">${l.t("care_photos.viewer_title", { kind: this.kind, date: l.date(event.local_date) })}</h2>

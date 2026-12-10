@@ -170,6 +170,7 @@ import type { PlantOverview } from "./overview-model.js";
 import type { CareEvent, CareHistory, CarePhotoLimits, CareTask, Evaluation, HAArea, HADevice, HAEntity, HAState, HealthEvaluation, HomeAssistantLike, MoistureInput, PanelCapabilities, PanelInfo, PhotoMeta, PlantPlacement, PlantRecord, RoleSourceInput, SpeciesPreview, SpeciesSearchResult } from "./types.js";
 import type { Thumbnail } from "./views/overview.js";
 import { SPECIES_QUERY_MAX, inputMaxLength, withinChars } from "./text.js";
+import { closeModal, modalClosed, noteModalFocus, openModal } from "./modal.js";
 
 // The Notifications page remembers the plant it was opened from, so Back returns there.
 type View = { kind: "list" } | { kind: "create" } | { kind: "detail"; plantId: string } | { kind: "notifications"; from: string | null } | { kind: "archive"; plantId: string | null };
@@ -2502,10 +2503,10 @@ export class SmartPlantsPanel extends LitElement {
   private _openDialog(kind: NonNullable<typeof this._dialog>, trigger = this.shadowRoot?.activeElement as HTMLElement | null): void {
     this._focusReturn = trigger; this._dialog = kind;
     const context = this._context;
-    void this.updateComplete.then(() => { if (context !== this._context || this._dialog !== kind) return; const dialog = this.shadowRoot?.querySelector("dialog"); if (dialog && !dialog.open) dialog.showModal(); dialog?.querySelector<HTMLElement>(kind === "delete" || kind === "retire" ? "button" : "h2")?.focus(); });
+    void this.updateComplete.then(() => { if (context !== this._context || this._dialog !== kind) return; const dialog = this.shadowRoot?.querySelector("dialog"); openModal(dialog); dialog?.querySelector<HTMLElement>(kind === "delete" || kind === "retire" ? "button" : "h2")?.focus(); });
   }
   private _closeDialog(): void {
-    this.shadowRoot?.querySelector("dialog")?.close(); this._dialog = null; this._taskEditor = null; this._automateTaskId = null; this._restEditor = null; this._snoozeDraft = null; this._winterDraft = null; this._winterBase = null; this._winterStored = null; this._winterChanged = false;
+    closeModal(this.shadowRoot?.querySelector("dialog")); this._dialog = null; this._taskEditor = null; this._automateTaskId = null; this._restEditor = null; this._snoozeDraft = null; this._winterDraft = null; this._winterBase = null; this._winterStored = null; this._winterChanged = false;
     const target = this._focusReturn?.isConnected && !this._focusReturn.matches(":disabled") ? this._focusReturn : this.shadowRoot?.querySelector<HTMLElement>("h1");
     target?.focus(); this._focusReturn = null;
   }
@@ -2517,9 +2518,9 @@ export class SmartPlantsPanel extends LitElement {
     if (this._dialog === "winter") return this._renderWinterDialog(this._base.id);
     if (this._dialog === "winter_remove") return this._renderWinterRemoveDialog(this._base.id);
     const base = this._base; const preview = this._preview; const l = this._l;
-    return html`<dialog aria-labelledby="dialog-title" @cancel=${(e: Event) => { e.preventDefault(); this._closeDialog(); }} @keydown=${(e: KeyboardEvent) => this._trapFocus(e)}><h2 id="dialog-title" tabindex="-1">${this._dialog === "delete" ? l.t("dialog.delete_title", { name: base.name }) : l.t("dialog.species_title")}</h2>
+    return html`<dialog aria-labelledby="dialog-title" @cancel=${(e: Event) => { e.preventDefault(); this._closeDialog(); }} @focusin=${noteModalFocus} @close=${(e: Event) => modalClosed(e, () => { this._closeDialog(); })} @keydown=${(e: KeyboardEvent) => this._trapFocus(e)}><h2 id="dialog-title" tabindex="-1">${this._dialog === "delete" ? l.t("dialog.delete_title", { name: base.name }) : l.t("dialog.species_title")}</h2>
       ${this._dialog === "delete" ? html`<p>${l.t("dialog.delete_body")}</p><p>${l.t("dialog.delete_retire_hint")}</p>` : preview ? snapshotView(l, preview.snapshot, preview, base) : html`<p>${l.t("dialog.preview_invalid")}</p>`}
-      <div class="actions"><button @click=${() => this._closeDialog()}>${l.t("common.cancel")}</button>${this._dialog === "delete" ? html`<button class="retire-instead" ?disabled=${this._formBusy || this._blocked || !!this._conflict} @click=${() => { this._dialog = "retire"; void this.updateComplete.then(() => { const dialog = this.shadowRoot?.querySelector("dialog"); if (dialog && !dialog.open) dialog.showModal(); dialog?.querySelector<HTMLElement>("h2")?.focus(); }); }}>${l.t("dialog.delete_retire_instead")}</button>` : nothing}<button class="primary" ?disabled=${this._formBusy || this._blocked || !!this._conflict || (this._dialog === "species" && !preview)} @click=${() => {
+      <div class="actions"><button @click=${() => this._closeDialog()}>${l.t("common.cancel")}</button>${this._dialog === "delete" ? html`<button class="retire-instead" ?disabled=${this._formBusy || this._blocked || !!this._conflict} @click=${() => { this._dialog = "retire"; void this.updateComplete.then(() => { const dialog = this.shadowRoot?.querySelector("dialog"); openModal(dialog); dialog?.querySelector<HTMLElement>("h2")?.focus(); }); }}>${l.t("dialog.delete_retire_instead")}</button>` : nothing}<button class="primary" ?disabled=${this._formBusy || this._blocked || !!this._conflict || (this._dialog === "species" && !preview)} @click=${() => {
         const kind = this._dialog; this._closeDialog();
         if (!this.hass) return;
         const hass = this.hass;
@@ -2532,7 +2533,7 @@ export class SmartPlantsPanel extends LitElement {
   // working, so the dialog says how many there are.
   private _renderRetireDialog(base: PlantRecord) {
     const l = this._l; const related = this._related.length;
-    return html`<dialog aria-labelledby="dialog-title" @cancel=${(e: Event) => { e.preventDefault(); this._closeDialog(); }} @keydown=${(e: KeyboardEvent) => this._trapFocus(e)}><h2 id="dialog-title" tabindex="-1">${l.t("dialog.retire_title", { name: base.name })}</h2>
+    return html`<dialog aria-labelledby="dialog-title" @cancel=${(e: Event) => { e.preventDefault(); this._closeDialog(); }} @focusin=${noteModalFocus} @close=${(e: Event) => modalClosed(e, () => { this._closeDialog(); })} @keydown=${(e: KeyboardEvent) => this._trapFocus(e)}><h2 id="dialog-title" tabindex="-1">${l.t("dialog.retire_title", { name: base.name })}</h2>
       <p>${l.t("dialog.retire_body")}</p>
       ${related ? html`<p class="notice" role="note">${l.tn(related, "dialog.retire_automations_one", "dialog.retire_automations_other")}</p>` : nothing}
       <div class="actions"><button @click=${() => this._closeDialog()}>${l.t("common.cancel")}</button><button class="primary" ?disabled=${this._formBusy || this._blocked || !!this._conflict} @click=${() => { this._closeDialog(); void this._retire(base); }}>${l.t("dialog.retire_confirm")}</button></div></dialog>`;
@@ -2828,7 +2829,7 @@ export class SmartPlantsPanel extends LitElement {
           onOpenEditor: () => { this._closeDialog(); this._navigate("/config/automation/edit/new"); }, onClose: () => this._closeDialog() });
       } else body = html`<p>${l.t("care_plan.error_task_gone")}</p><div class="actions dialog-actions"><span class="spacer"></span><button type="button" @click=${() => this._closeDialog()}>${l.t("care_plan.close")}</button></div>`;
     }
-    return html`<dialog class="care-dialog" aria-labelledby="dialog-title" @cancel=${(e: Event) => { e.preventDefault(); if (!this._formBusy) this._closeDialog(); }} @keydown=${(e: KeyboardEvent) => this._trapFocus(e)}>
+    return html`<dialog class="care-dialog" aria-labelledby="dialog-title" @cancel=${(e: Event) => { e.preventDefault(); if (!this._formBusy) this._closeDialog(); }} @focusin=${noteModalFocus} @close=${(e: Event) => modalClosed(e, () => { if (!this._formBusy) this._closeDialog(); })} @keydown=${(e: KeyboardEvent) => this._trapFocus(e)}>
       <h2 id="dialog-title" tabindex="-1">${title}</h2><div class="dialog-body">${body}</div></dialog>`;
   }
   private async _uploadImage(plant: PlantRecord, file: File): Promise<void> {
@@ -3346,7 +3347,7 @@ export class SmartPlantsPanel extends LitElement {
     const current = activeSnooze(plant.snoozed_until);
     const currentDate = current ? snoozeEndDate(current, this._timeZone()) : null;
     const busy = this._formBusy || this._blocked || !!this._conflict;
-    return html`<dialog class="care-dialog snooze-dialog" aria-labelledby="dialog-title" aria-describedby="snooze-intro" @cancel=${(e: Event) => { e.preventDefault(); this._closeDialog(); }} @keydown=${(e: KeyboardEvent) => this._trapFocus(e)}>
+    return html`<dialog class="care-dialog snooze-dialog" aria-labelledby="dialog-title" aria-describedby="snooze-intro" @cancel=${(e: Event) => { e.preventDefault(); this._closeDialog(); }} @focusin=${noteModalFocus} @close=${(e: Event) => modalClosed(e, () => { this._closeDialog(); })} @keydown=${(e: KeyboardEvent) => this._trapFocus(e)}>
       <h2 id="dialog-title" tabindex="-1">${l.t(currentDate ? "snooze.title_change" : "snooze.title", { name: plant.name })}</h2>
       <div class="dialog-body">
         <p class="muted" id="snooze-intro">${l.t("snooze.intro")}</p>
@@ -3457,7 +3458,7 @@ export class SmartPlantsPanel extends LitElement {
     const busy = this._formBusy || this._blocked;
     const summary = [kept === active.length ? l.t("snooze.all_none") : l.tn(active.length - kept, "snooze.all_summary_one", "snooze.all_summary_other"),
       paused ? l.t("snooze.all_paused") : "", kept && kept < active.length ? l.tn(kept, "snooze.all_kept_one", "snooze.all_kept_other") : ""].filter(Boolean).join(" ");
-    return html`<dialog class="care-dialog snooze-dialog" aria-labelledby="dialog-title" aria-describedby="snooze-intro" @cancel=${(e: Event) => { e.preventDefault(); this._closeDialog(); }} @keydown=${(e: KeyboardEvent) => this._trapFocus(e)}>
+    return html`<dialog class="care-dialog snooze-dialog" aria-labelledby="dialog-title" aria-describedby="snooze-intro" @cancel=${(e: Event) => { e.preventDefault(); this._closeDialog(); }} @focusin=${noteModalFocus} @close=${(e: Event) => modalClosed(e, () => { this._closeDialog(); })} @keydown=${(e: KeyboardEvent) => this._trapFocus(e)}>
       <h2 id="dialog-title" tabindex="-1">${l.t("snooze.title_all")}</h2>
       <div class="dialog-body">
         <p class="muted" id="snooze-intro">${l.t("snooze.intro")}</p>
@@ -3647,7 +3648,7 @@ export class SmartPlantsPanel extends LitElement {
     // Nothing to save when no check differs and the plant has no winter values to remove.
     const unchanged = thresholds === null && !winterThresholds(plant);
     const roles = winterEditorRoles(plant);
-    return html`<dialog class="care-dialog winter-dialog" aria-labelledby="dialog-title" aria-describedby="winter-intro" @cancel=${(e: Event) => { e.preventDefault(); if (!this._formBusy) this._closeDialog(); }} @keydown=${(e: KeyboardEvent) => this._trapFocus(e)}>
+    return html`<dialog class="care-dialog winter-dialog" aria-labelledby="dialog-title" aria-describedby="winter-intro" @cancel=${(e: Event) => { e.preventDefault(); if (!this._formBusy) this._closeDialog(); }} @focusin=${noteModalFocus} @close=${(e: Event) => modalClosed(e, () => { if (!this._formBusy) this._closeDialog(); })} @keydown=${(e: KeyboardEvent) => this._trapFocus(e)}>
       <h2 id="dialog-title" tabindex="-1">${l.t("winter.editor_title", { name: plant.name })}</h2>
       <div class="dialog-body">
         <p class="muted" id="winter-intro">${l.t("winter.editor_intro")}</p>
@@ -3687,7 +3688,7 @@ export class SmartPlantsPanel extends LitElement {
     const plant = this._plantById(plantId);
     if (!plant) return nothing;
     const l = this._l; const busy = this._formBusy || this._blocked || !!this._conflict;
-    return html`<dialog class="care-dialog winter-remove-dialog" aria-labelledby="dialog-title" aria-describedby="winter-remove-body" @cancel=${(e: Event) => { e.preventDefault(); this._closeDialog(); }} @keydown=${(e: KeyboardEvent) => this._trapFocus(e)}>
+    return html`<dialog class="care-dialog winter-remove-dialog" aria-labelledby="dialog-title" aria-describedby="winter-remove-body" @cancel=${(e: Event) => { e.preventDefault(); this._closeDialog(); }} @focusin=${noteModalFocus} @close=${(e: Event) => modalClosed(e, () => { this._closeDialog(); })} @keydown=${(e: KeyboardEvent) => this._trapFocus(e)}>
       <h2 id="dialog-title" tabindex="-1">${l.t("winter.remove_title")}</h2>
       <div class="dialog-body"><p id="winter-remove-body">${l.t("winter.remove_body", { name: plant.name })}</p>
         <div class="actions dialog-actions"><span class="spacer"></span>
