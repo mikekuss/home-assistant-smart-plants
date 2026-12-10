@@ -344,13 +344,36 @@ def validate_payload(kind: object, payload: object, *, photo_count: int = 0) -> 
         _text(payload["text"], "text", 1000, required=photo_count == 0)
 
 
+def event_instant(event: CareEvent) -> datetime:
+    """Return when ``event`` happened, as a UTC instant."""
+    return parse_occurred_at(event.occurred_at).astimezone(UTC)
+
+
 def ordered_events(events: tuple[CareEvent, ...]) -> list[CareEvent]:
+    """Sort newest first by instant; entries at the same instant by ``id``."""
     ordered = sorted(events, key=lambda event: event.id)
-    ordered.sort(
-        key=lambda event: parse_occurred_at(event.occurred_at).astimezone(UTC),
-        reverse=True,
-    )
+    ordered.sort(key=event_instant, reverse=True)
     return ordered
+
+
+def timeline_cursor(event: CareEvent) -> str:
+    """Return the paging position just after ``event`` in ``ordered_events``."""
+    return f"{utc_timestamp(event_instant(event))}|{event.id}"
+
+
+def parse_timeline_cursor(value: object) -> tuple[datetime, str]:
+    """Parse a ``timeline_cursor`` value into its instant and event id."""
+    if not isinstance(value, str) or value.count("|") != 1:
+        raise ValueError("invalid cursor")
+    instant, event_id = value.split("|")
+    try:
+        parsed_time = parse_utc_timestamp(instant, "cursor")
+        parsed_id = UUID(event_id)
+    except ValueError as err:
+        raise ValueError("invalid cursor") from err
+    if parsed_id.version != _UUID_VERSION or str(parsed_id) != event_id:
+        raise ValueError("invalid cursor")
+    return parsed_time, event_id
 
 
 def care_summary(events: tuple[CareEvent, ...]) -> dict[str, Any]:

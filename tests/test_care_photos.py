@@ -1278,9 +1278,12 @@ async def test_panel_info_lists_and_overview(
         "total": CARE_PHOTO_MAX_TOTAL,
     }
     for command in ("smart_plants/plants/list", "smart_plants/plants/overview"):
-        rendered = json.dumps(await call({"type": command}))
+        result = await call({"type": command})
+        rendered = json.dumps(result)
         assert '"photos"' not in rendered
-        assert "care_photos" not in rendered
+        assert '"care_photos"' not in rendered
+        if command == "smart_plants/plants/list":
+            assert result["has_care_photos"] is True
 
 
 async def test_diagnostics_count_care_photos_without_ids(
