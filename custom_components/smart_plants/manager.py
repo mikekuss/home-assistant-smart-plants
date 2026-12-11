@@ -34,10 +34,12 @@ from homeassistant.helpers.event import (
 from homeassistant.util import dt as dt_util
 
 from .care import (
+    CARE_EVENT_KINDS,
     CARE_PROVENANCES,
     CARE_TASK_TYPES,
     CareEvent,
     clean_note,
+    event_instant,
     kind_for_task_type,
     minimal_care_payload,
     newest_matching_occurred_at,
@@ -46,6 +48,7 @@ from .care import (
     parse_utc_timestamp,
     rotate_for_append,
     task_matches_event,
+    timeline_cursor,
     utc_timestamp,
 )
 from .const import (
@@ -1336,6 +1339,80 @@ class SmartPlantsManager:
             "summary": plant.care_summary(),
             "care_photos": self.care_photos_for(plant.care_events),
         }
+
+    def care_timeline(
+        self,
+        *,
+        plant_id: str | None = None,
+        kinds: Collection[str] | None = None,
+        with_photos: bool = False,
+        limit: int = 50,
+        after: tuple[datetime, str] | None = None,
+    ) -> dict[str, Any]:
+        """
+        Return one page of the care entries of live and retired plants.
+
+        Entries come in ``ordered_events`` order across all plants: newest
+        first by instant, entries at the same instant by ``id``. ``after`` is
+        a parsed ``timeline_cursor``: the page starts right after that
+        position, so entries added since the previous page do not shift it.
+        ``facets`` (the kinds present and whether any entry has photos, in
+        the plant scope, regardless of ``kinds`` and ``with_photos``) comes
+        with the first page only.
+        """
+        self._raise_if_unavailable()
+        records: list[tuple[PlantRecord | ArchivedPlant, bool]]
+        if plant_id is None:
+            records = [
+                *((plant, False) for plant in self._snapshot.plants.values()),
+                *((record, True) for record in self._snapshot.archived_plants.values()),
+            ]
+        else:
+            record = self._care_photo_record(plant_id)
+            records = [(record, isinstance(record, ArchivedPlant))]
+        present: set[str] = set()
+        any_photos = False
+        matches: list[tuple[datetime, CareEvent, str, bool]] = []
+        for record, retired in records:
+            for event in record.care_events:
+                present.add(event.kind)
+                any_photos = any_photos or bool(event.photos)
+                if kinds is not None and event.kind not in kinds:
+                    continue
+                if with_photos and not event.photos:
+                    continue
+                instant = event_instant(event)
+                if after is not None and (
+                    instant > after[0] or (instant == after[0] and event.id <= after[1])
+                ):
+                    continue
+                matches.append((instant, event, record.id, retired))
+        matches.sort(key=lambda match: match[1].id)
+        matches.sort(key=lambda match: match[0], reverse=True)
+        page = matches[:limit]
+        events = [match[1] for match in page]
+        result: dict[str, Any] = {
+            "events": [
+                {**event.as_storage(), "plant_id": owner, "retired": retired}
+                for _instant, event, owner, retired in page
+            ],
+            "care_photos": self.care_photos_for(events),
+            "next_cursor": (
+                timeline_cursor(events[-1]) if len(matches) > limit else None
+            ),
+            "facets": None,
+        }
+        if after is None:
+            result["facets"] = {
+                "kinds": [kind for kind in CARE_EVENT_KINDS if kind in present],
+                "has_photos": any_photos,
+            }
+        return result
+
+    @property
+    def has_care_photos(self) -> bool:
+        """Whether a care entry of a live or retired plant has a photo."""
+        return bool(referenced_care_photo_ids(self._snapshot))
 
     async def async_add_watering(  # noqa: PLR0913
         self,

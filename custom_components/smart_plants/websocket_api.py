@@ -7,8 +7,9 @@ compatibly):
 Commands (all admin-only):
 
 * ``smart_plants/plants/list`` -> ``{"plants": [PlantListView, ...],
-  "archived_count", "photo_meta"}``; ``archived_count`` is the number of
-  retired plants. ``PlantListView`` is a ``PlantView`` without
+  "archived_count", "has_care_photos", "photo_meta"}``; ``archived_count``
+  is the number of retired plants, ``has_care_photos`` whether a care entry
+  of a live or retired plant has a photo. ``PlantListView`` is a ``PlantView`` without
   ``care_events``: the care history comes from ``smart_plants/care/list``,
   the last watering from ``smart_plants/plants/overview``. ``photo_meta``
   is ``{image_id: {"thumbhash"}}`` for the photos in the reply whose
@@ -58,6 +59,23 @@ Commands (all admin-only):
   "thumbhash", "added_at", "v"}}`` for the photos whose metadata is known:
   the size of the stored copy, its placeholder, its upload time and the
   content hash to pass as ``v`` when the photo is fetched.
+* ``smart_plants/care/timeline`` -> ``{"events", "care_photos",
+  "next_cursor", "facets"}``; one page of the care entries of all live and
+  retired plants, or of the one plant ``plant_id`` names (live or retired).
+  ``events`` are ``smart_plants/care/list`` events plus ``plant_id`` and
+  ``retired`` (bool), newest first by instant, entries at the same instant
+  by ``id``. Optional ``kinds`` (care kinds, each at most once) and
+  ``with_photos`` (only entries with a photo) filter them; ``limit`` (1 to
+  100, default 50) caps the page. ``care_photos`` as for
+  ``smart_plants/care/list``, for the photos of this page. ``next_cursor``
+  is ``null`` on the last page; otherwise pass it as ``cursor`` for the
+  next one. A cursor marks a position, not an offset: entries added since
+  do not shift later pages, but an entry whose time was edited in between
+  can appear twice or not at all, so a client keeps one copy per ``id``.
+  ``facets`` is ``{"kinds": [kind, ...], "has_photos"}`` on the first page
+  (no ``cursor``) and ``null`` on later ones: the kinds that occur and
+  whether any entry has a photo, for the plant scope regardless of
+  ``kinds`` and ``with_photos``. A malformed cursor is ``invalid_format``.
 * ``smart_plants/roles/set_sources`` -> ``{"plant": PlantView}``
 * ``smart_plants/roles/set_primary`` -> ``{"plant": PlantView}``
 * ``smart_plants/roles/set_aggregation`` -> ``{"plant": PlantView}``
@@ -202,7 +220,13 @@ from homeassistant.components.websocket_api.decorators import (
 from homeassistant.config_entries import ConfigEntryState
 
 from .api_errors import ERR_STORAGE_FAILED, storage_error_reply
-from .care import CARE_TASK_TYPES, care_summary, ordered_events
+from .care import (
+    CARE_EVENT_KINDS,
+    CARE_TASK_TYPES,
+    care_summary,
+    ordered_events,
+    parse_timeline_cursor,
+)
 from .const import (
     CARE_PHOTO_MAX_PER_ENTRY,
     CARE_PHOTO_MAX_PER_PLANT,
@@ -251,6 +275,8 @@ from .roles import role_definitions
 from .schema_library import vol
 
 if TYPE_CHECKING:
+    from datetime import datetime
+
     from homeassistant.core import HomeAssistant
 
 _LOGGER = logging.getLogger(__name__)
@@ -276,6 +302,9 @@ _PLANT_ID_MAX_LEN = 200
 _SHORT_TEXT_MAX_LEN = 500
 _PROVIDER_KEY_MAX_LEN = 60
 _WS_LIST_MAX_COUNT = 50
+_TIMELINE_DEFAULT_LIMIT = 50
+_TIMELINE_MAX_LIMIT = 100
+_TIMELINE_CURSOR_MAX_LEN = 128
 
 
 def _positive_int(value: Any) -> int:
@@ -499,6 +528,7 @@ async def _handle_list(
         {
             "plants": [plant.as_list_view() for plant in plants],
             "archived_count": len(manager.list_archived()),
+            "has_care_photos": manager.has_care_photos,
             "photo_meta": manager.photo_meta_for(
                 plant.image.id for plant in plants if plant.image is not None
             ),
@@ -684,6 +714,75 @@ async def _handle_care_list(
         result = manager.care_history(msg["plant_id"])
     except SmartPlantsPlantNotFoundError:
         connection.send_error(msg["id"], ERR_NOT_FOUND, "plant not found")
+        return
+    except SmartPlantsManagerUnavailableError:
+        _reply_not_loaded(connection, msg["id"])
+        return
+    connection.send_result(msg["id"], result)
+
+
+def _timeline_limit(value: Any) -> int:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, int)
+        or not 1 <= value <= _TIMELINE_MAX_LIMIT
+    ):
+        raise vol.Invalid(f"limit must be an integer from 1 to {_TIMELINE_MAX_LIMIT}")
+    return int(value)
+
+
+def _timeline_kinds(value: Any) -> list[str]:
+    if (
+        not isinstance(value, list)
+        or not value
+        or not all(isinstance(kind, str) and kind in CARE_EVENT_KINDS for kind in value)
+        or len(set(value)) != len(value)
+    ):
+        raise vol.Invalid("kinds must name care kinds, each at most once")
+    return value
+
+
+def _timeline_cursor(value: Any) -> tuple[datetime, str]:
+    if not isinstance(value, str) or len(value) > _TIMELINE_CURSOR_MAX_LEN:
+        raise vol.Invalid("invalid cursor")
+    try:
+        return parse_timeline_cursor(value)
+    except ValueError as err:
+        raise vol.Invalid("invalid cursor") from err
+
+
+@websocket_command(
+    {
+        vol.Required("type"): "smart_plants/care/timeline",
+        vol.Optional("plant_id"): _plant_id,
+        vol.Optional("kinds"): _timeline_kinds,
+        vol.Optional("with_photos", default=False): bool,
+        vol.Optional("limit", default=_TIMELINE_DEFAULT_LIMIT): _timeline_limit,
+        vol.Optional("cursor"): _timeline_cursor,
+    }
+)
+@require_admin
+@async_response
+async def _handle_care_timeline(
+    hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]
+) -> None:
+    manager = _current_manager(hass)
+    if manager is None:
+        _reply_not_loaded(connection, msg["id"])
+        return
+    try:
+        result = manager.care_timeline(
+            plant_id=msg.get("plant_id"),
+            kinds=msg.get("kinds"),
+            with_photos=msg["with_photos"],
+            limit=msg["limit"],
+            after=msg.get("cursor"),
+        )
+    except SmartPlantsPlantNotFoundError:
+        connection.send_error(msg["id"], ERR_NOT_FOUND, "plant not found")
+        return
+    except SmartPlantsValidationError as err:
+        connection.send_error(msg["id"], ERR_INVALID_FORMAT, str(err))
         return
     except SmartPlantsManagerUnavailableError:
         _reply_not_loaded(connection, msg["id"])
@@ -2338,6 +2437,7 @@ def async_register(hass: HomeAssistant) -> None:
         return
     async_register_command(hass, _handle_list)
     async_register_command(hass, _handle_care_list)
+    async_register_command(hass, _handle_care_timeline)
     async_register_command(hass, _handle_care_add_watering)
     async_register_command(hass, _handle_care_add)
     async_register_command(hass, _handle_care_edit)
