@@ -314,25 +314,13 @@ describe("the care form overlay, when things go wrong", () => {
     expect(root(panel).activeElement).toBe(note);
   });
 
-  it("shows Saved. at the top of the page only for a moment", async () => {
-    const timers: Array<() => void> = [];
-    const setTimer = window.setTimeout.bind(window);
-    vi.spyOn(window, "setTimeout").mockImplementation(((handler: () => void, delay?: number) => {
-      if (delay === 4000) { timers.push(handler); return 0; }
-      return setTimer(handler, delay);
-    }) as typeof window.setTimeout);
-    const b = backend();
-    const panel = await mount(b);
+  it("confirms a saved entry with a toast, not with a bar that moves the page", async () => {
+    const panel = await mount(backend());
+    const toasts: string[] = []; panel.addEventListener("hass-notification", e => toasts.push((e as CustomEvent<{ message: string }>).detail.message));
     historyButton(panel, "Log care")!.click(); await settle(panel);
     root(panel).querySelector<HTMLButtonElement>("#care-form .care-actions .save")!.click(); await settle(panel); await settle(panel);
-    expect(root(panel).querySelector(".panel-content > p.notice[role=status]")?.textContent).toBe("Saved.");
-    // Opening the form again clears it at once.
-    historyButton(panel, "Log care")!.click(); await settle(panel);
-    expect(state(panel)._notice).toBe("");
-    closeButton(panel).click(); await settle(panel);
-    state(panel)._notice = "Saved."; await settle(panel);
-    timers.forEach(run => run()); await settle(panel);
-    expect(state(panel)._notice).toBe("");
+    expect(toasts).toEqual(["Saved"]);
+    expect(root(panel).querySelector(".panel-content > p.notice")).toBeNull();
   });
 
   it("sums up the waterings in a short line", async () => {
