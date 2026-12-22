@@ -76,7 +76,7 @@ export function byDay(events: readonly CareEvent[]): CareEvent[] {
 }
 
 // Entries of a further page added to the ones already loaded, each once.
-export function mergeEntries(loaded: readonly CareEvent[], page: readonly CareEvent[]): CareEvent[] {
+export function mergeEntries<T extends CareEvent>(loaded: readonly T[], page: readonly T[]): T[] {
   const seen = new Set(loaded.map(event => event.id));
   return [...loaded, ...page.filter(event => !seen.has(event.id) && seen.add(event.id))];
 }
@@ -126,4 +126,33 @@ export function rangeLabel(l: Localizer, run: TimelineRun): string {
   if (newest === oldest) return dayLabel(l, newest);
   const short = { day: "numeric", month: "short" } as const;
   return l.t("timeline.range", { from: l.calendar(oldest, short), to: l.calendar(newest, short) });
+}
+
+// The age in full words for screen readers: "1 year, 3 months", "less than
+// a month"; "" when the age isn't known.
+export function ageLabel(l: Localizer, acquiredAt: string | null | undefined, date: string): string {
+  const months = ageInMonths(acquiredAt, date);
+  if (months === null) return "";
+  const years = Math.floor(months / 12); const rest = months % 12;
+  if (!years && !rest) return l.t("timeline.age_new_long");
+  const y = years ? l.tn(years, "archive.years_one", "archive.years_other") : "";
+  const m = rest ? l.tn(rest, "archive.months_one", "archive.months_other") : "";
+  return y && m ? l.t("archive.duration_both", { years: y, months: m }) : y || m;
+}
+
+// How many filters are on, for the count on the filter button: the ticked
+// kinds (none, or every kind there is, means all kinds) plus one for "Only
+// entries with photos" while it applies.
+export function activeFilters(kinds: ReadonlySet<string>, available: readonly string[], photos: boolean): number {
+  const ticked = available.length ? [...kinds].filter(kind => available.includes(kind)).length : kinds.size;
+  const all = available.length > 0 && ticked >= available.length;
+  return (all ? 0 : ticked) + (photos ? 1 : 0);
+}
+
+// "Aloe 2×, Fern" for the plain waterings of several plants, in the order
+// the plants first occur.
+export function wateringsByPlant(events: readonly CareEvent[], nameOf: (event: CareEvent) => string): string {
+  const counts = new Map<string, number>();
+  for (const event of events) { const name = nameOf(event); counts.set(name, (counts.get(name) ?? 0) + 1); }
+  return [...counts].map(([name, count]) => count > 1 ? `${name} ${count}×` : name).join(", ");
 }

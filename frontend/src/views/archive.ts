@@ -21,7 +21,7 @@ import { photoCount } from "../care-photos.js";
 import "../components/sp-photo-viewer.js";
 import type { ViewerItem } from "../components/sp-photo-viewer.js";
 import { renderCareTimeline, timelineStyles } from "./care-timeline.js";
-import { ageText, timelinePhotos } from "../timeline-model.js";
+import { ageLabel, ageText, timelinePhotos } from "../timeline-model.js";
 import type { ArchivedPlantSummary, ArchivedPlantView, CareEvent, HomeAssistantLike, PhotoMeta, PhotoSize, PlantRecord, RestoreCheck } from "../types.js";
 import { photoQueue } from "../photo-queue.js";
 import { inputMaxLength, withinChars } from "../text.js";
@@ -317,7 +317,7 @@ export class SmartPlantsArchive extends LitElement {
   }
   // The photos of the timeline in viewer order.
   private _timelineItems(plant: ArchivedPlantView): ViewerItem[] {
-    return timelinePhotos(plant.events).map(({ event, photoId }) => ({ event, photoId, kind: this.l.t(`care_kind.${event.kind}`), age: ageText(this.l, plant.acquired_at, event.local_date) }));
+    return timelinePhotos(plant.events).map(({ event, photoId }) => ({ event, photoId, kind: this.l.t(`care_kind.${event.kind}`), age: ageText(this.l, plant.acquired_at, event.local_date), ageLabel: ageLabel(this.l, plant.acquired_at, event.local_date) }));
   }
   private _openTimeline(plant: ArchivedPlantView, event: CareEvent, photoId: string, trigger: HTMLElement): void {
     const index = this._timelineItems(plant).findIndex(item => item.event.id === event.id && item.photoId === photoId);

@@ -48,7 +48,9 @@ test("the With photos chip shows the timeline by month and day, and All goes bac
   const days = timeline(page).getByRole("heading", { level: 5 });
   await expect(days).toHaveCount(2);
   // The plant was acquired 400 days ago: its age shows on each day.
-  await expect(days.first()).toContainText(/· 1 y \d+ m$/);
+  await expect(days.first().locator(".tl-age")).toHaveText(/· 1 y \d+ m$/);
+  // Screen readers hear the age in full words.
+  await expect(days.first().locator(".sr-only")).toHaveText(/^, 1 year(, \d+ months?)?$/);
   await expect(timeline(page).locator(".tl-entry")).toHaveCount(2);
   await expect(photoButtons(page)).toHaveCount(3);
   // The plain watering has no photo and stays out; the list is gone.
@@ -78,6 +80,7 @@ test("the viewer pages through every photo of the timeline and closes onto the p
   await expect(strip.getByRole("button")).toHaveCount(3);
   await expect(strip.getByRole("button", { name: "Photo 1 of 3" })).toHaveAttribute("aria-current", "true");
   await expect(dialog.getByText(/^Office Aloe · 1 y \d+ m$/)).toBeVisible();
+  await expect(dialog.locator(".meta .sr-only")).toHaveText(/^Office Aloe, 1 year/);
   await audit(page, info, "care-timeline-viewer");
   await page.keyboard.press("End");
   const note = page.getByRole("dialog", { name: /^Note · / });

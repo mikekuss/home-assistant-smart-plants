@@ -19,6 +19,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   timeline by month and day, with larger photos and the plant's age on each day. The photo viewer
   then pages through all of the timeline's photos, with a strip of thumbnails. Retired plants
   with photos get the same chip and a read-only timeline. Plants without photos look as before.
+  **Care timeline** in the overview's menu shows the care of all plants, retired ones included,
+  filtered by plant, kind of care and photos. A button in the header opens it once a care entry
+  has a photo.
 
 ### Changed
 

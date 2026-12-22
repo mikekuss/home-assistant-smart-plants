@@ -1,6 +1,7 @@
 // The care timeline: care entries along a rail, by month and by day, with
 // larger photos than the care history's list. The plant page shows it for
-// the "With photos" filter, the retired plant page read-only.
+// the "With photos" filter, the retired plant page read-only, and the care
+// timeline page the entries of all plants, each with a button to its plant.
 import { css, html, nothing } from "lit";
 import type { TemplateResult } from "lit";
 import { repeat } from "lit/directives/repeat.js";
@@ -8,7 +9,7 @@ import type { Localizer } from "../localize.js";
 import { isMessageKey } from "../localize.js";
 import { entryText, thumbnailSize } from "../care-photos.js";
 import type { CareEvent, CarePhotos, HomeAssistantLike } from "../types.js";
-import { ageText, dayLabel, groupTimeline, isRun, monthLabel, rangeLabel } from "../timeline-model.js";
+import { ageLabel, ageText, dayLabel, groupTimeline, isRun, monthLabel, rangeLabel } from "../timeline-model.js";
 import type { TimelineDay, TimelineRow, TimelineRun } from "../timeline-model.js";
 import { CARE_ICONS, careDetails } from "./plant.js";
 import "../components/sp-care-photo.js";
@@ -31,6 +32,7 @@ export const timelineStyles = css`
     background: var(--ha-card-background, var(--sp-card)); border: 3px solid var(--sp-leaf); }
   .tl-date { display: inline-flex; align-items: center; flex-wrap: wrap; padding: 2px 10px; border-radius: 12px; background: var(--sp-leaf-wash); color: color-mix(in srgb, var(--sp-success) 55%, var(--sp-text)); }
   .tl-age { font-weight: 400; }
+  .tl .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
   .tl-entries { display: grid; gap: 8px; }
   .tl-entry { position: relative; padding: 12px 14px; border-radius: 12px; background: color-mix(in srgb, var(--sp-text) 5%, transparent); min-width: 0; }
   .tl-entry.menu { padding-inline-end: 4px; }
@@ -41,6 +43,7 @@ export const timelineStyles = css`
   .tl-eh { display: flex; align-items: center; gap: 8px; min-height: 24px; }
   .tl-entry.menu .tl-eh { margin-block: -8px; min-height: 40px; }
   .tl-eh ha-icon { --mdc-icon-size: 18px; flex: none; color: color-mix(in srgb, var(--sp-primary) 60%, var(--sp-text)); }
+  .tl-kind { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; }
   .tl-title { flex: 1 1 auto; min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
   .tl-eh time { flex: none; font-size: 13px; color: var(--sp-tl-muted); font-variant-numeric: tabular-nums; }
   .tl-sub { margin: 2px 0 0; font-size: 13px; color: var(--sp-tl-muted); overflow-wrap: anywhere; }
@@ -74,6 +77,14 @@ export interface TimelineOptions {
   l: Localizer;
   hass: HomeAssistantLike | undefined;
   plantId: string;
+  // The plant of an entry, when the entries are of several plants.
+  plantOf?: ((event: CareEvent) => string) | undefined;
+  // What stands before the entry's kind, such as a button to its plant.
+  header?: ((event: CareEvent) => TemplateResult) | undefined;
+  // How a photo button names its entry; by default "Repotting on 5 Dec".
+  photoEntry?: ((event: CareEvent) => string) | undefined;
+  // The text of a row of plain waterings; by default "Watered 3×".
+  waterings?: ((events: CareEvent[]) => string) | undefined;
   // The entries to show, newest first.
   events: readonly CareEvent[];
   photos: CarePhotos;
@@ -103,13 +114,14 @@ function photoGrid(o: TimelineOptions, event: CareEvent): TemplateResult | typeo
   const ids = event.photos ?? [];
   if (!ids.length) return nothing;
   const fresh = o.sprouting?.eventId === event.id ? ids.filter(id => o.sprouting!.photos.has(id)) : [];
-  const entry = entryText(o.l, event, o.title(event));
+  const entry = o.photoEntry?.(event) ?? entryText(o.l, event, o.title(event));
   const variant = thumbnailSize();
+  const plantId = o.plantOf?.(event) ?? o.plantId;
   return html`<div class=${`tl-photos n${Math.min(ids.length, 4)}${fresh.length ? " sprouting" : ""}`} style=${`--n: ${ids.length}`}>${repeat(ids, id => id, (id, index) => {
     const meta = o.photos[id];
     return html`<button type="button" class=${fresh.includes(id) ? "fresh" : ""} style=${`--i: ${Math.max(0, fresh.indexOf(id))}`} data-photo=${id}
       aria-label=${o.l.t("care_photos.open", { index: index + 1, count: ids.length, entry })} @click=${(e: Event) => o.onOpen(event, id, e.currentTarget as HTMLElement)}>
-      <sp-care-photo .hass=${o.hass} .plantId=${o.plantId} .eventId=${event.id} .photoId=${id} .version=${meta?.v ?? ""} .thumbhash=${meta?.thumbhash ?? null} .variant=${variant}></sp-care-photo></button>`;
+      <sp-care-photo .hass=${o.hass} .plantId=${plantId} .eventId=${event.id} .photoId=${id} .version=${meta?.v ?? ""} .thumbhash=${meta?.thumbhash ?? null} .variant=${variant}></sp-care-photo></button>`;
   })}</div>`;
 }
 
@@ -121,19 +133,20 @@ function entryRow(o: TimelineOptions, event: CareEvent, withTime: boolean): Temp
   const time = withTime ? html`<time datetime=${event.occurred_at}>${l.recordedTime(event.occurred_at)}</time>` : nothing;
   const menu = o.menu?.(event);
   const classes = ["tl-entry", menu ? "menu" : "", o.flash === event.id ? "flash" : ""].filter(Boolean).join(" ");
-  return html`<li class=${classes} data-event=${event.id} tabindex="-1">
-    <div class="tl-eh"><ha-icon aria-hidden="true" .icon=${CARE_ICONS[event.kind]}></ha-icon><span class="tl-title">${o.title(event)}</span>${time}${menu ?? nothing}</div>
+  return html`<li class=${classes} data-event=${event.id} data-kind=${event.kind} tabindex="-1">
+    <div class="tl-eh">${o.header?.(event) ?? nothing}<span class="tl-kind"><ha-icon aria-hidden="true" .icon=${CARE_ICONS[event.kind]}></ha-icon><span class="tl-title">${o.title(event)}</span></span>${time}${menu ?? nothing}</div>
     ${details.length ? html`<p class="tl-sub">${details.join(" · ")}</p>` : nothing}
     ${note ? html`<p class="tl-note">${note}</p>` : nothing}
     ${photoGrid(o, event)}</li>`;
 }
 
-function wateringsRow(l: Localizer, count: number): TemplateResult {
-  return html`<li class="tl-slim"><ha-icon aria-hidden="true" .icon=${CARE_ICONS.watering}></ha-icon><span>${l.tn(count, "timeline.watered_one", "timeline.watered_other")}</span></li>`;
+function wateringsRow(o: TimelineOptions, events: CareEvent[]): TemplateResult {
+  const text = o.waterings?.(events) ?? o.l.tn(events.length, "timeline.watered_one", "timeline.watered_other");
+  return html`<li class="tl-slim" data-kind="watering"><ha-icon aria-hidden="true" .icon=${CARE_ICONS.watering}></ha-icon><span>${text}</span></li>`;
 }
 
 function row(o: TimelineOptions, item: TimelineRow, withTime: boolean): TemplateResult {
-  return item.type === "waterings" ? wateringsRow(o.l, item.events.length) : entryRow(o, item.event, withTime);
+  return item.type === "waterings" ? wateringsRow(o, item.events) : entryRow(o, item.event, withTime);
 }
 
 function heading(level: number, cls: string, content: unknown): TemplateResult {
@@ -142,14 +155,15 @@ function heading(level: number, cls: string, content: unknown): TemplateResult {
 
 function dateChip(o: TimelineOptions, text: string, date: string | null): TemplateResult {
   const age = date ? ageText(o.l, o.acquiredAt, date) : "";
-  return html`<span class="tl-date">${text}${age ? html`<span class="tl-age">&nbsp;· ${age}</span>` : nothing}</span>`;
+  // "1 y 3 m" reads badly aloud; screen readers get the full words.
+  return html`<span class="tl-date">${text}${age ? html`<span class="tl-age" aria-hidden="true">&nbsp;· ${age}</span><span class="sr-only">, ${ageLabel(o.l, o.acquiredAt, date!)}</span>` : nothing}</span>`;
 }
 
 function day(o: TimelineOptions, item: TimelineDay | TimelineRun): TemplateResult {
   if (isRun(item)) {
-    const count = item.run.reduce((n, d) => n + d.rows.reduce((m, r) => m + (r.type === "waterings" ? r.events.length : 1), 0), 0);
+    const events = item.run.flatMap(d => d.rows.flatMap(r => r.type === "waterings" ? r.events : [r.event]));
     return html`<li class="tl-day">${heading(o.level + 1, "tl-day-h", dateChip(o, rangeLabel(o.l, item), item.run.length === 1 ? item.run[0]!.date : null))}
-      <ul class="tl-entries">${wateringsRow(o.l, count)}</ul></li>`;
+      <ul class="tl-entries">${wateringsRow(o, events)}</ul></li>`;
   }
   const withTime = item.rows.length > 1;
   return html`<li class="tl-day">${heading(o.level + 1, "tl-day-h", dateChip(o, dayLabel(o.l, item.date), item.date))}

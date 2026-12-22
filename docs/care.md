@@ -124,6 +124,30 @@ timeline.
 - **Retired plants:** the timeline is read-only, without **⋮** on the entries and without
   **Remove photo** in the viewer.
 
+#### All plants
+
+**⋮** > **Care timeline** on the overview opens one timeline for all plants, newest entry first.
+Once any care entry has a photo, a timeline button in the header opens it too. Retired plants are
+included until you delete them for good; their entries are marked **Retired**.
+
+- **Pick a plant:** the button at the top left shows **All plants** or the plant picked. Retired
+  plants follow at the end of its list. With one plant picked, each day shows the plant's age.
+- **Filter:** the filter button at the top right lists the kinds of care that occur and **Only
+  entries with photos**, which is ticked at first. No kind ticked means all kinds. A change applies
+  at once, and the number on the button says how many filters are on. If no plant has a photo, all
+  entries show. The plant and the filters stay as picked until the page is loaded again.
+- **Waterings:** while other kinds show too, waterings without a note or photo share one line per
+  day, such as "Watering: Aloe 2×, Fern". Days in a row with nothing else share one line with
+  their dates.
+- **Open the plant:** the plant's name on an entry opens its **Care** tab with that entry
+  highlighted, or a retired plant's page. Entries can only be edited there.
+- **Older entries** load while you scroll, 50 at a time, or with **Show older**.
+- **View photos:** the viewer pages through the photos of all plants shown, names the plant of
+  each, and loads older ones at the end. It offers **Download** only.
+
+The timeline is read again when you open it, when the connection comes back, and when you return
+to the browser tab after a minute or more. Care logged elsewhere meanwhile doesn't show at once.
+
 ### Waterings from the soil moisture sensor
 
 Smart Plants can log a watering by itself when nobody presses **Watered**. Where it's on, a

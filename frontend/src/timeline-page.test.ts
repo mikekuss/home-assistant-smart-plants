@@ -1,0 +1,472 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { api } from "./api.js";
+import { ENGLISH } from "./localize.js";
+import { SmartPlantsPanel } from "./panel.js";
+import { activeFilters, ageLabel, wateringsByPlant } from "./timeline-model.js";
+import { TIMELINE_PAGE, resetTimelineChoice } from "./views/timeline.js";
+import type { SmartPlantsTimeline, TimelineOpenDetail } from "./views/timeline.js";
+import { harness, sample, settle } from "./test-helpers.js";
+import type { ArchivedPlantSummary, CareEvent, HomeAssistantLike, PlantRecord } from "./types.js";
+
+const hex = (n: number) => n.toString(16).padStart(32, "0");
+const uuid = (n: number) => `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
+const meta = (n: number) => ({ w: 1600, h: 1200, thumbhash: "b9gVDYT4V2eGeXd7hXeIeQd5hG+4", added_at: "2026-11-12T10:00:00Z", v: `${n}`.padStart(16, "a") });
+type Entry = CareEvent & { plant_id: string; retired: boolean };
+function entry(n: number, plantId: string, day: string, patch: Partial<CareEvent> = {}, retired = false): Entry {
+  const at = `${day}T10:00:00Z`;
+  return { schema_version: 2, id: uuid(n), kind: "note", provenance: "manual", task_id: null, occurred_at: at, local_date: day, created_at: at, updated_at: at, payload: { text: `Note ${n}` }, ...patch, plant_id: plantId, retired };
+}
+const aloe: PlantRecord = { ...structuredClone(sample), id: "aloe", name: "Aloe", acquired_at: "2025-08-01" };
+const fern: PlantRecord = { ...structuredClone(sample), id: "fern", name: "Fern" };
+const basil: ArchivedPlantSummary = { id: "basil", revision: 2, name: "Basil", created_at: "2024-01-01T00:00:00Z", acquired_at: null, archived_at: "2026-11-01T00:00:00Z", species: null, category: null, image: null, area_name: null, event_count: 1 };
+
+// A backend that pages `entries` like the real command and records each
+// timeline request.
+function backend(entries: Entry[], options: { retired?: ArchivedPlantSummary[]; fail?: (msg: Record<string, unknown>) => boolean; hasCarePhotos?: boolean } = {}) {
+  const requests: Record<string, unknown>[] = [];
+  const h = harness([aloe, fern], msg => {
+    if (msg.type === "smart_plants/plants/list") return { plants: [aloe, fern], archived_count: options.retired?.length ?? 0, has_care_photos: options.hasCarePhotos ?? entries.some(e => e.photos?.length) };
+    if (msg.type === "smart_plants/archive/list") return { plants: options.retired ?? [], photo_meta: {} };
+    if (msg.type !== "smart_plants/care/timeline") return undefined;
+    requests.push(structuredClone(msg));
+    if (options.fail?.(msg)) return Promise.reject({ code: "unknown_error", message: "nope" });
+    const scope = entries.filter(e => !msg.plant_id || e.plant_id === msg.plant_id);
+    let list = scope.filter(e => (!msg.kinds || (msg.kinds as string[]).includes(e.kind)) && (!msg.with_photos || e.photos?.length));
+    if (msg.cursor) { const index = list.findIndex(e => e.id === msg.cursor); list = list.slice(index + 1); }
+    const limit = Number(msg.limit ?? 50); const page = list.slice(0, limit);
+    const care_photos = Object.fromEntries(page.flatMap(e => e.photos ?? []).map(id => [id, meta(parseInt(id, 16))]));
+    return { events: structuredClone(page), care_photos, next_cursor: list.length > limit ? page.at(-1)!.id : null,
+      facets: msg.cursor ? null : { kinds: [...new Set(scope.map(e => e.kind))], has_photos: scope.some(e => e.photos?.length) } };
+  });
+  return { ...h, requests };
+}
+
+async function mountPage(hass: HomeAssistantLike, plants: PlantRecord[] = [aloe, fern], archivedCount = 0): Promise<SmartPlantsTimeline> {
+  const page = document.createElement("smart-plants-timeline");
+  page.l = ENGLISH; page.plants = plants; page.archivedCount = archivedCount; page.hass = hass;
+  document.body.append(page);
+  for (let i = 0; i < 4; i++) await settle(page);
+  return page;
+}
+const shadow = (page: SmartPlantsTimeline) => page.shadowRoot!;
+// An IntersectionObserver the test reports to by hand.
+class FakeObserver {
+  static all: FakeObserver[] = [];
+  targets: Element[] = [];
+  constructor(private readonly callback: IntersectionObserverCallback) { FakeObserver.all.push(this); }
+  observe(target: Element): void { this.targets.push(target); }
+  unobserve(): void { this.targets = []; }
+  disconnect(): void { this.targets = []; }
+  takeRecords(): IntersectionObserverEntry[] { return []; }
+  static show(): void { for (const o of FakeObserver.all) if (o.targets.length) o.callback(o.targets.map(target => ({ isIntersecting: true, target }) as IntersectionObserverEntry), o as unknown as IntersectionObserver); }
+}
+const flushTimers = async (page: SmartPlantsTimeline) => { await new Promise(resolve => setTimeout(resolve, 200)); for (let i = 0; i < 3; i++) await settle(page); };
+
+beforeEach(() => {
+  resetTimelineChoice(); FakeObserver.all = [];
+  vi.stubGlobal("IntersectionObserver", FakeObserver);
+  vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
+  vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementation(function (this: HTMLDialogElement) { this.open = true; });
+  vi.spyOn(HTMLDialogElement.prototype, "close").mockImplementation(function (this: HTMLDialogElement) { this.open = false; });
+});
+afterEach(() => { document.body.replaceChildren(); vi.restoreAllMocks(); vi.unstubAllGlobals(); history.replaceState(null, "", "/"); });
+
+describe("care timeline model, for all plants", () => {
+  it("says the age in full words", () => {
+    expect(ageLabel(ENGLISH, "2025-08-01", "2026-11-12")).toBe("1 year, 3 months");
+    expect(ageLabel(ENGLISH, "2025-08-01", "2026-08-01")).toBe("1 year");
+    expect(ageLabel(ENGLISH, "2026-11-01", "2026-11-12")).toBe("less than a month");
+    expect(ageLabel(ENGLISH, null, "2026-11-12")).toBe("");
+  });
+  it("counts the active filters", () => {
+    const kinds = ["watering", "note", "pruning"];
+    expect(activeFilters(new Set(), kinds, false)).toBe(0);
+    expect(activeFilters(new Set(["note"]), kinds, true)).toBe(2);
+    // Every kind ticked is the same as none; kinds the plant has none of don't count.
+    expect(activeFilters(new Set(kinds), kinds, false)).toBe(0);
+    expect(activeFilters(new Set(["repotting", "note"]), kinds, false)).toBe(1);
+  });
+  it("names the plants of folded waterings with their count", () => {
+    const names: Record<string, string> = { a: "Aloe", f: "Fern" };
+    const events = [entry(1, "f", "2026-11-12"), entry(2, "a", "2026-11-12"), entry(3, "f", "2026-11-12")];
+    expect(wateringsByPlant(events, event => names[(event as Entry).plant_id]!)).toBe("Fern 2×, Aloe");
+  });
+});
+
+describe("api.careTimeline", () => {
+  it("sends only the filters that are set and drops malformed entries", async () => {
+    const good = entry(1, "aloe", "2026-11-12", { photos: [hex(1)] });
+    const { hass, send } = harness([], () => ({ events: [good, { ...good, id: "bad", plant_id: undefined }, { ...good, id: uuid(2), payload: { text: 5 } }], care_photos: { [hex(1)]: meta(1) }, next_cursor: "c1", facets: { kinds: ["note"], has_photos: true } }));
+    const page = await api.careTimeline(hass, { plantId: null, kinds: [], withPhotos: true, limit: 50 });
+    expect(send.mock.calls[0]![0]).toEqual({ type: "smart_plants/care/timeline", with_photos: true, limit: 50 });
+    expect(page.events.map(e => e.id)).toEqual([good.id]);
+    expect(page.events[0]).toMatchObject({ plant_id: "aloe", retired: false });
+    expect(page.nextCursor).toBe("c1");
+    expect(page.facets).toEqual({ kinds: ["note"], hasPhotos: true });
+    expect(Object.keys(page.carePhotos)).toEqual([hex(1)]);
+    await api.careTimeline(hass, { plantId: "aloe", kinds: ["note", "pruning"] }, "c1");
+    expect(send.mock.calls[1]![0]).toEqual({ type: "smart_plants/care/timeline", plant_id: "aloe", kinds: ["note", "pruning"], cursor: "c1" });
+  });
+});
+
+describe("the care timeline page", () => {
+  const photoEntries = () => [
+    entry(1, "aloe", "2026-11-12", { kind: "repotting", payload: { container: null, medium: null, note: "Bigger pot" }, photos: [hex(1), hex(2)] }),
+    entry(2, "fern", "2026-11-10", { kind: "watering", payload: { note: null } }),
+    entry(3, "basil", "2026-10-28", { photos: [hex(3)] }, true),
+  ];
+
+  it("starts with entries with photos of all plants, each with a button to its plant", async () => {
+    const b = backend(photoEntries(), { retired: [basil] });
+    const page = await mountPage(b.hass, [aloe, fern], 1);
+    expect(b.requests[0]).toEqual({ type: "smart_plants/care/timeline", with_photos: true, limit: TIMELINE_PAGE });
+    const cards = [...shadow(page).querySelectorAll<HTMLElement>(".tl-entry")];
+    expect(cards.map(c => c.querySelector(".tl-plant")?.getAttribute("aria-label"))).toEqual(["Open Aloe", "Open Basil"]);
+    // A retired plant's entry says so.
+    expect(cards[1]!.querySelector(".tl-retired")?.textContent).toBe("Retired");
+    expect(cards[0]!.querySelector(".tl-retired")).toBeNull();
+    // No age while entries of several plants are shown.
+    expect(shadow(page).querySelector(".tl-age")).toBeNull();
+    expect(shadow(page).querySelector("h2.sr-only")?.textContent).toBe("Entries");
+    expect([...shadow(page).querySelectorAll(".tl-month-h")].map(h => h.getAttribute("aria-level"))).toEqual(["3", "3"]);
+    const filter = shadow(page).querySelector<HTMLButtonElement>("button.fbtn")!;
+    expect(filter.getAttribute("aria-label")).toBe("Filter, 1 active");
+    expect(filter.getAttribute("aria-haspopup")).toBe("dialog");
+    expect(shadow(page).querySelector(".badge")?.textContent).toBe("1");
+    expect(shadow(page).querySelector(".tl-photos button")?.getAttribute("aria-label")).toBe("Open photo 1 of 2: Aloe: Repotting on Nov 12, 2026");
+  });
+
+  it("opens a plant from its button, a retired one too", async () => {
+    const b = backend(photoEntries(), { retired: [basil] });
+    const page = await mountPage(b.hass, [aloe, fern], 1);
+    const opened: TimelineOpenDetail[] = [];
+    page.addEventListener("timeline-open-plant", e => opened.push(e.detail));
+    shadow(page).querySelectorAll<HTMLButtonElement>(".tl-plant").forEach(button => button.click());
+    expect(opened).toEqual([{ plantId: "aloe", eventId: uuid(1), retired: false }, { plantId: "basil", eventId: uuid(3), retired: true }]);
+  });
+
+  it("shows every entry when no plant has a photo, without the photos filter", async () => {
+    const b = backend([entry(1, "aloe", "2026-11-12"), entry(2, "fern", "2026-11-10", { kind: "watering", payload: { note: null } })]);
+    const page = await mountPage(b.hass);
+    // The first answer says there are no photos: asked again without.
+    expect(b.requests.map(r => r.with_photos)).toEqual([true, undefined]);
+    expect(shadow(page).querySelectorAll(".tl-entry, .tl-slim")).toHaveLength(2);
+    expect(shadow(page).querySelector(".tl-slim")?.textContent?.trim()).toBe("Watering: Fern");
+    expect(shadow(page).querySelector(".badge")).toBeNull();
+    shadow(page).querySelector<HTMLButtonElement>("button.fbtn")!.click(); await settle(page);
+    expect([...shadow(page).querySelectorAll(".fopt")].map(o => o.textContent?.trim())).toEqual(["Watering", "Note"]);
+  });
+
+  it("shows an empty state without any care", async () => {
+    const b = backend([]);
+    const page = await mountPage(b.hass);
+    const empty = shadow(page).querySelector("sp-empty-state")!;
+    expect(empty.heading).toBe("No care recorded yet");
+    expect(shadow(page).querySelector(".fbar")).toBeNull();
+  });
+
+  it("applies a filter at once and offers Reset filters when nothing matches", async () => {
+    const b = backend(photoEntries());
+    const page = await mountPage(b.hass);
+    shadow(page).querySelector<HTMLButtonElement>("button.fbtn")!.click(); await settle(page);
+    expect(shadow(page).querySelector(".fpanel")?.getAttribute("role")).toBe("dialog");
+    expect(shadow(page).querySelector("button.fbtn")?.getAttribute("aria-expanded")).toBe("true");
+    const box = (name: string) => [...shadow(page).querySelectorAll<HTMLLabelElement>(".fopt")].find(o => o.textContent?.trim() === name)!.querySelector("input")!;
+    box("Watering").click(); await flushTimers(page);
+    expect(b.requests.at(-1)).toMatchObject({ kinds: ["watering"], with_photos: true });
+    expect(shadow(page).querySelector<HTMLButtonElement>("button.fbtn")!.getAttribute("aria-label")).toBe("Filter, 2 active");
+    const empty = shadow(page).querySelector("sp-empty-state")!;
+    expect(empty.heading).toBe("No entries with photos for this selection.");
+    empty.querySelector<HTMLButtonElement>("button")!.click(); await flushTimers(page);
+    expect(b.requests.at(-1)).toEqual({ type: "smart_plants/care/timeline", limit: TIMELINE_PAGE });
+    expect(shadow(page).querySelectorAll(".tl-entry, .tl-slim")).toHaveLength(3);
+  });
+
+  it("ticking every kind asks for all kinds", async () => {
+    const b = backend(photoEntries());
+    const page = await mountPage(b.hass);
+    shadow(page).querySelector<HTMLButtonElement>("button.fbtn")!.click(); await settle(page);
+    for (const input of shadow(page).querySelectorAll<HTMLInputElement>(".fopts fieldset input")) input.click();
+    await flushTimers(page);
+    expect(b.requests.at(-1)?.kinds).toBeUndefined();
+    expect(shadow(page).querySelector(".badge")?.textContent).toBe("1");
+    // Escape closes the filter and focus goes back to its button.
+    shadow(page).querySelector(".fwrap")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); await settle(page);
+    expect(shadow(page).querySelector(".fpanel")).toBeNull();
+    expect(shadow(page).activeElement).toBe(shadow(page).querySelector("button.fbtn"));
+  });
+
+  it("shows one plant's entries with its age, picked from the plant chip", async () => {
+    const b = backend(photoEntries(), { retired: [basil] });
+    const page = await mountPage(b.hass, [aloe, fern], 1);
+    const items = [...shadow(page).querySelectorAll("ha-dropdown ha-dropdown-item")];
+    expect(items.map(item => item.getAttribute("value"))).toEqual(["all", "plant:aloe", "plant:fern", "plant:basil"]);
+    // Retired plants follow the live ones, after a divider, marked as retired.
+    expect(shadow(page).querySelector("ha-dropdown wa-divider")?.nextElementSibling).toBe(items[3]);
+    expect(items[3]!.querySelector("[slot=details]")?.textContent).toBe("Retired");
+    shadow(page).querySelector("ha-dropdown")!.dispatchEvent(new CustomEvent("wa-select", { detail: { item: { value: "plant:aloe" } } }));
+    for (let i = 0; i < 4; i++) await settle(page);
+    expect(b.requests.at(-1)).toMatchObject({ plant_id: "aloe", with_photos: true });
+    expect(shadow(page).querySelector("button.pick")?.getAttribute("aria-label")).toBe("Plant: Aloe");
+    expect(shadow(page).querySelector(".tl-plant")).toBeNull();
+    expect(shadow(page).querySelector(".tl-age")?.textContent?.trim()).toBe("· 1 y 3 m");
+    expect(shadow(page).querySelector(".tl-date .sr-only")?.textContent).toBe(", 1 year, 3 months");
+  });
+
+  it("loads older entries with Show older, focusing the first new one, and keeps them when a page fails", async () => {
+    const many = Array.from({ length: 60 }, (_, i) => entry(10 + i, "fern", `2026-${String(11 - Math.floor(i / 28)).padStart(2, "0")}-${String(28 - (i % 28)).padStart(2, "0")}`, { photos: [hex(10 + i)] }));
+    let failMore = true;
+    const b = backend(many, { fail: msg => !!msg.cursor && failMore });
+    const page = await mountPage(b.hass);
+    expect(shadow(page).querySelectorAll(".tl-entry")).toHaveLength(TIMELINE_PAGE);
+    const more = () => shadow(page).querySelector<HTMLButtonElement>(".more button")!;
+    expect(more().textContent?.trim()).toBe("Show older");
+    more().click(); for (let i = 0; i < 3; i++) await settle(page);
+    expect(shadow(page).querySelector(".more [role=alert]")?.textContent).toBe("Couldn't load older entries.");
+    expect(more().textContent?.trim()).toBe("Try again");
+    expect(shadow(page).querySelectorAll(".tl-entry")).toHaveLength(TIMELINE_PAGE);
+    failMore = false;
+    more().click(); for (let i = 0; i < 4; i++) await settle(page);
+    expect(b.requests.at(-1)?.cursor).toBe(many[TIMELINE_PAGE - 1]!.id);
+    expect(shadow(page).querySelectorAll(".tl-entry")).toHaveLength(60);
+    expect(shadow(page).querySelector(".more")).toBeNull();
+    expect((shadow(page).activeElement as HTMLElement | null)?.dataset.event).toBe(many[TIMELINE_PAGE]!.id);
+  });
+
+  it("loads the next page by itself when the end of the list comes near", async () => {
+    const many = Array.from({ length: 60 }, (_, i) => entry(10 + i, "fern", `2026-${String(11 - Math.floor(i / 28)).padStart(2, "0")}-${String(28 - (i % 28)).padStart(2, "0")}`, { photos: [hex(10 + i)] }));
+    const b = backend(many);
+    const page = await mountPage(b.hass);
+    expect(b.requests).toHaveLength(1);
+    FakeObserver.show(); for (let i = 0; i < 4; i++) await settle(page);
+    expect(b.requests).toHaveLength(2);
+    expect(shadow(page).querySelectorAll(".tl-entry")).toHaveLength(60);
+    // Focus stays where it was.
+    expect(shadow(page).activeElement).toBeNull();
+  });
+
+  it("pages the viewer across plants, newest first, and loads the next page at the end", async () => {
+    const many = [entry(1, "aloe", "2026-11-28", { photos: [hex(1)] }), ...Array.from({ length: 50 }, (_, i) => entry(10 + i, "fern", "2026-11-20", { kind: "watering", payload: { note: null } })),
+      entry(99, "fern", "2026-10-01", { photos: [hex(99)] })];
+    const b = backend(many);
+    resetTimelineChoice();
+    const page = await mountPage(b.hass);
+    // Plain waterings: the photos filter is off.
+    shadow(page).querySelector<HTMLButtonElement>("button.fbtn")!.click(); await settle(page);
+    [...shadow(page).querySelectorAll<HTMLInputElement>(".fopts input")].at(-1)!.click(); await flushTimers(page);
+    expect(b.requests.at(-1)?.with_photos).toBeUndefined();
+    shadow(page).querySelector<HTMLButtonElement>(".tl-photos button")!.click(); await settle(page);
+    const viewer = shadow(page).querySelector("sp-photo-viewer")!; await settle(viewer);
+    const v = viewer.shadowRoot!;
+    expect(v.querySelector("h2")?.textContent).toBe("Aloe · Note · Nov 28, 2026");
+    expect(v.querySelector(".meta")?.textContent).toContain("Aloe · 1 y 3 m");
+    expect(v.querySelector(".position")?.textContent).toBe("Photo 1 of 1");
+    // Read-only: download only.
+    expect([...v.querySelectorAll("ha-dropdown-item")].map(item => item.textContent?.trim())).toEqual(["Download"]);
+    const next = v.querySelector<HTMLButtonElement>("button[aria-label='Next photo']")!;
+    expect(next.disabled).toBe(false);
+    next.click();
+    for (let i = 0; i < 6; i++) { await settle(page); await settle(viewer); }
+    expect(b.requests.at(-1)?.cursor).toBeTruthy();
+    expect(v.querySelector(".position")?.textContent).toBe("Photo 2 of 2");
+    expect(v.querySelector("h2")?.textContent).toBe("Fern · Note · Oct 1, 2026");
+    expect(v.querySelector<HTMLButtonElement>("button[aria-label='Next photo']")!.disabled).toBe(true);
+    v.querySelector<HTMLButtonElement>("button[aria-label='Close photo']")!.click(); await settle(page); await settle(page);
+    expect(shadow(page).activeElement?.getAttribute("data-photo")).toBe(hex(99));
+  });
+
+  it("asks for no further page of the old choice while a new one loads", async () => {
+    const many = Array.from({ length: 60 }, (_, i) => entry(10 + i, "fern", "2026-11-20", { photos: [hex(10 + i)] }));
+    const b = backend(many);
+    const page = await mountPage(b.hass);
+    let release!: () => void; const gate = new Promise<void>(resolve => { release = resolve; });
+    const send = b.hass.connection!.sendMessagePromise.bind(b.hass.connection);
+    b.hass.connection!.sendMessagePromise = (async (msg: Record<string, unknown>) => { const reply = await send(msg as never); if (!msg.cursor) await gate; return reply; }) as typeof send;
+    page.refresh = 1; await settle(page);
+    FakeObserver.show(); await settle(page);
+    expect(b.requests.filter(r => r.cursor)).toHaveLength(0);
+    release(); for (let i = 0; i < 3; i++) await settle(page);
+    expect(shadow(page).querySelectorAll(".tl-entry")).toHaveLength(TIMELINE_PAGE);
+    FakeObserver.show(); for (let i = 0; i < 3; i++) await settle(page);
+    expect(shadow(page).querySelectorAll(".tl-entry")).toHaveLength(60);
+  });
+
+  it("keeps the entries shown when it reads again, and waits for the viewer to close", async () => {
+    const many = Array.from({ length: 60 }, (_, i) => entry(10 + i, "fern", "2026-11-20", { photos: [hex(10 + i)] }));
+    const b = backend(many);
+    const page = await mountPage(b.hass);
+    FakeObserver.show(); for (let i = 0; i < 3; i++) await settle(page);
+    expect(shadow(page).querySelectorAll(".tl-entry")).toHaveLength(60);
+    shadow(page).querySelector<HTMLButtonElement>(".tl-photos button")!.click(); await settle(page);
+    const asked = b.requests.length;
+    page.refresh = 1; for (let i = 0; i < 3; i++) await settle(page);
+    expect(b.requests).toHaveLength(asked);
+    const viewer = shadow(page).querySelector("sp-photo-viewer")!; await settle(viewer);
+    viewer.shadowRoot!.querySelector<HTMLButtonElement>("button[aria-label='Close photo']")!.click();
+    for (let i = 0; i < 5; i++) await settle(page);
+    expect(b.requests).toHaveLength(asked + 2);
+    expect(shadow(page).querySelectorAll(".tl-entry")).toHaveLength(60);
+  });
+
+  it("keeps the plant chip and the filter in place while another plant loads", async () => {
+    const b = backend(photoEntries());
+    const page = await mountPage(b.hass);
+    const pick = shadow(page).querySelector("button.pick");
+    shadow(page).querySelector("ha-dropdown")!.dispatchEvent(new CustomEvent("wa-select", { detail: { item: { value: "plant:aloe" } } }));
+    await page.updateComplete;
+    expect(shadow(page).querySelector(".tl-wait")).not.toBeNull();
+    expect(shadow(page).querySelector("button.pick")).toBe(pick);
+    expect(shadow(page).querySelector("button.fbtn")).not.toBeNull();
+    for (let i = 0; i < 4; i++) await settle(page);
+    expect(shadow(page).querySelector(".tl-wait")).toBeNull();
+    expect(shadow(page).activeElement).toBe(pick);
+  });
+
+  // Holds back every first page until released.
+  function gated(b: ReturnType<typeof backend>) {
+    let release!: () => void; const gate = new Promise<void>(resolve => { release = resolve; });
+    const send = b.hass.connection!.sendMessagePromise.bind(b.hass.connection);
+    b.hass.connection!.sendMessagePromise = (async (msg: Record<string, unknown>) => { const reply = await send(msg as never); if (msg.type === "smart_plants/care/timeline" && !msg.cursor) await gate; return reply; }) as typeof send;
+    return release;
+  }
+
+  it("leaves the photos of a viewer opened during a read alone, and reads once it is closed", async () => {
+    const entries = photoEntries(); const b = backend(entries);
+    const page = await mountPage(b.hass);
+    const release = gated(b);
+    page.refresh = 1; await settle(page);
+    shadow(page).querySelector<HTMLButtonElement>(".tl-photos button")!.click(); await settle(page);
+    // Meanwhile every photo went.
+    for (const item of entries) delete item.photos;
+    release(); for (let i = 0; i < 4; i++) await settle(page);
+    const viewer = shadow(page).querySelector("sp-photo-viewer")!; await settle(viewer);
+    expect(viewer.shadowRoot!.querySelector(".position")?.textContent).toBe("Photo 1 of 3");
+    const asked = b.requests.length;
+    viewer.shadowRoot!.querySelector<HTMLButtonElement>("button[aria-label='Close photo']")!.click(); for (let i = 0; i < 5; i++) await settle(page);
+    expect(b.requests.length).toBeGreaterThan(asked);
+  });
+
+  it("says in the viewer that older photos couldn't be loaded, and Next tries again", async () => {
+    const many = Array.from({ length: 51 }, (_, i) => entry(10 + i, "fern", "2026-11-20", { photos: [hex(10 + i)] }));
+    let fail = true;
+    const b = backend(many, { fail: msg => !!msg.cursor && fail });
+    const page = await mountPage(b.hass);
+    shadow(page).querySelectorAll<HTMLButtonElement>(".tl-photos button")[49]!.click(); await settle(page);
+    const viewer = shadow(page).querySelector("sp-photo-viewer")!; await settle(viewer);
+    const v = viewer.shadowRoot!; const next = () => v.querySelector<HTMLButtonElement>("button[aria-label='Next photo']")!;
+    next().click(); for (let i = 0; i < 5; i++) { await settle(page); await settle(viewer); }
+    expect(v.querySelector("[role=alert]")?.textContent).toBe("Couldn't load older entries.");
+    expect(next().disabled).toBe(false); expect(next().getAttribute("aria-busy")).toBe("false");
+    fail = false;
+    next().click(); for (let i = 0; i < 5; i++) { await settle(page); await settle(viewer); }
+    expect(v.querySelector(".position")?.textContent).toBe("Photo 51 of 51");
+    expect(v.querySelector("[role=alert]")).toBeNull();
+  });
+
+  it("keeps the entries with a note when reading them again fails", async () => {
+    let fail = false;
+    const b = backend(photoEntries(), { fail: () => fail });
+    const page = await mountPage(b.hass);
+    fail = true; page.refresh = 1; for (let i = 0; i < 4; i++) await settle(page);
+    expect(shadow(page).querySelectorAll(".tl-entry")).toHaveLength(2);
+    fail = false;
+    shadow(page).querySelector<HTMLButtonElement>(".load-error button")!.click(); for (let i = 0; i < 4; i++) await settle(page);
+    expect(shadow(page).querySelector(".load-error")).toBeNull();
+    expect(shadow(page).querySelectorAll(".tl-entry")).toHaveLength(2);
+  });
+
+  it("names a care task as on the plant's page, and lists the plants once per change", async () => {
+    const task = { id: "00000000000040008000000000000001", type: "custom", name: "Mist the leaves" };
+    const plants = [{ ...aloe, care_tasks: [task] } as unknown as PlantRecord, fern];
+    const b = backend(Array.from({ length: 40 }, (_, i) => entry(10 + i, "aloe", "2026-11-20", { kind: "task", task_id: task.id, payload: { note: null }, photos: [hex(10 + i)] })));
+    const collators = vi.spyOn(Intl, "Collator");
+    const page = await mountPage(b.hass, plants);
+    expect(shadow(page).querySelector(".tl-title")?.textContent).toBe("Mist the leaves");
+    const made = collators.mock.calls.length; expect(made).toBeGreaterThan(0);
+    page.hass = { ...b.hass }; await settle(page);
+    expect(collators.mock.calls).toHaveLength(made);
+  });
+
+  it("shows a failed first page with Retry", async () => {
+    let fail = true;
+    const b = backend(photoEntries(), { fail: () => fail });
+    const page = await mountPage(b.hass);
+    expect(shadow(page).querySelector("[role=alert]")?.textContent).toContain("The care timeline couldn't be loaded:");
+    fail = false;
+    shadow(page).querySelector<HTMLButtonElement>(".load-error button")!.click(); for (let i = 0; i < 3; i++) await settle(page);
+    expect(shadow(page).querySelectorAll(".tl-entry")).toHaveLength(2);
+  });
+});
+
+describe("the care timeline in the panel", () => {
+  async function mount(hass: HomeAssistantLike): Promise<SmartPlantsPanel> {
+    const el = new SmartPlantsPanel(); el.hass = hass; document.body.append(el);
+    for (let i = 0; i < 3; i++) await settle(el);
+    return el;
+  }
+  const menuValues = (el: SmartPlantsPanel) => [...el.shadowRoot!.querySelectorAll(".panel-appbar ha-dropdown ha-dropdown-item")].map(item => item.getAttribute("value"));
+
+  it("is in the menu without photos; the header button comes only with a photo", async () => {
+    const el = await mount(backend([entry(1, "aloe", "2026-11-12")]).hass);
+    expect(menuValues(el)).toContain("timeline");
+    expect(el.shadowRoot!.querySelector(".header-timeline")).toBeNull();
+    const withPhoto = await mount(backend(photoEntries()).hass);
+    expect(withPhoto.shadowRoot!.querySelector(".header-timeline")).not.toBeNull();
+    // Only on the overview.
+    withPhoto.shadowRoot!.querySelector<HTMLElement>("smart-plants-overview")!.dispatchEvent(new CustomEvent("open-plant", { detail: { plantId: "aloe" } }));
+    await settle(withPhoto);
+    expect(withPhoto.shadowRoot!.querySelector(".header-timeline")).toBeNull();
+  });
+
+  it("opens from the menu at its own address, and Back returns to the overview", async () => {
+    const el = await mount(backend(photoEntries()).hass);
+    el.shadowRoot!.querySelector(".panel-appbar ha-dropdown")!.dispatchEvent(new CustomEvent("wa-select", { detail: { item: { value: "timeline" } } }));
+    await settle(el);
+    expect(location.pathname).toBe("/smart-plants/timeline");
+    // Home Assistant hands the new address back as the route.
+    el.route = { prefix: "/smart-plants", path: "/timeline" }; await settle(el);
+    expect(el.shadowRoot!.querySelector("h1")?.textContent).toBe("Care timeline");
+    expect(el.shadowRoot!.querySelector("smart-plants-timeline")).not.toBeNull();
+    el.shadowRoot!.querySelector<HTMLElement>(".back")!.click(); await settle(el);
+    expect(el.shadowRoot!.querySelector("smart-plants-timeline")).toBeNull();
+    expect(location.pathname).toBe("/smart-plants");
+  });
+
+  it("follows a link to /timeline", async () => {
+    const el = new SmartPlantsPanel(); el.route = { prefix: "/smart-plants", path: "/timeline" }; el.hass = backend(photoEntries()).hass; document.body.append(el);
+    for (let i = 0; i < 3; i++) await settle(el);
+    expect(el.shadowRoot!.querySelector("smart-plants-timeline")).not.toBeNull();
+  });
+
+  it("opens a plant's Care tab with the entry highlighted, and a retired plant's page", async () => {
+    // A watering: the test backend's care summary counts every entry as one.
+    const aloeEntry = entry(1, "aloe", "2026-11-12", { kind: "watering", payload: { note: "Rain water" }, photos: [hex(1)] });
+    const b = backend([aloeEntry, entry(3, "basil", "2026-10-28", { photos: [hex(3)] }, true)], { retired: [basil] });
+    aloe.care_events = [{ ...aloeEntry, plant_id: undefined, retired: undefined } as unknown as CareEvent];
+    try {
+      const el = await mount(b.hass);
+      el.shadowRoot!.querySelector(".panel-appbar ha-dropdown")!.dispatchEvent(new CustomEvent("wa-select", { detail: { item: { value: "timeline" } } }));
+      await settle(el);
+      const page = el.shadowRoot!.querySelector("smart-plants-timeline")!;
+      for (let i = 0; i < 4; i++) await settle(page);
+      page.shadowRoot!.querySelector<HTMLButtonElement>(".tl-plant")!.click();
+      for (let i = 0; i < 4; i++) await settle(el);
+      const row = el.shadowRoot!.querySelector<HTMLElement>(`.care-history [data-event="${aloeEntry.id}"]`)!;
+      expect(row).not.toBeNull();
+      expect(row.classList.contains("flash")).toBe(true);
+      expect(el.shadowRoot!.activeElement).toBe(row);
+      // Back on the timeline, a retired plant's button opens its page.
+      el.shadowRoot!.querySelector(".panel-appbar ha-dropdown")!.dispatchEvent(new CustomEvent("wa-select", { detail: { item: { value: "back-to-overview" } } }));
+      await settle(el);
+      el.shadowRoot!.querySelector(".panel-appbar ha-dropdown")!.dispatchEvent(new CustomEvent("wa-select", { detail: { item: { value: "timeline" } } }));
+      await settle(el);
+      const again = el.shadowRoot!.querySelector("smart-plants-timeline")!;
+      for (let i = 0; i < 4; i++) await settle(again);
+      [...again.shadowRoot!.querySelectorAll<HTMLButtonElement>(".tl-plant")].at(-1)!.click(); await settle(el);
+      expect(location.pathname).toBe("/smart-plants/retired/basil");
+      expect(el.shadowRoot!.querySelector("smart-plants-archive")).not.toBeNull();
+    } finally { delete aloe.care_events; }
+  });
+
+  function photoEntries() { return [entry(1, "aloe", "2026-11-12", { photos: [hex(1)] })]; }
+});
