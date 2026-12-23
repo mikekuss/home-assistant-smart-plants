@@ -10,7 +10,8 @@ over the page: on a phone as a sheet from the bottom, on a computer as a dialog.
 type, set the date and time (not in the future), add details and select **Log care**. The
 form closes, and the new entry is highlighted for a moment in **Care history**.
 
-The form closes with the close button, **Esc**, a tap beside it or, on a phone, a swipe down.
+The form closes with the close button, **Esc**, a tap beside it, Back in the browser
+(on Android also the back gesture) or, on a phone, a swipe down.
 If you changed something, it asks **Discard?** first. Closed without saving, the page goes back
 to the tab you opened the form from. While an entry or its photos are being saved, the form
 stays open. Errors show right above the save button. If the plant changed elsewhere in the
@@ -60,7 +61,8 @@ Home Assistant and says when one is reached.
   photos first open full screen, one after another by swiping or with the small previews below.
   The crop button at the top right opens the crop editor for the photo shown; **Add** puts the
   photos into the form, and the close button at the top left discards them. Tap a photo in the
-  form that isn't uploaded yet to open it again, with **Done**. On a computer, photos go straight
+  form that isn't uploaded yet to open it again, with **Done**. **Esc**, Back in the browser and
+  Android's back gesture ask before they discard new photos. On a computer, photos go straight
   into the form; point at a photo, or move to it with Tab, to show its crop button at the bottom
   left. In the editor the frame stays in place: pinch or use the mouse wheel to zoom the photo,
   drag it to move it, and drag a corner to resize the frame. **Free**, **1:1**, **4:3** and
@@ -68,9 +70,9 @@ Home Assistant and says when one is reached.
   the whole photo again. Next to **Apply** the editor shows the size the photo is stored at:
   the cut-out, at most 1,600 pixels on its longer side. With the keyboard,
   the arrow keys move the frame or a selected corner (with Shift in larger steps), plus and
-  minus zoom, and **Esc** cancels. The crop is cut from the original photo in the browser, so it
-  is as sharp as the original allows; until it is ready the photo shows a seedling and **Log
-  care** waits. Photos are cropped one after another in the background; if a crop can't be
+  minus zoom, and **Esc** or Back in the browser cancels. The crop is cut from the original
+  photo in the browser, so it is as sharp as the original allows; until it is ready
+  the photo shows a seedling and **Log care** waits. Photos are cropped one after another in the background; if a crop can't be
   made, the photo stays as it was and the form says so. Saved photos can't be cropped.
 - **Add photos later:** the entry's **⋮** menu has **Add photos**. It opens the entry in the form
   with its photos.
@@ -119,8 +121,8 @@ timeline.
   newest entry first, by button, arrow keys, **Home**, **End** or swiping. Below the photo it shows
   the plant's age that day and a strip of all photos; select one to jump to it. **⋮** >
   **Remove photo** keeps the viewer open on the next photo. When the plant's last photo is
-  removed, the history shows the list again. **Esc** closes the viewer and returns to the photo
-  shown last.
+  removed, the history shows the list again. **Esc** or Back in the browser closes the
+  viewer and returns to the photo shown last.
 - **Retired plants:** the timeline is read-only, without **⋮** on the entries and without
   **Remove photo** in the viewer.
 

@@ -551,6 +551,8 @@ export class SmartPlantsPanel extends LitElement {
     this._syncRelated();
     this._syncNotifications();
     this._fadeLoaded(changed);
+    // The page's error line is behind the open photo viewer, which shows it too.
+    if (changed.has("_error")) this.shadowRoot?.querySelector("sp-photo-viewer")?.notify(this._error, true);
     const dialog = this.shadowRoot?.querySelector("dialog");
     let active: Element | null | undefined = null;
     // Some DOM implementations throw when the focused element was just removed, for example by a tab switch.
@@ -1037,8 +1039,13 @@ export class SmartPlantsPanel extends LitElement {
     history.pushState(null, "", path);
     window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
   }
-  // Shows Home Assistant's toast, with an optional action such as Undo.
+  // Shows Home Assistant's toast, with an optional action such as Undo. The
+  // toast would be behind the open photo viewer, so the viewer says it; only
+  // an action still needs the toast.
   private _toast(message: string, action?: { text: string; action: () => void }): void {
+    const viewer = this.shadowRoot?.querySelector("sp-photo-viewer");
+    viewer?.notify(message);
+    if (viewer && !action) return;
     this.dispatchEvent(new CustomEvent("hass-notification", { bubbles: true, composed: true, detail: { message, duration: action ? 8000 : 4000, ...(action ? { action } : {}) } }));
   }
   private _openFromOverview(detail: OpenPlantDetail, force = false): void {
@@ -1745,13 +1752,20 @@ export class SmartPlantsPanel extends LitElement {
   // The viewer closes once the entry has no photo left.
   private async _removeCarePhoto(plantId: string, detail: PhotoRemoveDetail): Promise<void> {
     const hass = this.hass; if (!hass) return;
-    let remaining = -1;
+    let remaining = -1; let last = false;
     await this._mutate(async () => {
       const result = await this._withRevision(plantId, revision => api.deleteCarePhoto(hass, plantId, detail.eventId, detail.photoId, revision));
       remaining = photoCount(result.event);
       return result.plant;
-    }, false, undefined, "care", () => this._l.t("care_photos.removed"));
+    }, false, undefined, "care", () => {
+      last = this._viewer?.timeline ? this._timelineItems().every(item => item.photoId === detail.photoId) : remaining === 0;
+      return last ? null : this._l.t("care_photos.removed");
+    });
     if (remaining === 0 && this._viewer?.eventId === detail.eventId && !this._viewer.timeline) this._closeViewer();
+    if (!last || !this.isConnected) return;
+    // The viewer closes with its last photo; the toast shows once it is gone.
+    await this.updateComplete;
+    this._toast(this._l.t("care_photos.removed"));
   }
   // Runs one change against the plant's revision; a change saved elsewhere in
   // the meantime is answered with revision_conflict, and the change is tried
