@@ -106,9 +106,9 @@ location or camera data. Only administrators can see, add and remove care photos
 ### Care timeline
 
 Once a plant has an entry with photos, the chip **With photos** in its **Care history** shows
-those entries as a timeline instead of a list: by month, then by day, with large photos. A
-photo fills its card and lends it its colour; an entry with several photos shows the first one
-large and the others beside or below it. Each day's date shows how old the
+those entries as a timeline instead of a list: along a line, by month, then by day, each marked
+with the icon of its kind of care. A photo fills its card and lends it its colour; an entry with
+several photos shows the first one large and the others beside or below it. Each day's date shows how old the
 plant was then, for example "Sat, Dec 5 · 1 y 3 m", counted from **Date acquired** in the plant's
 settings; without that date the age is left out. A time shows only when a day has more than one
 entry. **All** or another chip goes back to the list. Plants without photos show no chip and no
@@ -134,9 +134,12 @@ included until you delete them for good; their entries are marked **Retired**.
 - **Pick a plant:** the button at the top left shows **All plants** or the plant picked. Retired
   plants follow at the end of its list. With one plant picked, each day shows the plant's age.
 - **Filter:** the filter button at the top right lists the kinds of care that occur and **Only
-  entries with photos**, which is ticked at first. No kind ticked means all kinds. A change applies
-  at once, and the number on the button says how many filters are on. If no plant has a photo, all
-  entries show. The plant and the filters stay as picked until the page is loaded again.
+  entries with photos**. At first everything shows except waterings, also those with a photo; tick
+  **Watering** to add them. A change applies at once, and the number on the button says how many
+  settings differ from how it starts; **Reset** goes back to that. The plant and the filters stay
+  as picked until the page is loaded again.
+- **Only waterings so far:** the page says so and offers **Show waterings**.
+- **Entries without a photo** stay small: the plant, the kind of care, what was used, and the note.
 - **Waterings:** while other kinds show too, waterings without a note or photo share one line per
   day, such as "Aloe 2×, Fern". Days in a row with nothing else share one line with
   their dates.

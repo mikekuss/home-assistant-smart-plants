@@ -3,7 +3,7 @@ import { api } from "./api.js";
 import { ENGLISH } from "./localize.js";
 import { SmartPlantsPanel } from "./panel.js";
 import { activeFilters, ageLabel, wateringsByPlant } from "./timeline-model.js";
-import { TIMELINE_PAGE, resetTimelineChoice } from "./views/timeline.js";
+import { TIMELINE_PAGE, resetTimelineChoice, timelineChoice } from "./views/timeline.js";
 import type { SmartPlantsTimeline, TimelineOpenDetail } from "./views/timeline.js";
 import { harness, sample, settle } from "./test-helpers.js";
 import type { ArchivedPlantSummary, CareEvent, HomeAssistantLike, PlantRecord } from "./types.js";
@@ -80,11 +80,13 @@ describe("care timeline model, for all plants", () => {
   });
   it("counts the active filters", () => {
     const kinds = ["watering", "note", "pruning"];
-    expect(activeFilters(new Set(), kinds, false)).toBe(0);
-    expect(activeFilters(new Set(["note"]), kinds, true)).toBe(2);
-    // Every kind ticked is the same as none; kinds the plant has none of don't count.
-    expect(activeFilters(new Set(kinds), kinds, false)).toBe(0);
-    expect(activeFilters(new Set(["repotting", "note"]), kinds, false)).toBe(1);
+    // Waterings are left out at first: that counts as no filter.
+    expect(activeFilters(new Set(["watering"]), kinds, false)).toBe(0);
+    expect(activeFilters(new Set(), kinds, false)).toBe(1);
+    expect(activeFilters(new Set(["watering", "note"]), kinds, true)).toBe(2);
+    // Kinds the plant has none of don't count.
+    expect(activeFilters(new Set(["watering", "repotting"]), kinds, false)).toBe(0);
+    expect(activeFilters(new Set(), ["note"], false)).toBe(0);
   });
   it("names the plants of folded waterings with their count", () => {
     const names: Record<string, string> = { a: "Aloe", f: "Fern" };
@@ -116,10 +118,14 @@ describe("the care timeline page", () => {
     entry(3, "basil", "2026-10-28", { photos: [hex(3)] }, true),
   ];
 
-  it("starts with entries with photos of all plants, each with a button to its plant", async () => {
+  // Every kind but watering, as the page asks for at first.
+  const usual = ["fertilizing", "pruning", "repotting", "pest_control", "note", "task"];
+  const box = (page: SmartPlantsTimeline, name: string) => [...shadow(page).querySelectorAll<HTMLLabelElement>(".fopt")].find(o => o.textContent?.trim() === name)!.querySelector("input")!;
+
+  it("starts with everything but waterings, each with a button to its plant", async () => {
     const b = backend(photoEntries(), { retired: [basil] });
     const page = await mountPage(b.hass, [aloe, fern], 1);
-    expect(b.requests[0]).toEqual({ type: "smart_plants/care/timeline", with_photos: true, limit: TIMELINE_PAGE });
+    expect(b.requests).toEqual([{ type: "smart_plants/care/timeline", kinds: usual, limit: TIMELINE_PAGE }]);
     const cards = [...shadow(page).querySelectorAll<HTMLElement>(".tl-entry")];
     expect(cards.map(c => c.querySelector(".tl-plant")?.getAttribute("aria-label"))).toEqual(["Open Aloe", "Open Basil"]);
     // A retired plant's entry says so.
@@ -130,9 +136,9 @@ describe("the care timeline page", () => {
     expect(shadow(page).querySelector("h2.sr-only")?.textContent).toBe("Entries");
     expect([...shadow(page).querySelectorAll(".tl-month-h")].map(h => h.getAttribute("aria-level"))).toEqual(["3", "3"]);
     const filter = shadow(page).querySelector<HTMLButtonElement>("button.fbtn")!;
-    expect(filter.getAttribute("aria-label")).toBe("Filter, 1 active");
+    expect(filter.getAttribute("aria-label")).toBe("Filter");
     expect(filter.getAttribute("aria-haspopup")).toBe("dialog");
-    expect(shadow(page).querySelector(".badge")?.textContent).toBe("1");
+    expect(shadow(page).querySelector(".badge")).toBeNull();
     expect(shadow(page).querySelector(".tl-photos button")?.getAttribute("aria-label")).toBe("Open photo 1 of 2: Aloe: Repotting on Nov 12, 2026");
   });
 
@@ -145,16 +151,46 @@ describe("the care timeline page", () => {
     expect(opened).toEqual([{ plantId: "aloe", eventId: uuid(1), retired: false }, { plantId: "basil", eventId: uuid(3), retired: true }]);
   });
 
-  it("shows every entry when no plant has a photo, without the photos filter", async () => {
+  it("adds the waterings when they are switched on in the filter", async () => {
     const b = backend([entry(1, "aloe", "2026-11-12"), entry(2, "fern", "2026-11-10", { kind: "watering", payload: { note: null } })]);
     const page = await mountPage(b.hass);
-    // The first answer says there are no photos: asked again without.
-    expect(b.requests.map(r => r.with_photos)).toEqual([true, undefined]);
-    expect(shadow(page).querySelectorAll(".tl-entry, .tl-slim")).toHaveLength(2);
-    expect([".tl-title", ".tl-sub"].map(part => shadow(page).querySelector(`.tl-slim ${part}`)?.textContent)).toEqual(["Fern", "Watering"]);
-    expect(shadow(page).querySelector(".badge")).toBeNull();
+    expect(shadow(page).querySelectorAll(".tl-entry, .tl-slim")).toHaveLength(1);
     shadow(page).querySelector<HTMLButtonElement>("button.fbtn")!.click(); await settle(page);
-    expect([...shadow(page).querySelectorAll(".fopt")].map(o => o.textContent?.trim())).toEqual(["Watering", "Note"]);
+    expect([...shadow(page).querySelectorAll(".fopt")].map(o => [o.textContent?.trim(), o.querySelector("input")!.checked])).toEqual([["Watering", false], ["Note", true]]);
+    expect(shadow(page).querySelector(".factions")).toBeNull();
+    box(page, "Watering").click(); await flushTimers(page);
+    expect(b.requests.at(-1)?.kinds).toBeUndefined();
+    expect([".tl-title", ".tl-sub"].map(part => shadow(page).querySelector(`.tl-slim ${part}`)?.textContent)).toEqual(["Fern", "Watering"]);
+    expect(shadow(page).querySelector(".badge")?.textContent).toBe("1");
+    // Reset leaves them out again.
+    shadow(page).querySelector<HTMLButtonElement>(".factions button")!.click(); await flushTimers(page);
+    expect(b.requests.at(-1)?.kinds).toEqual(usual);
+    expect(shadow(page).querySelector(".badge")).toBeNull();
+    expect(shadow(page).querySelectorAll(".tl-slim")).toHaveLength(0);
+  });
+
+  it("says so when there are only waterings, and shows them on request", async () => {
+    const b = backend([entry(2, "fern", "2026-11-10", { kind: "watering", payload: { note: null } })]);
+    const page = await mountPage(b.hass);
+    const empty = shadow(page).querySelector("sp-empty-state")!;
+    expect(empty.heading).toBe("Only waterings recorded so far.");
+    expect(empty.querySelector("button")?.textContent).toBe("Show waterings");
+    empty.querySelector<HTMLButtonElement>("button")!.click(); await flushTimers(page);
+    expect(shadow(page).querySelector("sp-empty-state")).toBeNull();
+    expect(shadow(page).querySelectorAll(".tl-slim")).toHaveLength(1);
+  });
+
+  it("draws an entry without photos small, with no picture, and new pots and cuts with more weight", async () => {
+    const b = backend([entry(1, "aloe", "2026-11-12", { kind: "fertilizing", payload: { product: null, amount: null, unit: null, note: null } }), entry(2, "aloe", "2026-11-11", { kind: "repotting", payload: { container: "Clay", medium: null, note: "Bigger" } })]);
+    const page = await mountPage(b.hass);
+    const [plain, pot] = [...shadow(page).querySelectorAll<HTMLElement>(".tl-entry")];
+    expect(shadow(page).querySelector(".tl-photos, .tl-card")).toBeNull();
+    expect(plain!.querySelector(".tl-sub")?.textContent).toBe("Fertilizing");
+    expect(plain!.querySelector(".tl-note")).toBeNull();
+    expect(plain!.classList.contains("major")).toBe(false);
+    expect(pot!.classList.contains("major")).toBe(true);
+    expect(pot!.querySelector(".tl-sub")?.textContent).toBe("Repotting · Clay");
+    expect(pot!.querySelector(".tl-note")?.textContent).toBe("Bigger");
   });
 
   it("shows an empty state without any care", async () => {
@@ -171,22 +207,21 @@ describe("the care timeline page", () => {
     shadow(page).querySelector<HTMLButtonElement>("button.fbtn")!.click(); await settle(page);
     expect(shadow(page).querySelector(".fpanel")?.getAttribute("role")).toBe("dialog");
     expect(shadow(page).querySelector("button.fbtn")?.getAttribute("aria-expanded")).toBe("true");
-    const box = (name: string) => [...shadow(page).querySelectorAll<HTMLLabelElement>(".fopt")].find(o => o.textContent?.trim() === name)!.querySelector("input")!;
-    box("Watering").click(); await flushTimers(page);
-    expect(b.requests.at(-1)).toMatchObject({ kinds: ["watering"], with_photos: true });
-    expect(shadow(page).querySelector<HTMLButtonElement>("button.fbtn")!.getAttribute("aria-label")).toBe("Filter, 2 active");
+    box(page, "Only entries with photos").click(); box(page, "Repotting").click(); box(page, "Note").click(); await flushTimers(page);
+    expect(b.requests.at(-1)).toMatchObject({ kinds: ["fertilizing", "pruning", "pest_control", "task"], with_photos: true });
+    expect(shadow(page).querySelector<HTMLButtonElement>("button.fbtn")!.getAttribute("aria-label")).toBe("Filter, 3 active");
     const empty = shadow(page).querySelector("sp-empty-state")!;
     expect(empty.heading).toBe("No entries with photos for this selection.");
     empty.querySelector<HTMLButtonElement>("button")!.click(); await flushTimers(page);
-    expect(b.requests.at(-1)).toEqual({ type: "smart_plants/care/timeline", limit: TIMELINE_PAGE });
-    expect(shadow(page).querySelectorAll(".tl-entry, .tl-slim")).toHaveLength(3);
+    expect(b.requests.at(-1)).toEqual({ type: "smart_plants/care/timeline", kinds: usual, limit: TIMELINE_PAGE });
+    expect(shadow(page).querySelectorAll(".tl-entry, .tl-slim")).toHaveLength(2);
   });
 
   it("ticking every kind asks for all kinds", async () => {
     const b = backend(photoEntries());
     const page = await mountPage(b.hass);
     shadow(page).querySelector<HTMLButtonElement>("button.fbtn")!.click(); await settle(page);
-    for (const input of shadow(page).querySelectorAll<HTMLInputElement>(".fopts fieldset input")) input.click();
+    box(page, "Watering").click();
     await flushTimers(page);
     expect(b.requests.at(-1)?.kinds).toBeUndefined();
     expect(shadow(page).querySelector(".badge")?.textContent).toBe("1");
@@ -206,7 +241,7 @@ describe("the care timeline page", () => {
     expect(items[3]!.querySelector("[slot=details]")?.textContent).toBe("Retired");
     shadow(page).querySelector("ha-dropdown")!.dispatchEvent(new CustomEvent("wa-select", { detail: { item: { value: "plant:aloe" } } }));
     for (let i = 0; i < 4; i++) await settle(page);
-    expect(b.requests.at(-1)).toMatchObject({ plant_id: "aloe", with_photos: true });
+    expect(b.requests.at(-1)).toMatchObject({ plant_id: "aloe", kinds: usual });
     expect(shadow(page).querySelector("button.pick")?.getAttribute("aria-label")).toBe("Plant: Aloe");
     expect(shadow(page).querySelector(".tl-plant")).toBeNull();
     expect(shadow(page).querySelector(".tl-age")?.textContent?.trim()).toBe("· 1 y 3 m");
@@ -251,10 +286,10 @@ describe("the care timeline page", () => {
     const b = backend(many);
     resetTimelineChoice();
     const page = await mountPage(b.hass);
-    // Plain waterings: the photos filter is off.
+    // With the plain waterings.
     shadow(page).querySelector<HTMLButtonElement>("button.fbtn")!.click(); await settle(page);
-    [...shadow(page).querySelectorAll<HTMLInputElement>(".fopts input")].at(-1)!.click(); await flushTimers(page);
-    expect(b.requests.at(-1)?.with_photos).toBeUndefined();
+    box(page, "Watering").click(); await flushTimers(page);
+    expect(b.requests.at(-1)?.kinds).toBeUndefined();
     shadow(page).querySelector<HTMLButtonElement>(".tl-photos button")!.click(); await settle(page);
     const viewer = shadow(page).querySelector("sp-photo-viewer")!; await settle(viewer);
     const v = viewer.shadowRoot!;
@@ -381,7 +416,7 @@ describe("the care timeline page", () => {
     const b = backend(Array.from({ length: 40 }, (_, i) => entry(10 + i, "aloe", "2026-11-20", { kind: "task", task_id: task.id, payload: { note: null }, photos: [hex(10 + i)] })));
     const collators = vi.spyOn(Intl, "Collator");
     const page = await mountPage(b.hass, plants);
-    expect(shadow(page).querySelector(".tl-title")?.textContent).toBe("Mist the leaves");
+    expect(shadow(page).querySelector(".tl-sub")?.textContent).toBe("Mist the leaves");
     const made = collators.mock.calls.length; expect(made).toBeGreaterThan(0);
     page.hass = { ...b.hass }; await settle(page);
     expect(collators.mock.calls).toHaveLength(made);
@@ -455,6 +490,7 @@ describe("the care timeline in the panel", () => {
     // A watering: the test backend's care summary counts every entry as one.
     const aloeEntry = entry(1, "aloe", "2026-11-12", { kind: "watering", payload: { note: "Rain water" }, photos: [hex(1)] });
     const b = backend([aloeEntry, entry(3, "basil", "2026-10-28", { photos: [hex(3)] }, true)], { retired: [basil] });
+    timelineChoice.hidden = new Set();
     aloe.care_events = [{ ...aloeEntry, plant_id: undefined, retired: undefined } as unknown as CareEvent];
     try {
       const el = await mount(b.hass);

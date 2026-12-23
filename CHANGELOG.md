@@ -9,8 +9,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Added
 
 - **Care timeline** in the overview's menu shows the care of all plants, retired ones included,
-  filtered by plant, kind of care and photos. A button in the header opens it once a care entry
-  has a photo.
+  filtered by plant, kind of care and photos. Waterings are left out until you tick them in the
+  filter. A button in the header opens it once a care entry has a photo.
 
 ## [0.21.0] - 2026-12-22
 

@@ -140,13 +140,15 @@ export function ageLabel(l: Localizer, acquiredAt: string | null | undefined, da
   return y && m ? l.t("archive.duration_both", { years: y, months: m }) : y || m;
 }
 
-// How many filters are on, for the count on the filter button: the ticked
-// kinds (none, or every kind there is, means all kinds) plus one for "Only
-// entries with photos" while it applies.
-export function activeFilters(kinds: ReadonlySet<string>, available: readonly string[], photos: boolean): number {
-  const ticked = available.length ? [...kinds].filter(kind => available.includes(kind)).length : kinds.size;
-  const all = available.length > 0 && ticked >= available.length;
-  return (all ? 0 : ticked) + (photos ? 1 : 0);
+// The kinds the filter leaves out until someone asks for them: waterings are
+// by far the most entries and would bury everything else.
+export const HIDDEN_AT_FIRST: readonly CareEvent["kind"][] = ["watering"];
+
+// How far the filter is from how it starts, for the count on its button: the
+// kinds switched on or off, of those that occur, plus one for "Only entries
+// with photos" while it applies.
+export function activeFilters(hidden: ReadonlySet<string>, available: readonly string[], photos: boolean): number {
+  return available.filter(kind => hidden.has(kind) !== (HIDDEN_AT_FIRST as readonly string[]).includes(kind)).length + (photos ? 1 : 0);
 }
 
 // "Aloe 2×, Fern" for the plain waterings of several plants, in the order

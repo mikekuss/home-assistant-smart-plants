@@ -1424,6 +1424,8 @@ export const en = {
   "timeline.empty": "Once you log care on a plant, it shows up here, for all plants at a glance.",
   "timeline.no_match": "No entries for this selection.",
   "timeline.no_photo_match": "No entries with photos for this selection.",
+  "timeline.only_waterings": "Only waterings recorded so far.",
+  "timeline.show_waterings": "Show waterings",
   "timeline.open_plant": "Open {name}",
   "timeline.age_new_long": "less than a month",
   "timeline.loading": "Loading care entries…",

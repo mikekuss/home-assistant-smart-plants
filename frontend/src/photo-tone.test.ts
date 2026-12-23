@@ -17,6 +17,12 @@ describe("the colour a photo lends its card", () => {
     expect(green[0]).toBe(clay[0]);
     for (const [, chroma] of [green, clay]) { expect(chroma).toBeGreaterThanOrEqual(0.045); expect(chroma).toBeLessThanOrEqual(0.13); }
   });
+  it("takes the hue that prevails where two would cancel out", () => {
+    const rgba = new Uint8Array(16 * 16 * 4);
+    for (let i = 0; i < 256; i++) rgba.set(i % 16 < 10 ? [120, 30, 130, 255] : [90, 170, 50, 255], i * 4);
+    const [, , hue] = parts(photoTone(btoa(String.fromCharCode(...rgbaToThumbHash(16, 16, rgba)))));
+    expect(hue).toBeGreaterThan(300); expect(hue).toBeLessThan(345);
+  });
   it("is absent for a grey photo and without a usable preview", () => {
     expect(photoTone(hash(128, 128, 128))).toBeNull();
     expect(photoTone(null)).toBeNull();

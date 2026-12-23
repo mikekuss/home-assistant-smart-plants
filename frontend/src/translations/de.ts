@@ -1425,6 +1425,8 @@ export const de: Catalog = {
   "timeline.empty": "Sobald du bei einer Pflanze Pflege erfasst, erscheint sie hier, für alle Pflanzen auf einen Blick.",
   "timeline.no_match": "Keine Einträge für diese Auswahl.",
   "timeline.no_photo_match": "Keine Einträge mit Fotos für diese Auswahl.",
+  "timeline.only_waterings": "Bisher wurde nur Gießen erfasst.",
+  "timeline.show_waterings": "Gießen anzeigen",
   "timeline.open_plant": "{name} öffnen",
   "timeline.age_new_long": "weniger als ein Monat",
   "timeline.loading": "Pflegeeinträge werden geladen…",

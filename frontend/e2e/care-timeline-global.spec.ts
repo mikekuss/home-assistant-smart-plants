@@ -65,11 +65,11 @@ test("the menu always offers the care timeline; the header button comes with the
 test("the page shows the entries of all plants, a retired one marked, in light and dark", async ({ page }, info) => {
   await page.goto(seeded);
   await headerButton(page).click();
-  await expect(entries(page)).toHaveCount(4);
+  await expect(entries(page)).toHaveCount(5);
   await expect(page.getByRole("heading", { level: 2, name: "Entries" })).toBeAttached();
-  await expect(timelinePage(page).locator(".tl-plant")).toHaveText([/Office Aloe/, /Garden Fern/, /Old Basil/, /Office Aloe/]);
+  await expect(timelinePage(page).locator(".tl-plant")).toHaveText([/Office Aloe/, /Garden Fern/, /Old Basil/, /Old Basil/, /Office Aloe/]);
   await expect(entries(page).nth(2).locator(".tl-retired")).toHaveText("Retired");
-  await expect(filterButton(page)).toHaveAccessibleName("Filter, 1 active");
+  await expect(filterButton(page)).toHaveAccessibleName("Filter");
   await audit(page, info, "timeline");
   await dark(page);
   await audit(page, info, "timeline-dark");
@@ -78,44 +78,45 @@ test("the page shows the entries of all plants, a retired one marked, in light a
 test("the filter applies at once, counts what is on, and folds plain waterings", async ({ page }, info) => {
   await page.goto(seeded);
   await headerButton(page).click();
-  await expect(entries(page)).toHaveCount(4);
+  await expect(entries(page)).toHaveCount(5);
   await filterButton(page).click();
   await expect(filterButton(page)).toHaveAttribute("aria-expanded", "true");
   const filter = page.getByRole("dialog", { name: "Filter" });
   await expect(filter).toBeVisible();
   // On a phone the options are slotted into the sheet, so they are looked up on the page.
   const option = (name: string) => timelinePage(page).getByRole("checkbox", { name });
-  await expect(option("Only entries with photos")).toBeChecked();
+  await expect(option("Only entries with photos")).not.toBeChecked();
+  await expect(option("Watering")).not.toBeChecked();
   if (info.project.name === "mobile") await audit(page, info, "timeline-filter-sheet");
-  await option("Only entries with photos").uncheck();
+  await option("Watering").check();
   // The waterings of two plants on one day share a row.
   await expect(timelinePage(page).locator(".tl-slim").first()).toHaveText(/(Garden Fern, Office Aloe 2×|Office Aloe 2×, Garden Fern)\s*Watering/);
-  await expect(filterButton(page)).toHaveAccessibleName("Filter");
-  await option("Pruning").check();
-  await expect(entries(page)).toHaveCount(1);
   await expect(filterButton(page)).toHaveAccessibleName("Filter, 1 active");
-  await expect(timelinePage(page).locator(".badge")).toHaveText("1");
+  await option("Pruning").uncheck();
+  await expect(filterButton(page)).toHaveAccessibleName("Filter, 2 active");
+  await expect(timelinePage(page).locator(".badge")).toHaveText("2");
   await timelinePage(page).getByRole("button", { name: "Reset", exact: true }).click();
-  await expect(option("Pruning")).not.toBeChecked();
+  await expect(option("Pruning")).toBeChecked();
+  await expect(option("Watering")).not.toBeChecked();
   if (info.project.name === "mobile") await timelinePage(page).getByRole("button", { name: "Done" }).click();
   else await page.keyboard.press("Escape");
   await expect(filter).toHaveCount(0);
   await expect(filterButton(page)).toBeFocused();
   // Nothing matches: a way back.
   await filterButton(page).click();
-  await option("Watering").check();
+  for (const name of ["Fertilizing", "Pruning", "Repotting", "Pest control", "Note", "Care task"]) if (await option(name).count()) await option(name).uncheck();
   await option("Only entries with photos").check();
   await expect(timelinePage(page).getByRole("heading", { name: "No entries with photos for this selection." })).toBeVisible();
   if (info.project.name === "mobile") await timelinePage(page).getByRole("button", { name: "Done" }).click();
   else await page.keyboard.press("Escape");
   await timelinePage(page).getByRole("button", { name: "Reset filters" }).click();
-  await expect(timelinePage(page).locator(".tl-slim").first()).toBeVisible();
+  await expect(entries(page)).toHaveCount(5);
 });
 
 test("the plant chip narrows to one plant, retired ones listed apart, with its age", async ({ page }, info) => {
   await page.goto(seeded);
   await headerButton(page).click();
-  await expect(entries(page)).toHaveCount(4);
+  await expect(entries(page)).toHaveCount(5);
   const chip = timelinePage(page).getByRole("button", { name: "Plant: All plants" });
   await expect(chip).toHaveAttribute("aria-haspopup", "menu");
   await chip.click();
@@ -123,7 +124,7 @@ test("the plant chip narrows to one plant, retired ones listed apart, with its a
   await expect(items).toHaveText([/All plants/, /Garden Fern/, /Office Aloe/, /Resting Cactus/, /Old Basil\s*Retired/]);
   await timelinePage(page).getByRole("menuitem", { name: /Old Basil/ }).click();
   await expect(timelinePage(page).getByRole("button", { name: "Plant: Old Basil" })).toBeVisible();
-  await expect(entries(page)).toHaveCount(1);
+  await expect(entries(page)).toHaveCount(2);
   await expect(timelinePage(page).locator(".tl-plant")).toHaveCount(0);
   await expect(timelinePage(page).locator(".tl-age").first()).toHaveText(/· 1 y \d+ m/);
   expect((await harness(page)).timelineRequests.at(-1)).toMatchObject({ plant_id: "00000000-0000-4000-8000-000000000070" });
@@ -140,7 +141,7 @@ test("a plant button opens the plant's care with the entry highlighted, a retire
   await expect(row).toContainText("Cut back the brown fronds");
   await expect(row).toBeFocused();
   await panel(page).locator(".back").click();
-  await timelinePage(page).getByRole("button", { name: "Open Old Basil" }).click();
+  await timelinePage(page).getByRole("button", { name: "Open Old Basil" }).first().click();
   await expect(page.locator("smart-plants-panel smart-plants-archive")).toBeVisible();
   expect(new URL(page.url()).pathname).toBe("/smart-plants/retired/00000000-0000-4000-8000-000000000070");
 });
@@ -159,7 +160,7 @@ test("Back from a plant leads to the same place on the timeline, with the panel'
   await expect(entries(page)).toHaveCount(50);
   // A filter that is kept, and entries from the second page.
   await filterButton(page).click();
-  await timelinePage(page).getByRole("checkbox", { name: "Note", exact: true }).check();
+  for (const name of ["Pruning", "Repotting"]) await timelinePage(page).getByRole("checkbox", { name, exact: true }).uncheck();
   await expect(filterButton(page)).toHaveAccessibleName("Filter, 2 active");
   const done = timelinePage(page).getByRole("button", { name: "Done" });
   if (await done.count()) await done.click(); else await page.keyboard.press("Escape");
@@ -199,10 +200,10 @@ test("Back from a retired plant's page leads to the timeline, from the list of r
   await page.goto(seeded);
   await headerButton(page).click();
   for (const back of [() => panel(page).locator(".back").click(), () => page.goBack()]) {
-    await timelinePage(page).getByRole("button", { name: "Open Old Basil" }).click();
+    await timelinePage(page).getByRole("button", { name: "Open Old Basil" }).first().click();
     await expect(page.locator("smart-plants-panel smart-plants-archive")).toContainText("Old Basil");
     await back();
-    await expect(timelinePage(page).getByRole("button", { name: "Open Old Basil" })).toBeFocused();
+    await expect(timelinePage(page).getByRole("button", { name: "Open Old Basil" }).first()).toBeFocused();
   }
   await toOverview(page);
   await page.locator("smart-plants-panel ha-icon-button.header-archive").click();
@@ -216,7 +217,13 @@ test("an entry deleted and a photo added on the plant show after going back", as
   page.on("dialog", d => void d.accept());
   await page.goto(seeded);
   await headerButton(page).click();
-  await expect(entries(page)).toHaveCount(4);
+  await expect(entries(page)).toHaveCount(5);
+  // The care logged below is a watering, which doesn't show at first.
+  await filterButton(page).click();
+  await timelinePage(page).getByRole("checkbox", { name: "Watering" }).check();
+  const done = timelinePage(page).getByRole("button", { name: "Done" });
+  if (await done.count()) await done.click(); else await page.keyboard.press("Escape");
+  await expect(timelinePage(page).locator(".tl-slim").first()).toBeVisible();
   const fern = timelinePage(page).getByRole("button", { name: "Open Garden Fern" });
   await fern.click();
   await expect(panel(page).locator(".care-history [data-event].flash")).toBeFocused();
@@ -227,7 +234,7 @@ test("an entry deleted and a photo added on the plant show after going back", as
   await form.locator(".care-actions").getByRole("button", { name: "Log care", exact: true }).click();
   await expect(form).toHaveCount(0);
   await panel(page).locator(".back").click();
-  await expect(entries(page)).toHaveCount(5);
+  await expect(entries(page)).toHaveCount(6);
   await expect(entries(page).first()).toContainText("Garden Fern");
   await expect(entries(page).first().locator("sp-care-photo img")).toBeVisible();
   // The entry the plant was opened from keeps focus, below the new one.
@@ -238,9 +245,9 @@ test("an entry deleted and a photo added on the plant show after going back", as
   await page.getByRole("menuitem", { name: "Delete pruning" }).dispatchEvent("click");
   await expect(panel(page).getByRole("button", { name: /^Options for Pruning on/ })).toHaveCount(0);
   await page.goBack();
-  await expect(entries(page)).toHaveCount(4);
+  await expect(entries(page)).toHaveCount(5);
   await expect(timelinePage(page)).not.toContainText("Cut back the brown fronds");
-  await expect(timelinePage(page).getByRole("button", { name: "Open Old Basil" })).toBeFocused();
+  await expect(timelinePage(page).getByRole("button", { name: "Open Old Basil" }).first()).toBeFocused();
 });
 
 test("a picked photo is not dropped without a question when the address changes", async ({ page }, info) => {
@@ -316,15 +323,15 @@ test("older entries load while scrolling and with Show older; a failed page offe
   const retry = timelinePage(page).getByRole("button", { name: "Try again" });
   await expect(retry).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(entries(page)).toHaveCount(64);
-  await expect(timelinePage(page).locator(".tl-entry:focus")).toContainText("Growth note 47");
+  await expect(entries(page)).toHaveCount(65);
+  await expect(timelinePage(page).locator(".tl-entry:focus")).toContainText("Growth note 46");
   await expect(timelinePage(page).getByRole("button", { name: "Show older" })).toHaveCount(0);
   // Back to the first page: scrolling to the end loads the rest by itself.
   await panel(page).locator(".back").click();
   await headerButton(page).click();
   await expect(entries(page)).toHaveCount(50);
   await entries(page).last().scrollIntoViewIfNeeded();
-  await expect(entries(page)).toHaveCount(64);
+  await expect(entries(page)).toHaveCount(65);
   expect((await harness(page)).timelineRequests.filter(r => r.cursor).length).toBeGreaterThanOrEqual(2);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 });

@@ -1425,6 +1425,8 @@ export const it: LanguageCatalog = {
   "timeline.empty": "Quando registri una cura su una pianta, appare qui, per tutte le piante.",
   "timeline.no_match": "Nessuna voce per questa selezione.",
   "timeline.no_photo_match": "Nessuna voce con foto per questa selezione.",
+  "timeline.only_waterings": "Finora sono state registrate solo annaffiature.",
+  "timeline.show_waterings": "Mostra annaffiature",
   "timeline.open_plant": "Apri {name}",
   "timeline.age_new_long": "meno di un mese",
   "timeline.loading": "Caricamento delle voci…",
