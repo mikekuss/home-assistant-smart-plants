@@ -40,13 +40,25 @@ describe("soil moisture check after a watering", () => {
     expect(wateringRest(ENGLISH, rested({ roles: {} }), "UTC", NOW)).toBeNull();
     expect(wateringRest(ENGLISH, undefined, "UTC", NOW)).toBeNull();
   });
+  it("only concerns a reading outside the range in effect, whose limits still belong to it", () => {
+    const at = (value: number | null, range = { min: 60, target: 70, max: 85 } as { min: number | null; target: number | null; max: number | null }) => {
+      const base = rested(); return wateringRest(ENGLISH, { ...base, roles: { moisture: { ...base.roles.moisture!, value, range, normal_range: { min: 30, target: 45, max: 60 } } } }, "UTC", NOW);
+    };
+    for (const inside of [60, 70, 85]) expect(at(inside)).toBeNull();
+    for (const outside of [0, 59.9, 85.1, 100]) expect(at(outside)).toBe("tomorrow 9:02 PM");
+    expect(at(null)).toBeNull();
+    // A limit an older backend doesn't send can't be missed.
+    expect(at(10, { min: null, target: null, max: 85 })).toBeNull();
+  });
   it("replaces the all-is-well sentence, but not a real problem", () => {
     expect(headerReason(ENGLISH, rested(), NOW, "tomorrow 9:02 PM")).toBe("Recently watered. Soil moisture is checked again from tomorrow 9:02 PM.");
     const cold = rested({ status: "problem", problems: [{ role: "temperature", kind: "too_cold" }] });
     expect(headerReason(ENGLISH, cold, NOW, "tomorrow 9:02 PM")).toBe("Temperature is outside its target");
   });
-  it("shows the reading neutrally on the plant page and the overview", async () => {
-    const h = harness([plant], msg => msg.type === "smart_plants/plants/overview" ? { plants: [rested()] } : undefined);
+  it("shows the reading neutrally on the plant page and the overview, and as usual once it is in range", async () => {
+    let value = 34;
+    const reply = () => { const base = rested(); return { ...base, roles: { moisture: { ...base.roles.moisture!, value } } }; };
+    const h = harness([plant], msg => msg.type === "smart_plants/plants/overview" ? { plants: [reply()] } : undefined);
     h.hass.config = { time_zone: "UTC" };
     const el = new SmartPlantsPanel(); el.hass = h.hass; document.body.append(el); await settle(el); await settle(el);
     const bar = overviewOf(el).shadowRoot!.querySelector("sp-moisture-bar")!;
@@ -58,6 +70,14 @@ describe("soil moisture check after a watering", () => {
     const row = page.querySelector("#detail-panel ul.list li")!;
     expect(text(row)).toContain("Checked again from tomorrow 9:02 PM"); expect(text(row)).not.toContain("In range");
     expect(row.querySelector(".tone-ok")).toBeNull();
+    // The water reaches the sensor: in range, everything looks as it always does.
+    value = 72; await (el as unknown as { _refresh(quiet: boolean): Promise<void> })._refresh(false); await settle(el); await settle(el);
+    expect(text(page.querySelector(".hero-status .reason"))).toBe("All readings are within target.");
+    const now = page.querySelector("#detail-panel ul.list li")!;
+    expect(text(now)).toContain("In range"); expect(text(now)).not.toContain("Checked again"); expect(now.querySelector(".tone-ok")).not.toBeNull();
+    // It drains past the maximum: neutral again.
+    value = 90; await (el as unknown as { _refresh(quiet: boolean): Promise<void> })._refresh(false); await settle(el); await settle(el);
+    expect(text(page.querySelector("#detail-panel ul.list li"))).toContain("Checked again from tomorrow 9:02 PM");
   });
   it("shows the reading neutrally on the dashboard card", async () => {
     const card = new SmartPlantsPlantCardContent();
@@ -67,6 +87,13 @@ describe("soil moisture check after a watering", () => {
     const bar = card.shadowRoot!.querySelector("sp-moisture-bar")!;
     expect(bar.shadowRoot!.querySelector(".dot")!.classList.contains("resting")).toBe(true);
     expect(text(bar)).toContain("Checked again from tomorrow 9:02 PM");
+    // In range while the check still rests: as usual.
+    const dry = card.hass!; const moisture = dry.states["sensor.office_aloe_soil_moisture"]!;
+    card.hass = { ...dry, states: { ...dry.states, [moisture.entity_id]: { ...moisture, state: "45.0" } } }; await settle(card);
+    expect(bar.shadowRoot!.querySelector(".dot")!.classList.contains("resting")).toBe(false);
+    expect(text(bar)).not.toContain("Checked again");
+    card.hass = dry; await settle(card);
+    expect(text(bar)).toContain("Checked again");
     // The day after, the reading has its verdict back.
     vi.setSystemTime(NOW + 25 * 3_600_000); card.hass = { ...card.hass }; await settle(card);
     expect(bar.shadowRoot!.querySelector(".dot")!.classList.contains("resting")).toBe(false);

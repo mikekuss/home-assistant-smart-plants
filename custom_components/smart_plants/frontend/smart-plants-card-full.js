@@ -5603,18 +5603,19 @@ function Dt(e, t) {
 	}
 	return r.format(e);
 }
-function Ot(e, t, n, r = Date.now()) {
+var Ot = ({ value: e, range: t }) => e !== null && (t.min !== null && e < t.min || t.max !== null && e > t.max);
+function kt(e, t, n, r = Date.now()) {
 	let i = t?.roles.moisture;
-	if (!t || !i || i.state !== "ok" || i.value === null || t.status === "paused" || !t.last_watered_at) return null;
+	if (!t || !i || i.state !== "ok" || !Ot(i) || t.status === "paused" || !t.last_watered_at) return null;
 	let a = Date.parse(t.last_watered_at), o = a + Tt;
 	if (!Number.isFinite(a) || a > r + Et || o <= r) return null;
 	let s = vt(new Date(r).toISOString(), n), c = vt(new Date(o).toISOString(), n), l = Math.round((Date.parse(c) - Date.parse(s)) / 864e5);
 	return `${l <= 1 ? new Intl.RelativeTimeFormat(e.language, { numeric: "auto" }).format(l, "day") : e.calendar(c, { weekday: "long" })} ${e.recordedTime(`T${Dt(o, n)}`)}`;
 }
 // src/photo-retry.ts
-var kt = 3e4;
-function At(e, t = Date.now()) {
-	return e >= 5 ? null : t + kt * 2 ** (e - 1);
+var At = 3e4;
+function jt(e, t = Date.now()) {
+	return e >= 5 ? null : t + At * 2 ** (e - 1);
 }
 // src/card/plant-state.ts
 var Y = "smart_plants", X = [
@@ -5665,14 +5666,14 @@ var Y = "smart_plants", X = [
 		sensor: "low_battery",
 		kinds: { low_battery: "battery_low" }
 	}
-], jt = "stress", Mt = /* @__PURE__ */ new Set([
+], Mt = "stress", Nt = /* @__PURE__ */ new Set([
 	"needs_water",
 	"too_cold",
 	"too_dry",
 	"low_light",
 	"low_conductivity",
 	"battery_low"
-]), Nt = {
+]), Pt = {
 	temperature: {
 		range: ["cold_threshold_celsius", "hot_threshold_celsius"],
 		clear: ["cold_clear_celsius", "hot_clear_celsius"]
@@ -5701,12 +5702,12 @@ var Y = "smart_plants", X = [
 		range: ["threshold_percent", null],
 		clear: ["clear_percent", null]
 	}
-}, Z = /* @__PURE__ */ new Set(["unavailable", "unknown"]), Pt = /* @__PURE__ */ new Set(["on", "off"]), Q = (e) => typeof e == "number" && Number.isFinite(e) ? e : null, Ft = (e) => {
+}, Z = /* @__PURE__ */ new Set(["unavailable", "unknown"]), Ft = /* @__PURE__ */ new Set(["on", "off"]), Q = (e) => typeof e == "number" && Number.isFinite(e) ? e : null, It = (e) => {
 	if (Z.has(e)) return null;
 	let t = Number(e);
 	return e.trim() !== "" && Number.isFinite(t) ? t : null;
-}, It = (e) => e ? Ft(e.state) : null;
-function Lt(e, t) {
+}, Lt = (e) => e ? It(e.state) : null;
+function Rt(e, t) {
 	let n = /* @__PURE__ */ new Map();
 	for (let r of Object.values(e.entities ?? {})) {
 		if (!r || r.device_id !== t || r.platform !== "smart_plants" || !r.translation_key) continue;
@@ -5715,14 +5716,14 @@ function Lt(e, t) {
 	}
 	return n;
 }
-function Rt(e) {
+function zt(e) {
 	return e?.identifiers?.find(([e]) => e === "smart_plants")?.[1] ?? null;
 }
-function zt(e) {
-	return Object.values(e.devices ?? {}).filter((e) => !!e && Rt(e) !== null).sort((e, t) => Bt(e).localeCompare(Bt(t), void 0, { sensitivity: "base" }));
+function Bt(e) {
+	return Object.values(e.devices ?? {}).filter((e) => !!e && zt(e) !== null).sort((e, t) => Vt(e).localeCompare(Vt(t), void 0, { sensitivity: "base" }));
 }
-var Bt = (e) => e.name_by_user || e.name || "";
-function Vt(e) {
+var Vt = (e) => e.name_by_user || e.name || "";
+function Ht(e) {
 	if (e.allUnavailable) return {
 		status: "paused",
 		problems: []
@@ -5734,20 +5735,20 @@ function Vt(e) {
 	});
 	let r = !1, i = /* @__PURE__ */ new Set();
 	for (let n of X) {
-		let a = Ut(e, n);
+		let a = Wt(e, n);
 		a ? (t.push({
 			role: n.role,
 			kind: a
-		}), r = !0) : a === void 0 && Ft(e.readings[n.role] ?? "") !== null && i.add(n.role);
+		}), r = !0) : a === void 0 && It(e.readings[n.role] ?? "") !== null && i.add(n.role);
 	}
-	let a = e.moisture !== null && !Z.has(e.moisture), o = e.sensor_stale === "on", s = Ht(e), c = n !== null || Pt.has(e.needs_water ?? "") && Pt.has(e.too_wet ?? ""), l = s ? o ? "stale" : a && c ? null : "unavailable" : null;
+	let a = e.moisture !== null && !Z.has(e.moisture), o = e.sensor_stale === "on", s = Ut(e), c = n !== null || Ft.has(e.needs_water ?? "") && Ft.has(e.too_wet ?? ""), l = s ? o ? "stale" : a && c ? null : "unavailable" : null;
 	l && t.push({
 		role: "moisture",
 		kind: l
 	});
-	let u = Gt(e, i);
+	let u = Kt(e, i);
 	t.push(...u);
-	let d = !s && !X.some(({ role: t }) => t !== "battery" && Wt(e, t));
+	let d = !s && !X.some(({ role: t }) => t !== "battery" && Gt(e, t));
 	d && t.push({
 		role: "moisture",
 		kind: "no_sensors"
@@ -5758,18 +5759,18 @@ function Vt(e) {
 		problems: t
 	};
 }
-function Ht(e) {
+function Ut(e) {
 	return e.sources === null ? e.moisture !== null && !Z.has(e.moisture) || e.sensor_stale === "on" : e.sources > 0;
 }
-function Ut(e, t) {
+function Wt(e, t) {
 	if (e.stress_problems) return e.stress_problems[t.role] ?? null;
 	let n = e.stress[t.role];
-	return n?.state === "on" ? t.kinds[n.reason ?? ""] ?? jt : n?.state === "off" ? null : void 0;
-}
-function Wt(e, t) {
-	return Ft(e.readings[t] ?? "") !== null || Pt.has(e.stress[t]?.state ?? "") || e.input_problems[t] !== void 0 || e.stress_problems?.[t] !== void 0;
+	return n?.state === "on" ? t.kinds[n.reason ?? ""] ?? Mt : n?.state === "off" ? null : void 0;
 }
 function Gt(e, t) {
+	return It(e.readings[t] ?? "") !== null || Ft.has(e.stress[t]?.state ?? "") || e.input_problems[t] !== void 0 || e.stress_problems?.[t] !== void 0;
+}
+function Kt(e, t) {
 	let n = [];
 	for (let { role: r } of X) {
 		let i = e.input_problems[r];
@@ -5783,7 +5784,7 @@ function Gt(e, t) {
 	}
 	return n;
 }
-function Kt(e, t) {
+function qt(e, t) {
 	let n = (n) => {
 		let r = t.get(n);
 		return r ? e.states[r] : void 0;
@@ -5812,12 +5813,12 @@ function Kt(e, t) {
 		sensor_stale: n("binary_sensor.sensor_stale")?.state ?? null,
 		sources: Q(n("binary_sensor.sensor_stale")?.attributes.sources),
 		stress: r,
-		input_problems: qt(a.input_problems) ?? {},
-		stress_problems: qt(a.stress_problems),
+		input_problems: Jt(a.input_problems) ?? {},
+		stress_problems: Jt(a.stress_problems),
 		readings: o
 	};
 }
-function qt(e) {
+function Jt(e) {
 	if (typeof e != "object" || !e || Array.isArray(e)) return null;
 	let t = {};
 	for (let { role: n } of X) {
@@ -5826,11 +5827,11 @@ function qt(e) {
 	}
 	return t;
 }
-var Jt = /* @__PURE__ */ new Set(["temperature", "soil_temperature"]), Yt = (e, t) => t === "°F" ? Math.round((e * 9 / 5 + 32) * 10) / 10 : t === "K" ? Math.round((e + 273.15) * 100) / 100 : e;
-function Xt(e, t, n) {
-	let r = Nt[e], i = (r) => {
+var Yt = /* @__PURE__ */ new Set(["temperature", "soil_temperature"]), Xt = (e, t) => t === "°F" ? Math.round((e * 9 / 5 + 32) * 10) / 10 : t === "K" ? Math.round((e + 273.15) * 100) / 100 : e;
+function Zt(e, t, n) {
+	let r = Pt[e], i = (r) => {
 		let i = r && t && !Z.has(t.state) ? Q(t.attributes[r]) : null;
-		return i !== null && Jt.has(e) ? Yt(i, n) : i;
+		return i !== null && Yt.has(e) ? Xt(i, n) : i;
 	};
 	return {
 		range: {
@@ -5844,22 +5845,22 @@ function Xt(e, t, n) {
 		}
 	};
 }
-function Zt(e, t, n) {
-	return n ? "stale" : e === null ? "unavailable" : t ? Mt.has(t.kind) ? "low" : "high" : "ok";
+function Qt(e, t, n) {
+	return n ? "stale" : e === null ? "unavailable" : t ? Nt.has(t.kind) ? "low" : "high" : "ok";
 }
-function Qt(e, t) {
-	let n = e.devices?.[t], r = Rt(n);
+function $t(e, t) {
+	let n = e.devices?.[t], r = zt(n);
 	if (!n || !r) return { kind: "missing" };
-	let i = Lt(e, t), a = (t) => {
+	let i = Rt(e, t), a = (t) => {
 		let n = i.get(t);
 		return n ? e.states[n] : void 0;
-	}, o = Kt(e, i), { status: s, problems: c } = Vt(o), l = s === "paused", u = {}, d = a("sensor.moisture"), f = It(d), p = o.sensor_stale === "on", ee = Ht(o);
+	}, o = qt(e, i), { status: s, problems: c } = Ht(o), l = s === "paused", u = {}, d = a("sensor.moisture"), f = Lt(d), p = o.sensor_stale === "on", ee = Ut(o);
 	if (!l && (f !== null || ee)) {
 		let e = d?.attributes ?? {}, t = Q(e.min_threshold_percent), n = Q(e.max_threshold_percent);
 		u.moisture = {
 			value: f,
 			unit: "%",
-			state: Zt(f, c.find((e) => e.role === "moisture" && (e.kind === "needs_water" || e.kind === "too_wet")), p),
+			state: Qt(f, c.find((e) => e.role === "moisture" && (e.kind === "needs_water" || e.kind === "too_wet")), p),
 			range: {
 				min: t,
 				target: Q(e.target_threshold_percent),
@@ -5875,13 +5876,13 @@ function Qt(e, t) {
 	}
 	for (let e of Ue) {
 		if (e === "moisture" || l) continue;
-		let t = a(`sensor.${e}`), n = It(t), r = c.find((t) => t.role === e), i = r?.kind === "stale" || r?.kind === "unavailable";
+		let t = a(`sensor.${e}`), n = Lt(t), r = c.find((t) => t.role === e), i = r?.kind === "stale" || r?.kind === "unavailable";
 		if (n === null && !i) continue;
-		let o = X.find((t) => t.role === e), s = typeof t?.attributes.unit_of_measurement == "string" ? t.attributes.unit_of_measurement : "", { range: d, clear: f } = Xt(e, o ? a(`binary_sensor.${o.sensor}`) : void 0, s);
+		let o = X.find((t) => t.role === e), s = typeof t?.attributes.unit_of_measurement == "string" ? t.attributes.unit_of_measurement : "", { range: d, clear: f } = Zt(e, o ? a(`binary_sensor.${o.sensor}`) : void 0, s);
 		u[e] = {
 			value: n,
 			unit: s,
-			state: Zt(n, i ? void 0 : r, r?.kind === "stale"),
+			state: Qt(n, i ? void 0 : r, r?.kind === "stale"),
 			range: d,
 			clear: f,
 			last_reported: null,
@@ -5901,7 +5902,7 @@ function Qt(e, t) {
 		reason: _ === "rest_period" || _ === "dormant_storage" ? _ : null,
 		until: null,
 		roles: []
-	} : null, y = Ue.filter((e) => e !== "moisture").map((e) => i.get(`sensor.${e}`)).find((t) => t !== void 0 && It(e.states[t]) !== null), b = i.get("sensor.moisture") ?? null, x = a("binary_sensor.sensor_stale")?.attributes, S = x && "photo_id" in x ? typeof x.photo_id == "string" && x.photo_id ? x.photo_id : null : void 0, C = n.model?.trim(), w = {
+	} : null, y = Ue.filter((e) => e !== "moisture").map((e) => i.get(`sensor.${e}`)).find((t) => t !== void 0 && Lt(e.states[t]) !== null), b = i.get("sensor.moisture") ?? null, x = a("binary_sensor.sensor_stale")?.attributes, S = x && "photo_id" in x ? typeof x.photo_id == "string" && x.photo_id ? x.photo_id : null : void 0, C = n.model?.trim(), w = {
 		plant_id: r,
 		revision: 0,
 		lifecycle_state: l ? "disabled" : "active",
@@ -5920,7 +5921,7 @@ function Qt(e, t) {
 		kind: "plant",
 		deviceId: t,
 		plantId: r,
-		name: Bt(n),
+		name: Vt(n),
 		area: n.area_id && e.areas?.[n.area_id]?.name || null,
 		species: C && C !== "Plant" ? C : null,
 		overview: w,
@@ -5931,16 +5932,16 @@ function Qt(e, t) {
 	};
 }
 // src/card/plant-card.ts
-var $t, en = "smart-plants-plant-card-content", tn = "/smart-plants";
-function nn(e, t) {
+var en, tn = "smart-plants-plant-card-content", nn = "/smart-plants";
+function rn(e, t) {
 	let n = e?.response?.events, r = Array.isArray(n) ? n.find((e) => e?.plant_id === t && e.kind === "watering") : void 0;
 	return typeof r?.event_id == "string" ? r.event_id : null;
 }
-function rn(e) {
+function an(e) {
 	let t = -e.getTimezoneOffset(), n = (e) => String(Math.trunc(Math.abs(e))).padStart(2, "0");
 	return `${new Date(e.getTime() + t * 6e4).toISOString().slice(0, 19)}${t < 0 ? "-" : "+"}${n(t / 60)}:${n(t % 60)}`;
 }
-var an = (e) => typeof e == "object" && e && typeof e.code == "string" ? e.code : null, on = () => Be({ language: document.documentElement.lang || "en" }), $ = class extends R {
+var on = (e) => typeof e == "object" && e && typeof e.code == "string" ? e.code : null, sn = () => Be({ language: document.documentElement.lang || "en" }), $ = class extends R {
 	constructor(...e) {
 		super(...e), this._config = null, this._busy = !1, this._photo = null, this._photoFor = null, this._photoRequest = 0, this._photoLoading = !1, this._photoAttempts = 0, this._photoRetryAt = null, this._wasConnected = !0, this._retired = null, this._retiredFor = null;
 	}
@@ -5970,7 +5971,7 @@ var an = (e) => typeof e == "object" && e && typeof e.code == "string" ? e.code 
 		return this.hass?.user?.is_admin === !0;
 	}
 	_plant() {
-		return !this.hass || !this._config?.device_id ? null : Qt(this.hass, this._config.device_id);
+		return !this.hass || !this._config?.device_id ? null : $t(this.hass, this._config.device_id);
 	}
 	_syncPhoto() {
 		let e = this._plant();
@@ -6000,7 +6001,7 @@ var an = (e) => typeof e == "object" && e && typeof e.code == "string" ? e.code 
 		});
 	}
 	_photoFailed() {
-		this._photoRetryAt = At(this._photoAttempts);
+		this._photoRetryAt = jt(this._photoAttempts);
 	}
 	_syncRetired(e) {
 		let t = e?.kind === "missing" ? this._config?.device_id ?? null : null;
@@ -6040,7 +6041,7 @@ var an = (e) => typeof e == "object" && e && typeof e.code == "string" ? e.code 
 		history.pushState(null, "", e), window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: !1 } }));
 	}
 	_open(e, t) {
-		this._admin ? this._navigate(`${tn}/plant/${encodeURIComponent(e.plantId)}${t ? `/${t}` : ""}`) : e.moreInfoEntity && this.dispatchEvent(new CustomEvent("hass-more-info", {
+		this._admin ? this._navigate(`${nn}/plant/${encodeURIComponent(e.plantId)}${t ? `/${t}` : ""}`) : e.moreInfoEntity && this.dispatchEvent(new CustomEvent("hass-more-info", {
 			bubbles: !0,
 			composed: !0,
 			detail: { entityId: e.moreInfoEntity }
@@ -6048,19 +6049,19 @@ var an = (e) => typeof e == "object" && e && typeof e.code == "string" ? e.code 
 	}
 	async _logWatering(e) {
 		if (!this.hass || this._busy) return;
-		let t = this.hass, n = this._l, r = rn(/* @__PURE__ */ new Date());
+		let t = this.hass, n = this._l, r = an(/* @__PURE__ */ new Date());
 		this._busy = !0;
 		try {
 			let i = {
 				kind: "watering",
 				occurred_at: r
-			}, a = { device_id: e.deviceId }, o = this._admin && !!t.callWS, s = o ? await t.callService(Y, "log_care", i, a, !1, !0) : await t.callService(Y, "log_care", i, a, !1), c = o ? nn(s, e.plantId) : null, l = n.t("watering.logged", { name: e.name });
+			}, a = { device_id: e.deviceId }, o = this._admin && !!t.callWS, s = o ? await t.callService(Y, "log_care", i, a, !1, !0) : await t.callService(Y, "log_care", i, a, !1), c = o ? rn(s, e.plantId) : null, l = n.t("watering.logged", { name: e.name });
 			c ? this._toast(l, {
 				text: n.t("watering.undo"),
 				action: () => void this._undo(e, c)
 			}) : this._toast(l);
 		} catch (t) {
-			this._toast(an(t) === "unauthorized" ? n.t("plant_card.unauthorized") : n.t("plant_card.log_failed", { name: e.name }));
+			this._toast(on(t) === "unauthorized" ? n.t("plant_card.unauthorized") : n.t("plant_card.log_failed", { name: e.name }));
 		} finally {
 			this._busy = !1;
 		}
@@ -6118,12 +6119,12 @@ var an = (e) => typeof e == "object" && e && typeof e.code == "string" ? e.code 
 	_renderReadings(e, t) {
 		let n = e.overview, r = n.roles.moisture, i = _t(n);
 		return n.status === "no_sensors" && !i.length ? j`<div class="empty-box"><span>${t.t("card.no_sensors")}</span>${this._admin ? j`<button type="button" class="text-button" aria-label=${t.t("card.assign_label", { name: e.name })} @click=${() => this._open(e, "sensors")}>${t.t("card.assign")}</button>` : N}</div>` : !r && !i.length ? N : j`<div class="readings">
-      ${r ? j`<sp-moisture-bar .value=${r.value} .range=${r.range} .state=${r.state} .checkedFrom=${Ot(t, n, this._timeZone)} .l=${t}></sp-moisture-bar>` : N}
+      ${r ? j`<sp-moisture-bar .value=${r.value} .range=${r.range} .state=${r.state} .checkedFrom=${kt(t, n, this._timeZone)} .l=${t}></sp-moisture-bar>` : N}
       ${i.length ? j`<div class="chips">${i.map(([e, n]) => j`<sp-reading-chip .role=${e} .value=${n.value} .unit=${n.unit} .state=${n.state} .range=${n.range} .l=${t}></sp-reading-chip>`)}</div>` : N}
     </div>`;
 	}
 };
-$t = $, $t.styles = [U, o`
+en = $, en.styles = [U, o`
     :host { display: block; container-type: inline-size; }
     ha-card { display: flex; flex-direction: column; height: 100%; overflow: hidden; position: relative; color: var(--sp-text);
       background: var(--ha-card-background, var(--sp-card)); border-radius: var(--ha-card-border-radius, 12px);
@@ -6188,9 +6189,9 @@ $t = $, $t.styles = [U, o`
       .foot { padding: 6px 6px 8px 12px; }
       .warning { padding: 12px; }
     }
-  `], W([z({ attribute: !1 })], $.prototype, "hass", void 0), W([Oe()], $.prototype, "_config", void 0), W([Oe()], $.prototype, "_busy", void 0), W([Oe()], $.prototype, "_photo", void 0), W([Oe()], $.prototype, "_retired", void 0), customElements.get("smart-plants-plant-card-content") || customElements.define(en, $);
-function sn() {
-	let e = on(), t = {
+  `], W([z({ attribute: !1 })], $.prototype, "hass", void 0), W([Oe()], $.prototype, "_config", void 0), W([Oe()], $.prototype, "_busy", void 0), W([Oe()], $.prototype, "_photo", void 0), W([Oe()], $.prototype, "_retired", void 0), customElements.get("smart-plants-plant-card-content") || customElements.define(tn, $);
+function cn() {
+	let e = sn(), t = {
 		device_id: "plant_card.editor_plant",
 		show_readings: "plant_card.editor_show_readings",
 		show_watering: "plant_card.editor_show_watering"
@@ -6220,9 +6221,9 @@ function sn() {
 		computeHelper: (t) => n[t.name] ? e.t(n[t.name]) : void 0
 	};
 }
-function cn(e) {
-	let t = zt(e), n = t.find((t) => {
-		let n = Qt(e, t.id);
+function ln(e) {
+	let t = Bt(e), n = t.find((t) => {
+		let n = $t(e, t.id);
 		return n.kind === "plant" && n.overview.status === "needs_water";
 	}) ?? t[0];
 	return {
@@ -6231,4 +6232,4 @@ function cn(e) {
 		show_watering: !0
 	};
 }
-export { en as CONTENT_ELEMENT, tn as PANEL_PATH, $ as SmartPlantsPlantCardContent, sn as getConfigForm, cn as getStubConfig };
+export { tn as CONTENT_ELEMENT, nn as PANEL_PATH, $ as SmartPlantsPlantCardContent, cn as getConfigForm, ln as getStubConfig };
