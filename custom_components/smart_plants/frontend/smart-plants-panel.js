@@ -11722,8 +11722,9 @@ var yd = o`
 
   /* What the entry is: its plant, its kind, and what was used. */
   .tl-line { display: flex; flex-wrap: wrap; align-items: center; column-gap: 10px; min-width: 0; min-height: 32px; }
-  .tl-entry.menu .tl-line { flex-wrap: nowrap; margin-inline-end: -10px; }
-  .tl-entry.menu .tl-line .icon-btn { flex: none; margin-inline-start: auto; }
+  .tl-top { display: flex; align-items: flex-start; justify-content: space-between; margin-inline-end: -10px; }
+  .tl-top .tl-line { flex: 1; }
+  .tl-top .icon-btn { flex: none; margin-block: -4px; }
   .tl-title { min-width: 0; font-size: 15px; font-weight: 500; line-height: 20px; overflow-wrap: anywhere; }
   .tl-sub { margin: 0; font-size: 14px; line-height: 20px; color: var(--soft, var(--sp-text-secondary)); overflow-wrap: anywhere; }
   .tl-line time { font-size: 13px; color: var(--soft, var(--sp-text-secondary)); font-variant-numeric: tabular-nums; }
@@ -11804,11 +11805,11 @@ function Ad(e, t, n) {
 		!a.length && dc(t) ? "tl-slim" : "",
 		c ? "menu" : "",
 		e.flash === t.id ? "flash" : ""
-	].filter(Boolean).join(" "), u = e.header?.(t), d = i ? T`<p class="tl-note">${i}</p>` : D, f = [...u ? [e.title(t)] : [], ...o].join(" · "), p = T`<div class="tl-line">${u ?? T`<span class="tl-title">${e.title(t)}</span>`}${f ? T`<p class="tl-sub">${f}</p>` : D}${s}${c ?? D}</div>`;
-	if (!a.length) return T`<li class=${l} style=${kd(t.kind)} data-event=${t.id} data-kind=${t.kind} tabindex="-1">${Od(t.kind)}<div class="tl-main">${p}${d}</div></li>`;
-	let m = Nc(e.photos[a[0]]?.thumbhash);
-	return T`<li class=${l} style=${`${t.kind === "note" ? "" : `${kd(t.kind)}; `}--r: ${wd(e, a).toFixed(3)}${m ? `; --tone: ${m}` : ""}`} data-event=${t.id} data-kind=${t.kind} tabindex="-1">${Od(t.kind)}
-    <div class="tl-card">${Ed(e, t, a)}<div class="tl-body">${p}${d}</div></div></li>`;
+	].filter(Boolean).join(" "), u = e.header?.(t), d = i ? T`<p class="tl-note">${i}</p>` : D, f = [...u ? [e.title(t)] : [], ...o].join(" · "), p = T`<div class="tl-line">${u ?? T`<span class="tl-title">${e.title(t)}</span>`}${f ? T`<p class="tl-sub">${f}</p>` : D}${s}</div>`, m = c ? T`<div class="tl-top">${p}${c}</div>` : p;
+	if (!a.length) return T`<li class=${l} style=${kd(t.kind)} data-event=${t.id} data-kind=${t.kind} tabindex="-1">${Od(t.kind)}<div class="tl-main">${m}${d}</div></li>`;
+	let h = Nc(e.photos[a[0]]?.thumbhash);
+	return T`<li class=${l} style=${`${t.kind === "note" ? "" : `${kd(t.kind)}; `}--r: ${wd(e, a).toFixed(3)}${h ? `; --tone: ${h}` : ""}`} data-event=${t.id} data-kind=${t.kind} tabindex="-1">${Od(t.kind)}
+    <div class="tl-card">${Ed(e, t, a)}<div class="tl-body">${m}${d}</div></div></li>`;
 }
 function jd(e, t) {
 	let n = e.waterings?.(t) ?? e.l.tn(t.length, "timeline.watered_one", "timeline.watered_other");

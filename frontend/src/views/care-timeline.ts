@@ -84,8 +84,9 @@ export const timelineStyles = css`
 
   /* What the entry is: its plant, its kind, and what was used. */
   .tl-line { display: flex; flex-wrap: wrap; align-items: center; column-gap: 10px; min-width: 0; min-height: 32px; }
-  .tl-entry.menu .tl-line { flex-wrap: nowrap; margin-inline-end: -10px; }
-  .tl-entry.menu .tl-line .icon-btn { flex: none; margin-inline-start: auto; }
+  .tl-top { display: flex; align-items: flex-start; justify-content: space-between; margin-inline-end: -10px; }
+  .tl-top .tl-line { flex: 1; }
+  .tl-top .icon-btn { flex: none; margin-block: -4px; }
   .tl-title { min-width: 0; font-size: 15px; font-weight: 500; line-height: 20px; overflow-wrap: anywhere; }
   .tl-sub { margin: 0; font-size: 14px; line-height: 20px; color: var(--soft, var(--sp-text-secondary)); overflow-wrap: anywhere; }
   .tl-line time { font-size: 13px; color: var(--soft, var(--sp-text-secondary)); font-variant-numeric: tabular-nums; }
@@ -218,7 +219,8 @@ function entryRow(o: TimelineOptions, event: CareEvent, withTime: boolean): Temp
   const header = o.header?.(event);
   const text = note ? html`<p class="tl-note">${note}</p>` : nothing;
   const sub = [...header ? [o.title(event)] : [], ...details].join(" · ");
-  const line = html`<div class="tl-line">${header ?? html`<span class="tl-title">${o.title(event)}</span>`}${sub ? html`<p class="tl-sub">${sub}</p>` : nothing}${time}${menu ?? nothing}</div>`;
+  const words = html`<div class="tl-line">${header ?? html`<span class="tl-title">${o.title(event)}</span>`}${sub ? html`<p class="tl-sub">${sub}</p>` : nothing}${time}</div>`;
+  const line = menu ? html`<div class="tl-top">${words}${menu}</div>` : words;
   if (!ids.length) {
     return html`<li class=${classes} style=${kindStyle(event.kind)} data-event=${event.id} data-kind=${event.kind} tabindex="-1">${station(event.kind)}<div class="tl-main">${line}${text}</div></li>`;
   }
