@@ -22,6 +22,7 @@ import type { ViewerCloseDetail, ViewerItem } from "../components/sp-photo-viewe
 import { CARE_COLORS, CARE_ICONS, plantStyles } from "./plant.js";
 import { renderCareTimeline, timelineStyles } from "./care-timeline.js";
 import { HIDDEN_AT_FIRST, activeFilters, ageLabel, ageText, mergeEntries, timelinePhotos, wateringsByPlant } from "../timeline-model.js";
+import { TimelineWidth } from "../timeline-width.js";
 import { photoQueue } from "../photo-queue.js";
 import type { ArchivedPlantSummary, CareEvent, CarePhotos, CareTask, CareTimelinePage, CareTimelineQuery, HomeAssistantLike, PhotoMeta, PlantRecord, TimelineEvent } from "../types.js";
 
@@ -65,8 +66,8 @@ export class SmartPlantsTimeline extends LitElement {
   static styles = [themeFallbacks, skeletonStyles, styles, plantStyles, timelineStyles, css`
     :host { display: block; }
     :host([hidden]) { display: none; }
-    /* A column of reading width: the line stays near the middle of a wide page. */
-    .tlpage.pd { gap: 20px; box-sizing: border-box; width: 100%; max-width: 960px; margin-inline: auto; padding-bottom: 0; }
+    /* Wide enough for photos side by side, without rows that are too long to scan. */
+    .tlpage.pd { gap: 20px; box-sizing: border-box; width: 100%; max-width: 1240px; margin-inline: auto; padding-bottom: 0; }
     .fbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px; margin: 0; }
     /* Pills like the overview's sort button. */
     .pd button.pick, .pd button.fbtn { position: relative; display: inline-flex; align-items: center; gap: 8px; width: auto; height: 40px; min-height: 40px; max-width: 100%; min-width: 0; padding: 0 10px 0 16px; border-radius: 20px; border: 1px solid var(--divider-color, #e0e0e0);
@@ -167,6 +168,7 @@ export class SmartPlantsTimeline extends LitElement {
   @state() private _viewer: { index: number } | null = null;
   // Bumped when a choice changes, so the page renders it.
   @state() private _choice = 0;
+  private readonly _width = new TimelineWidth(this);
   private _loaded: CareTimelineQuery = {};
   // A re-read that waits for the photo viewer to close, or for the page to
   // show again.
@@ -581,7 +583,7 @@ export class SmartPlantsTimeline extends LitElement {
     const nameOf = (event: CareEvent) => this._plant(plantOf(event))?.name ?? l.t("timeline.retired");
     const timeline = renderCareTimeline({
       l, hass: this.hass, plantId: chosen?.id ?? "", events: this._events, photos: this._photos, acquiredAt: one ? chosen?.acquiredAt : null,
-      title: event => this._title(event), level: 3, plantOf,
+      title: event => this._title(event), level: 3, plantOf, room: this._width.room,
       onOpen: (event, photoId, trigger) => this._openViewer(event, photoId, trigger),
       ...one ? {} : {
         header: (event: CareEvent) => {

@@ -44,7 +44,12 @@ test.afterEach(async ({ page }) => { expect((await harness(page)).unexpected).to
 test("the With photos chip shows the timeline by month and day, and All goes back to the list", async ({ page }, info) => {
   await openTimeline(page);
   const panel = page.locator("smart-plants-panel");
-  await expect(timeline(page).getByRole("heading", { level: 4 })).toHaveCount(2);
+  // On a wide screen the two months, with one entry each, share a heading and a row.
+  const wide = info.project.name === "desktop";
+  await expect(timeline(page).getByRole("heading", { level: 4 })).toHaveCount(wide ? 1 : 2);
+  const [first, second] = await timeline(page).locator(".tl-entry").evaluateAll(entries => entries.map(entry => { const box = entry.getBoundingClientRect(); return { top: Math.round(box.top), left: Math.round(box.left) }; }));
+  if (wide) { expect(second!.top).toBe(first!.top); expect(second!.left).toBeGreaterThan(first!.left); }
+  else { expect(second!.top).toBeGreaterThan(first!.top); expect(second!.left).toBe(first!.left); }
   const days = timeline(page).getByRole("heading", { level: 5 });
   await expect(days).toHaveCount(2);
   // The plant was acquired 400 days ago: its age shows on each day.

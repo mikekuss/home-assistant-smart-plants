@@ -10,8 +10,8 @@ import { repeat } from "lit/directives/repeat.js";
 import type { Localizer } from "../localize.js";
 import { entryText, thumbnailSize } from "../care-photos.js";
 import type { CareEvent, CarePhotos, CarePhotoSize, HomeAssistantLike } from "../types.js";
-import { ageLabel, ageText, dayLabel, groupTimeline, isPlainWatering, isRun, monthLabel, rangeLabel } from "../timeline-model.js";
-import type { TimelineDay, TimelineRow, TimelineRun } from "../timeline-model.js";
+import { ageLabel, ageText, dayLabel, groupTimeline, isPlainWatering, isRun, monthLabel, monthsLabel, rangeLabel, timelineSections } from "../timeline-model.js";
+import type { TimelineBand, TimelineDay, TimelineRoom, TimelineRow, TimelineRun, TimelineStop } from "../timeline-model.js";
 import { photoTone } from "../photo-tone.js";
 import { CARE_COLORS, CARE_ICONS } from "./plant.js";
 import "../components/sp-care-photo.js";
@@ -21,7 +21,7 @@ import "../components/sp-care-photo.js";
 // dates in a column before it.
 export const timelineStyles = css`
   .tl, .tl-tail { container: timeline / inline-size; --tl-line: color-mix(in srgb, var(--sp-primary) 30%, var(--divider-color, #e0e0e0)); }
-  .tl { padding: 8px 16px 24px; --ph: 300px; --sp-tl-page: var(--ha-card-background, var(--sp-card)); }
+  .tl { padding: 8px 16px 24px; --sp-tl-page: var(--ha-card-background, var(--sp-card)); }
   .tl .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
   .tl > *, .tl-tail > * { --tl-lead: 52px; }
   .tl .tl-month { position: relative; margin: 0; padding: 0 0 0 var(--tl-lead); border: 0; border-radius: 0; background: none; }
@@ -104,24 +104,42 @@ export const timelineStyles = css`
   .tl-slim .tl-title { font-size: 14px; font-weight: 400; }
   .tl-slim .tl-sub { font-size: 13px; }
 
-  @container timeline (min-width: 560px) {
-    .tl-card { width: min(100%, max(280px, calc(var(--ph) * var(--r)))); }
-    .tl-photos, .tl-photos.n2 { height: var(--ph); grid-template-rows: repeat(var(--rest, 1), minmax(0, 1fr)); grid-template-columns: minmax(0, 1fr); }
-    .tl-photos:not(.n1) { grid-template-columns: minmax(0, 1fr) calc((var(--ph) - (var(--rest) - 1) * 3px) / var(--rest)); }
-    .tl-photos button, .tl-photos button:first-child, .tl-photos.n2 button:first-child { aspect-ratio: auto; height: 100%; grid-column: auto; }
-    .tl-photos button:first-child { grid-row: 1 / -1; }
-    .tl-body { padding: 12px 16px 16px; }
-  }
-  /* Room for the dates in a column of their own before the line. */
-  @container timeline (min-width: 720px) {
-    .tl > *, .tl-tail > * { --tl-lead: 208px; --tl-date: 152px; }
-    .tl-day-h { position: absolute; top: 10px; inset-inline-start: calc(var(--tl-lead) * -1); width: 136px; height: auto; text-align: end; }
-    .tl-age { display: block; }
-    .tl-age .sep { display: none; }
-    .tl-day > .tl-entries > li:first-child > .tl-ic { top: 0; }
-    .tl-entry.photo { padding-top: 0; }
-    .tl-entry.photo > .tl-ic { top: 0; }
-  }
+  /* Wider than a phone: photos that follow each other stand side by side, on a
+     branch of the line that carries the circle and the date of each. */
+  .tl.wide .tl-month, .tl-tail > * { max-width: 1240px; margin-inline: auto; }
+  .tl-bands { display: flex; flex-direction: column; gap: 24px; padding-bottom: 36px; }
+  .tl-month:last-child .tl-bands { padding-bottom: 0; }
+  .tl-band, .tl-lines, .tl-slip ol { list-style: none; margin: 0; padding: 0; }
+  .tl-lines { display: flex; flex-direction: column; gap: 6px; }
+  .tl-band { display: flex; gap: 16px; }
+  .tl-band > li { position: relative; display: flex; flex-direction: column; min-width: 0; }
+  .tl.wide .tl-band > .tl-entry { flex: var(--r) var(--r) 0; padding: 0; margin: 0; }
+  .tl-band > .tl-slip { flex: 0 0 170px; }
+  .tl-slip ol { display: flex; flex-direction: column; gap: 16px; }
+  .tl-band > li:not(:last-child)::before { content: ""; position: absolute; top: 19px; inset-inline: 0 -16px; height: 2px; background: var(--tl-line); }
+  .tl.wide .tl-day-h { position: relative; display: flex; align-items: center; height: 40px; padding: 0; }
+  .tl.wide .tl-day-h .tl-date { padding-inline-end: 10px; background: var(--sp-tl-page); white-space: nowrap; }
+  .tl.wide .photo > .tl-day-h { color: var(--sp-text); }
+  .tl-band > li:not(:first-child) .tl-day-h { padding-inline-start: 40px; }
+  .tl-band > li:not(:first-child) .tl-day-h .tl-date { padding-inline-start: 8px; }
+  .tl-band > li:not(:first-child) .tl-ic { inset-inline-start: 0; z-index: 1; }
+  .tl-band .tl-card { flex: 1; }
+  .tl-band .tl-photos { width: 100%; aspect-ratio: var(--r); max-height: var(--cap); grid-template-rows: repeat(var(--rest, 1), minmax(0, 1fr)); grid-template-columns: minmax(0, 1fr); }
+  .tl-band .tl-photos:not(.n1) { grid-template-columns: calc((100% - 3px) * var(--lead) / var(--r)) minmax(0, 1fr); }
+  .tl-band .tl-photos button, .tl-band .tl-photos button:first-child { aspect-ratio: auto; height: 100%; grid-column: auto; }
+  .tl-band .tl-photos button:first-child { grid-row: 1 / -1; }
+  .tl-band .tl-body { padding: 10px 16px 16px; }
+  /* Small entries within a row: their circle on the branch, the words below. */
+  .tl-slip .tl-main { padding: 0; }
+  .tl-slip .tl-line { min-height: 0; column-gap: 8px; }
+  .tl-slip .tl-line > :first-child { flex: 1 0 100%; }
+  .tl-slip .tl-note { margin-top: 4px; }
+  /* Small entries between the rows: date, then words, on one line. */
+  .tl-lines .tl-row { display: grid; grid-template-columns: 136px minmax(0, 1fr); align-items: start; }
+  .tl-lines .tl-main { padding: 4px 0; }
+  .tl-lines .tl-day-h + .tl-main { min-width: 0; }
+  .tl-lines .tl-entry.major .tl-main { margin-inline-start: -14px; padding: 4px 16px 4px 14px; }
+  .tl-lines .tl-entry.major:not(:first-child) { margin-top: 0; }
   @media (prefers-reduced-motion: reduce) {
     .tl-photos sp-care-photo { transition: none; }
     .tl-photos button:hover sp-care-photo { transform: none; }
@@ -153,6 +171,8 @@ export interface TimelineOptions {
   onOpen: (event: CareEvent, photoId: string, trigger: HTMLElement) => void;
   // The entry's options menu; none on a read-only timeline.
   menu?: ((event: CareEvent) => TemplateResult) | undefined;
+  // The room there is; from TIMELINE_WIDE on, photos stand side by side.
+  room?: TimelineRoom | null | undefined;
   // The level of the month headings; days are one level below.
   level: number;
   // An entry just saved, highlighted for a moment.
@@ -180,21 +200,32 @@ function leadRatio(o: TimelineOptions, ids: readonly string[]): number {
   const ratio = meta && meta.w > 0 && meta.h > 0 ? meta.w / meta.h : 1;
   return ids.length === 1 ? Math.min(1.5, Math.max(0.8, ratio)) : Math.min(1.3, Math.max(0.8, ratio));
 }
-// Width of the whole card in photo heights: the leading photo, and the others
-// as squares in a column beside it.
-const cardRatio = (o: TimelineOptions, ids: readonly string[]): number => leadRatio(o, ids) + (ids.length > 1 ? 1 / (ids.length - 1) : 0);
+// The room left of the entries, for the line and its circles.
+const LEAD = 52;
+export const TIMELINE_WIDE = 560;
+// Width to height of all photos of an entry side by side: the leading one,
+// and the others in a column beside it.
+function photosRatio(o: TimelineOptions, ids: readonly string[]): number {
+  const lead = leadRatio(o, ids);
+  if (ids.length === 1) return lead;
+  return lead + (ids.length === 2 ? leadRatio(o, [ids[1]!]) : 1 / (ids.length - 1));
+}
+
+// Where an entry stands on a wide timeline: its date, and how large its
+// photos are drawn.
+interface Spot { when: TemplateResult; photoWidth?: number; cap?: number }
 
 // The large copy where the leading photo is drawn clearly larger than the
 // 640 px one.
-function leadVariant(): CarePhotoSize {
+function leadVariant(spot?: Spot): CarePhotoSize {
   if (typeof window === "undefined") return "thumb2x";
-  return Math.min(window.innerWidth, 480) * window.devicePixelRatio > 960 ? "large" : "thumb2x";
+  return (spot?.photoWidth ?? Math.min(window.innerWidth, 480)) * window.devicePixelRatio > (spot ? 560 : 960) ? "large" : "thumb2x";
 }
 
-function photoGrid(o: TimelineOptions, event: CareEvent, ids: readonly string[]): TemplateResult {
+function photoGrid(o: TimelineOptions, event: CareEvent, ids: readonly string[], spot?: Spot): TemplateResult {
   const fresh = o.sprouting?.eventId === event.id ? ids.filter(id => o.sprouting!.photos.has(id)) : [];
   const entry = o.photoEntry?.(event) ?? entryText(o.l, event, o.title(event));
-  const small = thumbnailSize(); const lead = leadVariant();
+  const lead = leadVariant(spot); const small = spot && ids.length === 2 ? lead : thumbnailSize();
   const plantId = o.plantOf?.(event) ?? o.plantId;
   return html`<div class=${`tl-photos n${Math.min(ids.length, 4)}${fresh.length ? " sprouting" : ""}`} style=${`--lead: ${leadRatio(o, ids).toFixed(3)}; --rest: ${Math.max(1, ids.length - 1)}`}>${repeat(ids, id => id, (id, index) => {
     const meta = o.photos[id];
@@ -209,7 +240,7 @@ const MAJOR: ReadonlySet<CareEvent["kind"]> = new Set(["repotting", "pruning"]);
 const station = (kind: CareEvent["kind"]): TemplateResult => html`<span class="tl-ic"><ha-icon aria-hidden="true" .icon=${CARE_ICONS[kind]}></ha-icon></span>`;
 const kindStyle = (kind: CareEvent["kind"]): string => `--kc: ${CARE_COLORS[kind]}`;
 
-function entryRow(o: TimelineOptions, event: CareEvent, withTime: boolean): TemplateResult {
+function entryRow(o: TimelineOptions, event: CareEvent, withTime: boolean, spot?: Spot): TemplateResult {
   const l = o.l;
   const note = noteOf(event); const ids = event.photos ?? [];
   const details = [...event.provenance === "sensor" ? [l.t("care.from_sensor")] : [], ...detailsOf(l, event)];
@@ -222,16 +253,16 @@ function entryRow(o: TimelineOptions, event: CareEvent, withTime: boolean): Temp
   const words = html`<div class="tl-line">${header ?? html`<span class="tl-title">${o.title(event)}</span>`}${sub ? html`<p class="tl-sub">${sub}</p>` : nothing}${time}</div>`;
   const line = menu ? html`<div class="tl-top">${words}${menu}</div>` : words;
   if (!ids.length) {
-    return html`<li class=${classes} style=${kindStyle(event.kind)} data-event=${event.id} data-kind=${event.kind} tabindex="-1">${station(event.kind)}<div class="tl-main">${line}${text}</div></li>`;
+    return html`<li class=${classes} style=${kindStyle(event.kind)} data-event=${event.id} data-kind=${event.kind} tabindex="-1">${station(event.kind)}${spot?.when ?? nothing}<div class="tl-main">${line}${text}</div></li>`;
   }
   const tone = photoTone(o.photos[ids[0]!]?.thumbhash);
-  return html`<li class=${classes} style=${`${event.kind === "note" ? "" : `${kindStyle(event.kind)}; `}--r: ${cardRatio(o, ids).toFixed(3)}${tone ? `; --tone: ${tone}` : ""}`} data-event=${event.id} data-kind=${event.kind} tabindex="-1">${station(event.kind)}
-    <div class="tl-card">${photoGrid(o, event, ids)}<div class="tl-body">${line}${text}</div></div></li>`;
+  return html`<li class=${classes} style=${`${event.kind === "note" ? "" : `${kindStyle(event.kind)}; `}${tone ? `--tone: ${tone}; ` : ""}${spot ? `--r: ${photosRatio(o, ids).toFixed(3)}; --cap: ${Math.round(spot.cap ?? 0)}px` : ""}`} data-event=${event.id} data-kind=${event.kind} tabindex="-1">${station(event.kind)}${spot?.when ?? nothing}
+    <div class="tl-card">${photoGrid(o, event, ids, spot)}<div class="tl-body">${line}${text}</div></div></li>`;
 }
 
-function wateringsRow(o: TimelineOptions, events: CareEvent[]): TemplateResult {
+function wateringsRow(o: TimelineOptions, events: CareEvent[], spot?: Spot): TemplateResult {
   const text = o.waterings?.(events) ?? o.l.tn(events.length, "timeline.watered_one", "timeline.watered_other");
-  return html`<li class="tl-slim tl-row" style=${kindStyle("watering")} data-kind="watering">${station("watering")}<div class="tl-main"><div class="tl-line"><span class="tl-title">${text}</span>${o.waterings ? html`<p class="tl-sub">${o.l.t("care_kind.watering")}</p>` : nothing}</div></div></li>`;
+  return html`<li class="tl-slim tl-row" style=${kindStyle("watering")} data-kind="watering">${station("watering")}${spot?.when ?? nothing}<div class="tl-main"><div class="tl-line"><span class="tl-title">${text}</span>${o.waterings ? html`<p class="tl-sub">${o.l.t("care_kind.watering")}</p>` : nothing}</div></div></li>`;
 }
 
 function row(o: TimelineOptions, item: TimelineRow, withTime: boolean): TemplateResult {
@@ -248,12 +279,40 @@ function dateText(o: TimelineOptions, text: string, date: string | null): Templa
   return html`<span class="tl-date">${text}${age ? html`<span class="tl-age" aria-hidden="true"><span class="sep">&nbsp;· </span>${age}</span><span class="sr-only">, ${ageLabel(o.l, o.acquiredAt, date!)}</span>` : nothing}</span>`;
 }
 
-function day(o: TimelineOptions, item: TimelineDay | TimelineRun): TemplateResult {
+function dayHeading(o: TimelineOptions, item: TimelineDay | TimelineRun): TemplateResult {
   const run = isRun(item); const date = run ? item.run.length === 1 ? item.run[0]!.date : null : item.date;
-  const text = run ? rangeLabel(o.l, item) : dayLabel(o.l, item.date);
-  const rows = run ? wateringsRow(o, item.run.flatMap(d => d.rows.flatMap(r => r.type === "waterings" ? r.events : [r.event])))
+  return heading(o.level + 1, "tl-day-h", dateText(o, run ? rangeLabel(o.l, item) : dayLabel(o.l, item.date), date));
+}
+
+function day(o: TimelineOptions, item: TimelineDay | TimelineRun): TemplateResult {
+  const rows = isRun(item) ? wateringsRow(o, item.run.flatMap(d => d.rows.flatMap(r => r.type === "waterings" ? r.events : [r.event])))
     : item.rows.map(r => row(o, r, item.rows.length > 1));
-  return html`<li class="tl-day">${heading(o.level + 1, "tl-day-h", dateText(o, text, date))}<ul class="tl-entries">${rows}</ul></li>`;
+  return html`<li class="tl-day">${dayHeading(o, item)}<ul class="tl-entries">${rows}</ul></li>`;
+}
+
+function stopRow(o: TimelineOptions, stop: TimelineStop, size?: { height: number; cap: number }): TemplateResult {
+  const when = dayHeading(o, stop.day); const row = stop.row;
+  if (row.type === "waterings") return wateringsRow(o, row.events, { when });
+  const ids = row.event.photos ?? [];
+  // A row that isn't full is stretched, its photos cropped at the cap.
+  const spot = ids.length && size ? { when, cap: size.cap, photoWidth: size.height * Math.max(leadRatio(o, ids), 1) } : { when };
+  return entryRow(o, row.event, !isRun(stop.day) && stop.day.rows.length > 1, spot);
+}
+
+// The bands of a section; small entries in a row share one list.
+function bandsOf(o: TimelineOptions, bands: readonly TimelineBand[], room: TimelineRoom): TemplateResult {
+  const groups: (Extract<TimelineBand, { type: "row" }> | TimelineStop[])[] = [];
+  for (const band of bands) {
+    const last = groups.at(-1);
+    if (band.type === "row") groups.push(band);
+    else if (Array.isArray(last)) last.push(band.stop);
+    else groups.push([band.stop]);
+  }
+  return html`<div class="tl-bands">${groups.map(group => Array.isArray(group)
+    ? html`<ol class="tl-lines">${group.map(stop => stopRow(o, stop))}</ol>`
+    : html`<ol class="tl-band">${group.cells.map(cell => cell[0]!.ratio === null
+      ? html`<li class="tl-slip"><ol>${cell.map(stop => stopRow(o, stop))}</ol></li>`
+      : stopRow(o, cell[0]!, { height: group.height, cap: room.height * 1.12 }))}</ol>`)}</div>`;
 }
 
 // "December 2026" with the year apart, so it can stand back.
@@ -263,9 +322,11 @@ function monthText(label: string, year: string): unknown {
 
 export function renderCareTimeline(o: TimelineOptions): TemplateResult {
   const months = groupTimeline(o.events);
-  return html`<div class="tl">${months.map(month => {
-    const label = monthLabel(o.l, month.month);
-    return html`<section class="tl-month" aria-label=${label}>${heading(o.level, "tl-month-h", monthText(label, month.month.slice(0, 4)))}
-      <ol class="tl-days">${month.days.map(item => day(o, item))}</ol></section>`;
-  })}</div>`;
+  const section = (label: string, month: string, content: TemplateResult) => html`<section class="tl-month" aria-label=${label}>${heading(o.level, "tl-month-h", monthText(label, month.slice(0, 4)))}
+      ${content}</section>`;
+  if (o.room && o.room.width >= TIMELINE_WIDE) {
+    const room = { width: o.room.width - LEAD, height: o.room.height };
+    return html`<div class="tl wide">${timelineSections(months, room, event => photosRatio(o, event.photos!)).map(({ months: of, bands }) => section(monthsLabel(o.l, of), of[0]!, bandsOf(o, bands, room)))}</div>`;
+  }
+  return html`<div class="tl">${months.map(month => section(monthLabel(o.l, month.month), month.month, html`<ol class="tl-days">${month.days.map(item => day(o, item))}</ol>`))}</div>`;
 }

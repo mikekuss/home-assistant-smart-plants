@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ENGLISH, createLocalizer } from "./localize.js";
-import { ageInMonths, ageText, dayLabel, groupTimeline, isPlainWatering, isRun, mergeEntries, monthLabel, rangeLabel, timelinePhotos } from "./timeline-model.js";
-import type { TimelineDay, TimelineRun } from "./timeline-model.js";
+import { ageInMonths, ageText, dayLabel, groupTimeline, isPlainWatering, isRun, mergeEntries, monthLabel, monthsLabel, rangeLabel, timelinePhotos, timelineSections } from "./timeline-model.js";
+import type { TimelineBand, TimelineDay, TimelineRun, TimelineStop } from "./timeline-model.js";
 import type { CareEvent } from "./types.js";
 
 let n = 0;
@@ -109,5 +109,55 @@ describe("timeline dates", () => {
   it("shows the recorded wall-clock time as Home Assistant's time format asks", () => {
     expect(ENGLISH.recordedTime("2026-12-05T14:05:00+01:00")).toMatch(/^2:05\sPM$/);
     expect(createLocalizer({ language: "en", locale: { language: "en", time_format: "24" } as never }).recordedTime("2026-12-05T14:05:00-08:00")).toBe("14:05");
+  });
+});
+
+describe("photo rows on a wide timeline", () => {
+  const room = { width: 1100, height: 380 };
+  const photo = (date: string) => entry(date, { photos: [`p${date}`] });
+  const sections = (events: CareEvent[], at = room) => timelineSections(groupTimeline(events), at, () => 1);
+  const idsOf = (stop: TimelineStop) => stop.row.type === "entry" ? [stop.row.event.id] : stop.row.events.map(e => e.id);
+  const stopsOf = (band: TimelineBand) => band.type === "line" ? [band.stop] : band.cells.flat();
+  // "PsP" is a row with a small entry between two photos, "-" a line.
+  const shape = (bands: TimelineBand[]) => bands.map(band => band.type === "line" ? "-" : band.cells.map(cell => cell[0]!.ratio === null ? "s".repeat(cell.length) : "P").join(""));
+
+  it("fills rows up to the wanted height and starts the next one", () => {
+    const [december] = sections(["09", "08", "07", "06", "05"].map(d => photo(`2026-12-${d}`)));
+    expect(shape(december!.bands)).toEqual(["PPP", "PP"]);
+    expect(shape(sections(["09", "08", "07"].map(d => photo(`2026-12-${d}`)), { width: 600, height: 320 })[0]!.bands)).toEqual(["PP", "P"]);
+  });
+
+  it("keeps small entries in their place: in an open row, else as lines", () => {
+    const small = (date: string) => entry(date);
+    expect(shape(sections([photo("2026-12-09"), small("2026-12-08"), photo("2026-12-07"), small("2026-12-06")])[0]!.bands)).toEqual(["PsP", "-"]);
+    expect(shape(sections([photo("2026-12-09"), ...["08", "07", "06", "05"].map(d => small(`2026-12-${d}`)), photo("2026-12-04")])[0]!.bands)).toEqual(["P", "-", "-", "-", "-", "P"]);
+  });
+
+  it("lets neighbouring months with few photos share a row, not distant ones", () => {
+    expect(sections([photo("2026-12-09"), photo("2026-11-08"), photo("2026-09-07")]).map(s => [s.months, shape(s.bands)])).toEqual([[["2026-12", "2026-11", "2026-09"], ["PPP"]]]);
+    expect(sections([photo("2026-12-09"), photo("2026-02-08")]).map(s => s.months)).toEqual([["2026-12"], ["2026-02"]]);
+    expect(sections([photo("2026-12-09"), entry("2026-11-08")]).map(s => s.months)).toEqual([["2026-12"], ["2026-11"]]);
+  });
+
+  it("names the months that share a heading", () => {
+    const l = createLocalizer(ENGLISH);
+    expect(monthsLabel(l, ["2026-12"])).toBe("December 2026");
+    expect(monthsLabel(l, ["2026-12", "2026-09"])).toBe("September – December 2026");
+    expect(monthsLabel(l, ["2027-01", "2026-12"])).toBe("December 2026 – January 2027");
+  });
+
+  it("shows every entry once in order, and older entries leave all rows but the last alone", () => {
+    const events = Array.from({ length: 90 }, (_, i) => {
+      const date = new Date(Date.UTC(2026, 11, 30) - i * 5 * 86_400_000).toISOString().slice(0, 10);
+      return [0, 1, 4].includes((i * 7 + (i >> 2)) % 6) ? photo(date) : i % 5 ? entry(date) : water(date);
+    });
+    const bandIds = (list: CareEvent[]) => sections(list).flatMap(s => s.bands.map(band => ({ row: band.type === "row", ids: stopsOf(band).flatMap(idsOf) })));
+    const all = bandIds(events);
+    expect(all.flatMap(band => band.ids)).toEqual(events.map(e => e.id));
+    for (let count = 1; count < events.length; count++) {
+      const part = bandIds(events.slice(0, count));
+      const settled = part.slice(0, Math.max(0, part.map(band => band.row).lastIndexOf(true)));
+      expect(all.slice(0, settled.length)).toEqual(settled);
+    }
   });
 });

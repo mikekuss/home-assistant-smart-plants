@@ -21,6 +21,7 @@ import { photoCount } from "../care-photos.js";
 import "../components/sp-photo-viewer.js";
 import type { ViewerItem } from "../components/sp-photo-viewer.js";
 import { renderCareTimeline, timelineStyles } from "./care-timeline.js";
+import { TimelineWidth } from "../timeline-width.js";
 import { ageLabel, ageText, timelinePhotos } from "../timeline-model.js";
 import type { ArchivedPlantSummary, ArchivedPlantView, CareEvent, HomeAssistantLike, PhotoMeta, PhotoSize, PlantRecord, RestoreCheck } from "../types.js";
 import { photoQueue } from "../photo-queue.js";
@@ -102,6 +103,7 @@ export class SmartPlantsArchive extends LitElement {
   // How many plants are retired. When it changes (a plant was retired,
   // restored or deleted, maybe in another browser), the list is read again.
   @property({ attribute: false }) public archivedCount = 0;
+  private readonly _timelineWidth = new TimelineWidth(this);
   @state() private _list: ArchivedPlantSummary[] | null = null;
   @state() private _detail: ArchivedPlantView | null = null;
   @state() private _error = "";
@@ -300,7 +302,7 @@ export class SmartPlantsArchive extends LitElement {
           aria-pressed=${timeline === (filter === "photos") ? "true" : "false"} @click=${() => { this._careFilter = filter; }}>${filter === "all" ? l.t("care.filter_all") : l.t("care_photos.filter")}</button>`)}</div>
           <p class="small muted">${tally}</p></div>`
         : tally ? html`<p class="small muted card-b">${tally}</p>` : nothing}
-        ${timeline ? renderCareTimeline({ l, hass: this.hass, plantId: plant.id, events: plant.events.filter(event => photoCount(event) > 0), photos: plant.care_photos ?? {}, acquiredAt: plant.acquired_at,
+        ${timeline ? renderCareTimeline({ l, room: this._timelineWidth.room, hass: this.hass, plantId: plant.id, events: plant.events.filter(event => photoCount(event) > 0), photos: plant.care_photos ?? {}, acquiredAt: plant.acquired_at,
           title: event => l.t(`care_kind.${event.kind}`), level: 4, onOpen: (event, photoId, trigger) => this._openTimeline(plant, event, photoId, trigger) })
         : plant.events.length ? html`<ul class="list" aria-label=${l.t("care.events_label")}>${plant.events.map(event => {
           const extra = careDetails(l, event, fieldLabel);

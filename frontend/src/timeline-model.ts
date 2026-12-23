@@ -158,3 +158,102 @@ export function wateringsByPlant(events: readonly CareEvent[], nameOf: (event: C
   for (const event of events) { const name = nameOf(event); counts.set(name, (counts.get(name) ?? 0) + 1); }
   return [...counts].map(([name, count]) => count > 1 ? `${name} ${count}×` : name).join(", ");
 }
+
+// The room the timeline has, and how high a row of photos should be, in px.
+export interface TimelineRoom { width: number; height: number }
+
+// One place on the timeline: an entry with photos, or something small.
+export interface TimelineStop {
+  day: TimelineDay | TimelineRun;
+  row: TimelineRow;
+  // Width to height of its photos; null without any.
+  ratio: number | null;
+}
+// What stands on one level of a wide timeline: a small entry as a line of
+// its own, or a row of photos. Small entries between two photos of a row
+// share a narrow column there.
+export type TimelineBand =
+  | { type: "line"; stop: TimelineStop }
+  | { type: "row"; cells: TimelineStop[][]; height: number };
+
+export const ROW_GAP = 16;
+export const SLIP_WIDTH = 170;
+// Entries a narrow column holds.
+const SLIP_MAX = 3;
+// How far below the wanted height a row may get to take one more photo; a
+// photo that would stand alone, and be cropped to the row, gets one sooner.
+const LOWEST = .72;
+const LOWEST_PAIR = .6;
+
+export function timelineStops(days: readonly (TimelineDay | TimelineRun)[], ratioOf: (event: CareEvent) => number): TimelineStop[] {
+  return days.flatMap((day): TimelineStop[] => {
+    if (isRun(day)) return [{ day, ratio: null, row: { type: "waterings", events: day.run.flatMap(d => d.rows.flatMap(r => r.type === "waterings" ? r.events : [r.event])) } }];
+    return day.rows.map(row => ({ day, row, ratio: row.type === "entry" && row.event.photos?.length ? ratioOf(row.event) : null }));
+  });
+}
+
+// Lays the stops of a month out in bands, in their order: read left to right
+// and down it is always newest first. A row takes photos until it is no
+// higher than wanted. Rows are filled from the newest entry on, so entries
+// added at the end change the last row at most.
+export function packTimeline(stops: readonly TimelineStop[], room: TimelineRoom): TimelineBand[] {
+  const bands: TimelineBand[] = [];
+  const slips = room.width >= 900 ? 2 : 1;
+  let cells: TimelineStop[][] | null = null;
+  const heightOf = (row: TimelineStop[][]) => {
+    const ratios = row.flatMap(cell => cell[0]!.ratio === null ? [] : [cell[0]!.ratio]);
+    return (room.width - ROW_GAP * (row.length - 1) - SLIP_WIDTH * (row.length - ratios.length)) / ratios.reduce((sum, ratio) => sum + ratio, 0);
+  };
+  const fits = (row: TimelineStop[][]) => heightOf(row) >= room.height * (row.filter(cell => cell[0]!.ratio !== null).length === 2 ? LOWEST_PAIR : LOWEST);
+  const close = () => { if (cells) bands.push({ type: "row", cells, height: heightOf(cells) }); cells = null; };
+  for (let i = 0; i < stops.length; i++) {
+    const stop = stops[i]!;
+    if (stop.ratio === null) {
+      let end = i; while (stops[end]?.ratio === null) end++;
+      const next = stops[end]; const row: TimelineStop[][] | null = cells; const slip = stops.slice(i, end);
+      if (row && next && slip.length <= SLIP_MAX && row.filter(cell => cell[0]!.ratio === null).length < slips && fits([...row, slip, [next]])) { row.push(slip); i = end - 1; continue; }
+      close(); bands.push({ type: "line", stop }); continue;
+    }
+    if (cells && !fits([...cells, [stop]])) close();
+    (cells ??= []).push([stop]);
+    if (heightOf(cells) <= room.height) close();
+  }
+  close();
+  return bands;
+}
+
+// A part of the timeline under one heading: a month, or neighbouring months
+// with few photos, which then share a row. Newest month first.
+export interface TimelineSection { months: string[]; bands: TimelineBand[] }
+
+// Months further apart than this keep headings of their own.
+const JOIN_MONTHS = 6;
+const monthNumber = (month: string): number => Number(month.slice(0, 4)) * 12 + Number(month.slice(5));
+
+// The months laid out in bands. While a month has just one row of photos and
+// that has room left, the next month joins it if its first photo fits.
+export function timelineSections(months: readonly TimelineMonth[], room: TimelineRoom, ratioOf: (event: CareEvent) => number): TimelineSection[] {
+  const sections: TimelineSection[] = [];
+  let stops: TimelineStop[] = [];
+  const photosOf = (bands: readonly TimelineBand[]) => bands.filter(band => band.type === "row").map(band => band.cells.filter(cell => cell[0]!.ratio !== null).length);
+  for (const { month, days } of months) {
+    const own = timelineStops(days, ratioOf); const last = sections.at(-1);
+    if (last && monthNumber(last.months[0]!) - monthNumber(month) <= JOIN_MONTHS) {
+      const before = photosOf(last.bands);
+      if (before.length === 1) {
+        const joined = [...stops, ...own]; const bands = packTimeline(joined, room);
+        if (photosOf(bands)[0]! > before[0]!) { last.months.push(month); last.bands = bands; stops = joined; continue; }
+      }
+    }
+    stops = own; sections.push({ months: [month], bands: packTimeline(own, room) });
+  }
+  return sections;
+}
+
+// "September – December 2026" for the months of a section.
+export function monthsLabel(l: Localizer, months: readonly string[]): string {
+  const newest = months[0]!; const oldest = months.at(-1)!;
+  if (newest === oldest) return monthLabel(l, newest);
+  const from = newest.slice(0, 4) === oldest.slice(0, 4) ? l.calendar(oldest, { month: "long" }) : monthLabel(l, oldest);
+  return l.t("timeline.range", { from, to: monthLabel(l, newest) });
+}
