@@ -20,9 +20,10 @@ import { sheetLayout } from "../components/sp-care-sheet.js";
 import "../components/sp-photo-viewer.js";
 import type { ViewerCloseDetail, ViewerItem } from "../components/sp-photo-viewer.js";
 import { CARE_COLORS, CARE_ICONS, plantStyles } from "./plant.js";
-import { photoButton, renderCareTimeline, timelineStyles } from "./care-timeline.js";
+import { photoButton } from "../photo-button.js";
+import { renderCareTimeline, timelineStyles } from "./care-timeline.js";
 import { HIDDEN_AT_FIRST, activeFilters, ageLabel, ageText, mergeEntries, timelinePhotos, wateringsByPlant } from "../timeline-model.js";
-import { TimelineWidth } from "../timeline-width.js";
+import { TimelineWidth, scrollerOf } from "../timeline-width.js";
 import { photoQueue } from "../photo-queue.js";
 import type { ArchivedPlantSummary, CareEvent, CarePhotos, CareTask, CareTimelinePage, CareTimelineQuery, HomeAssistantLike, PhotoMeta, PlantRecord, TimelineEvent } from "../types.js";
 
@@ -50,17 +51,6 @@ export interface TimelineOpenDetail { plantId: string; eventId: string; retired:
 
 const sameQuery = (a: CareTimelineQuery, b: CareTimelineQuery) =>
   a.plantId === b.plantId && !!a.withPhotos === !!b.withPhotos && (a.kinds ?? []).join() === (b.kinds ?? []).join();
-
-// What scrolls the page: a container of Home Assistant's around the panel, or
-// the document.
-function scrollerOf(element: Element): Element {
-  for (let at: Element | null = element; at;) {
-    const root = at.getRootNode();
-    at = at.assignedSlot ?? at.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
-    if (at && at !== document.body && at.scrollHeight > at.clientHeight && /auto|scroll/.test(getComputedStyle(at).overflowY)) return at;
-  }
-  return document.scrollingElement ?? document.documentElement;
-}
 
 export class SmartPlantsTimeline extends LitElement {
   static styles = [themeFallbacks, skeletonStyles, styles, plantStyles, timelineStyles, css`

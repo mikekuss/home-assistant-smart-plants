@@ -120,9 +120,11 @@ export const timelineStyles = css`
   .tl-count ha-icon { --mdc-icon-size: 14px; }
   .tl-grid .tl-body { padding: 8px 16px 14px; gap: 0; }
   .tl-cap { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 36px; }
-  .tl-cap .tl-title, .tl-cap .tl-who { flex: 1; }
+  .tl-cap .tl-who { flex: 1; }
   .tl-cap .tl-day-h { flex: none; height: auto; color: var(--soft); font-weight: 400; }
   .tl-cap .tl-age { color: inherit; }
+  .tl-cap.dated .tl-day-h { flex: 1; min-width: 0; font-size: 15px; font-weight: 500; color: var(--sp-text); }
+  .tl-cap.dated .tl-age { font-size: 13px; font-weight: 400; color: var(--soft); }
   .tl-cap .icon-btn { flex: none; margin: -4px -10px -4px -4px; }
   .tl-grid .tl-text { margin: 0; font-size: 14px; line-height: 20px; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
   .tl-text .what { color: var(--soft); }
@@ -165,6 +167,9 @@ export interface TimelineOptions {
   menu?: ((event: CareEvent) => TemplateResult) | undefined;
   // How many photos stand side by side; none for one column of entries.
   columns?: number | undefined;
+  // On a wide screen the headings are years, not months: for one plant,
+  // whose few photos then stand together.
+  years?: boolean | undefined;
   // Older entries follow that aren't loaded yet.
   more?: boolean | undefined;
   // The level of the month headings; days are one level below.
@@ -199,13 +204,6 @@ function leadRatio(o: TimelineOptions, ids: readonly string[]): number {
 function leadVariant(columns = 0): CarePhotoSize {
   if (typeof window === "undefined") return "thumb2x";
   return Math.min(window.innerWidth, columns ? 400 : 480) * window.devicePixelRatio > (columns ? 560 : 960) ? "large" : "thumb2x";
-}
-
-// The button of a photo on the timeline, or of the entry that holds it where
-// only the entry's first photo shows.
-export function photoButton(root: ParentNode | null | undefined, photoId: string): HTMLElement | null {
-  const id = CSS.escape(photoId);
-  return root?.querySelector<HTMLElement>(`.tl [data-photo="${id}"]`) ?? root?.querySelector<HTMLElement>(`.tl [data-photos~="${id}"] .tl-photos button`) ?? null;
 }
 
 function photoGrid(o: TimelineOptions, event: CareEvent, ids: readonly string[]): TemplateResult {
@@ -282,14 +280,15 @@ function day(o: TimelineOptions, item: TimelineDay | TimelineRun): TemplateResul
 }
 
 // An entry in the grid: its photo, whose it is and when, and what was done.
+// On the page of one plant the date takes the place of its name.
 function gridCard(o: TimelineOptions, event: CareEvent): TemplateResult {
   const ids = event.photos!; const header = o.header?.(event); const note = noteOf(event);
   const tone = photoTone(o.photos[ids[0]!]?.thumbhash);
   // A note says for itself what it is.
-  const what = [...header && !(event.kind === "note" && note) ? [o.title(event)] : [], ...event.provenance === "sensor" ? [o.l.t("care.from_sensor")] : [], ...detailsOf(o.l, event)].join(" · ");
+  const what = [...!(event.kind === "note" && note) ? [o.title(event)] : [], ...event.provenance === "sensor" ? [o.l.t("care.from_sensor")] : [], ...detailsOf(o.l, event)].join(" · ");
   const when = heading(o.level + 1, "tl-day-h", dateText(o, shortDay(o.l, event.local_date), event.local_date));
   return html`<li class=${`tl-entry photo${o.flash === event.id ? " flash" : ""}`} style=${tone ? `--tone: ${tone}` : ""} data-event=${event.id} data-kind=${event.kind} data-photos=${ids.join(" ")} tabindex="-1">
-    <div class="tl-card">${photoGrid(o, event, ids)}<div class="tl-body"><div class="tl-cap">${header ?? html`<span class="tl-title">${o.title(event)}</span>`}${when}${o.menu?.(event) ?? nothing}</div>
+    <div class="tl-card">${photoGrid(o, event, ids)}<div class="tl-body"><div class=${`tl-cap${header ? "" : " dated"}`}>${header ?? nothing}${when}${o.menu?.(event) ?? nothing}</div>
       ${what || note ? html`<p class="tl-text">${what ? html`<span class="what">${what}${note ? " · " : ""}</span>` : nothing}${note}</p>` : nothing}</div></div></li>`;
 }
 
@@ -313,8 +312,8 @@ export function renderCareTimeline(o: TimelineOptions): TemplateResult {
   const section = (label: string, month: string, content: TemplateResult) => html`<section class="tl-month" aria-label=${label}>${heading(o.level, "tl-month-h", monthText(label, month.slice(0, 4)))}
       ${content}</section>`;
   if (o.columns) {
-    const months = timelineParts(o.events); const complete = (index: number) => !o.more || index < months.length - 1;
-    return html`<div class="tl wide">${months.map((month, index) => month.photos.length || complete(index) ? section(monthLabel(o.l, month.month), month.month, parts(o, month, complete(index))) : nothing)}</div>`;
+    const months = timelineParts(o.events, o.years ? "year" : "month"); const complete = (index: number) => !o.more || index < months.length - 1;
+    return html`<div class="tl wide">${months.map((month, index) => month.photos.length || complete(index) ? section(o.years ? month.period : monthLabel(o.l, month.period), month.period, parts(o, month, complete(index))) : nothing)}</div>`;
   }
   const months = groupTimeline(o.events);
   return html`<div class="tl">${months.map(month => section(monthLabel(o.l, month.month), month.month, html`<ol class="tl-days">${month.days.map(item => day(o, item))}</ol>`))}</div>`;

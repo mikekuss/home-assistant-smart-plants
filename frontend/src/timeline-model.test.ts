@@ -118,8 +118,14 @@ describe("the months of a wide timeline", () => {
   it("puts the photos of a month first and everything else after them, each newest first", () => {
     const events = [photo("2026-12-09"), entry("2026-12-08"), photo("2026-12-07"), entry("2026-12-06"), entry("2026-10-05")];
     const months = timelineParts(events);
-    expect(months.map(m => [m.month, m.photos.map(e => e.local_date), m.small.map(d => day(d).date)])).toEqual([
+    expect(months.map(m => [m.period, m.photos.map(e => e.local_date), m.small.map(d => day(d).date)])).toEqual([
       ["2026-12", ["2026-12-09", "2026-12-07"], ["2026-12-08", "2026-12-06"]], ["2026-10", [], ["2026-10-05"]]]);
+  });
+
+  it("puts the photos of a year together for one plant", () => {
+    const years = timelineParts([photo("2026-12-09"), entry("2026-11-02"), photo("2026-03-01"), entry("2026-02-01"), photo("2024-05-01")], "year");
+    expect(years.map(y => [y.period, y.photos.map(e => e.local_date), y.small.map(d => day(d).date)])).toEqual([
+      ["2026", ["2026-12-09", "2026-03-01"], ["2026-11-02", "2026-02-01"]], ["2024", ["2024-05-01"], []]]);
   });
 
   it("merges waterings into one range across a day that only has a photo", () => {

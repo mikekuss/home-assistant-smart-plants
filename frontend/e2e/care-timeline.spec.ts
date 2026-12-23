@@ -41,10 +41,14 @@ async function openTimeline(page: Page) {
 test.beforeEach(async ({ page }) => { page.on("pageerror", error => { throw error; }); });
 test.afterEach(async ({ page }) => { expect((await harness(page)).unexpected).toEqual([]); });
 
-test("the With photos chip shows the timeline by month and day, and All goes back to the list", async ({ page }, info) => {
+test("the With photos chip shows the timeline, and All goes back to the list", async ({ page }, info) => {
   await openTimeline(page);
   const panel = page.locator("smart-plants-panel");
-  await expect(timeline(page).getByRole("heading", { level: 4 })).toHaveCount(2);
+  // A wide screen puts the photos of a year together, a phone goes by month.
+  const wide = info.project.name === "desktop";
+  const periods = await timeline(page).getByRole("heading", { level: 4 }).allTextContents();
+  if (wide) for (const period of periods) expect(period.trim()).toMatch(/^\d{4}$/);
+  else expect(periods).toHaveLength(2);
   const days = timeline(page).getByRole("heading", { level: 5 });
   await expect(days).toHaveCount(2);
   // The plant was acquired 400 days ago: its age shows on each day.
@@ -53,7 +57,6 @@ test("the With photos chip shows the timeline by month and day, and All goes bac
   await expect(days.first().locator(".sr-only")).toHaveText(/^, 1 year(, \d+ months?)?$/);
   await expect(timeline(page).locator(".tl-entry")).toHaveCount(2);
   // A wide screen shows one photo per entry and how many there are.
-  const wide = info.project.name === "desktop";
   await expect(photoButtons(page)).toHaveCount(wide ? 2 : 3);
   await expect(timeline(page).locator(".tl-count")).toHaveText(wide ? ["2"] : []);
   // The plain watering has no photo and stays out; the list is gone.
@@ -71,6 +74,27 @@ test("an entry on the timeline keeps its options menu", async ({ page }) => {
   await timeline(page).getByRole("button", { name: /^Options for Repotting on / }).click();
   await page.getByRole("menuitem", { name: "Edit repotting" }).dispatchEvent("click");
   await expect(page.locator("smart-plants-panel #care-form")).toBeVisible();
+});
+
+test("the timeline stays at the entry in view, with its focus, when the window changes between wide and narrow", async ({ page }, info) => {
+  await openTimeline(page);
+  test.skip(info.project.name !== "desktop", "Resizes a desktop window");
+  await page.setViewportSize({ width: 1280, height: 420 });
+  const entry = timeline(page).locator(".tl-entry").last();
+  const id = await entry.getAttribute("data-event");
+  const same = timeline(page).locator(`.tl-entry[data-event="${id}"]`);
+  const options = same.getByRole("button", { name: /^Options for / });
+  await options.focus();
+  await entry.locator(".tl-photos button").first().evaluate(photo => photo.scrollIntoView({ block: "center", behavior: "instant" }));
+  // The place is noted once scrolling pauses.
+  await page.waitForTimeout(400);
+  for (const [width, layout] of [[480, 0], [1280, 1]] as const) {
+    await page.setViewportSize({ width, height: 420 });
+    await expect(page.locator("smart-plants-panel .care-history .tl.wide")).toHaveCount(layout);
+    await expect(same.locator(".tl-photos button").first()).toBeInViewport();
+    await expect(options).toBeFocused();
+    await page.waitForTimeout(400);
+  }
 });
 
 test("the viewer pages through every photo of the timeline and closes onto the photo shown last", async ({ page }, info) => {

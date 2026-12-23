@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 import { ENGLISH, createLocalizer } from "./localize.js";
 import { columnsFor } from "./timeline-width.js";
 import type { CareEvent } from "./types.js";
-import { photoButton, renderCareTimeline } from "./views/care-timeline.js";
+import { photoButton } from "./photo-button.js";
+import { renderCareTimeline } from "./views/care-timeline.js";
 
 const hex = (n: number) => n.toString(16).padStart(32, "0");
 const entry = (id: number, date: string, patch: Partial<CareEvent> = {}): CareEvent => ({
@@ -34,6 +35,16 @@ describe("the care timeline on a wide screen", () => {
     expect(photoButton(root, hex(9))).toBeNull();
     // One column of entries shows every photo.
     expect(show([entry(1, "2026-12-09", { photos: [hex(1), hex(2), hex(3)] })], false, 0).querySelectorAll(".tl-photos button")).toHaveLength(3);
+  });
+
+  it("heads a plant's photos with the year and each of them with its date and what was done", () => {
+    const root = document.createElement("div");
+    const events = [entry(1, "2026-12-09", { photos: [hex(1)] }), entry(2, "2026-03-08", { kind: "pruning", payload: {}, photos: [hex(2)] })];
+    render(renderCareTimeline({ l: createLocalizer(ENGLISH), hass: undefined, plantId: "aloe", events, photos: {}, acquiredAt: null, title: event => event.kind, onOpen: () => undefined, level: 3, columns: 3, years: true }), root);
+    expect([...root.querySelectorAll(".tl-month-h")].map(h => h.textContent!.trim())).toEqual(["2026"]);
+    expect([...root.querySelectorAll(".tl-day-h")].map(h => h.textContent!.trim())).toEqual(["Dec 9", "Mar 8"]);
+    // A note says for itself what it is.
+    expect([...root.querySelectorAll(".tl-text")].map(text => text.textContent!.trim())).toEqual(["Leaf 1", "pruning"]);
   });
 
   it("only adds below what is shown when older entries load", () => {

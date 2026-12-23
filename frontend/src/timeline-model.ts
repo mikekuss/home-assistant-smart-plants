@@ -159,22 +159,24 @@ export function wateringsByPlant(events: readonly CareEvent[], nameOf: (event: C
   return [...counts].map(([name, count]) => count > 1 ? `${name} ${count}×` : name).join(", ");
 }
 
-// A month of a wide timeline: the entries with photos, which stand in a grid,
-// and below them everything else. Each part is newest first.
+// A month, or a year, of a wide timeline: the entries with photos, which
+// stand in a grid, and below them everything else. Each part is newest first.
 export interface TimelineParts {
-  month: string;
+  // YYYY-MM or YYYY.
+  period: string;
   photos: CareEvent[];
   small: (TimelineDay | TimelineRun)[];
 }
 
-export function timelineParts(events: readonly CareEvent[]): TimelineParts[] {
-  const fold = foldsWaterings(events);
-  const small = new Map(groupTimeline(events.filter(event => !event.photos?.length), fold).map(({ month, days }) => [month, days]));
-  const photos = new Map<string, CareEvent[]>();
+export function timelineParts(events: readonly CareEvent[], by: "month" | "year" = "month"): TimelineParts[] {
+  const periodOf = (date: string) => date.slice(0, by === "year" ? 4 : 7);
+  const parts = new Map<string, TimelineParts>();
   for (const event of byDay(events)) {
-    const month = event.local_date.slice(0, 7);
-    if (!photos.has(month)) photos.set(month, []);
-    if (event.photos?.length) photos.get(month)!.push(event);
+    const period = periodOf(event.local_date);
+    let part = parts.get(period);
+    if (!part) { part = { period, photos: [], small: [] }; parts.set(period, part); }
+    if (event.photos?.length) part.photos.push(event);
   }
-  return [...photos].map(([month, list]) => ({ month, photos: list, small: small.get(month) ?? [] }));
+  for (const { month, days } of groupTimeline(events.filter(event => !event.photos?.length), foldsWaterings(events))) parts.get(periodOf(month))!.small.push(...days);
+  return [...parts.values()];
 }
