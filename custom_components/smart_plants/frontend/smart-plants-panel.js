@@ -15686,46 +15686,46 @@ var $ = class e extends O {
 			this._thumbnailAborts.clear(), this._thumbnailWanted.clear();
 			return;
 		}
-		let e = this.hass, t = e.auth?.accessToken ?? "", n = new Map(this._plants.filter((e) => e.image).map((e) => [e.id, e.image.id])), r = (e, n) => `${t}:${e}:${n}`;
+		let e = this.hass, t = new Map(this._plants.filter((e) => e.image).map((e) => [e.id, e.image.id])), n = (e, t) => `${e}:${t}`;
 		for (let e of Object.keys(this._thumbnailKeys)) {
-			let t = n.get(e);
-			(t === void 0 || this._thumbnailKeys[e] !== r(e, t)) && (this._thumbnailAborts.get(e)?.abort(), this._thumbnailAborts.delete(e), delete this._thumbnailKeys[e]);
+			let r = t.get(e);
+			(r === void 0 || this._thumbnailKeys[e] !== n(e, r)) && (this._thumbnailAborts.get(e)?.abort(), this._thumbnailAborts.delete(e), delete this._thumbnailKeys[e]);
 		}
-		let i = Object.keys(this._thumbnails).filter((e) => this._thumbnails[e].imageId !== n.get(e));
-		if (i.length) {
+		let r = Object.keys(this._thumbnails).filter((e) => this._thumbnails[e].imageId !== t.get(e));
+		if (r.length) {
 			let e = { ...this._thumbnails };
-			for (let t of i) delete e[t];
+			for (let t of r) delete e[t];
 			this._thumbnails = e;
 		}
-		for (let [e, t] of this._thumbnailRetries) n.get(e) !== t.imageId && this._thumbnailRetries.delete(e);
-		let a = Date.now();
-		for (let [t, i] of n) {
-			let n = r(t, i);
-			if (!this._thumbnailWanted.has(t) || this._thumbnailKeys[t] === n) continue;
-			if (this._thumbnails[t]?.imageId === i) {
-				this._thumbnailKeys[t] = n;
+		for (let [e, n] of this._thumbnailRetries) t.get(e) !== n.imageId && this._thumbnailRetries.delete(e);
+		let i = Date.now();
+		for (let [r, a] of t) {
+			let t = n(r, a);
+			if (!this._thumbnailWanted.has(r) || this._thumbnailKeys[r] === t) continue;
+			if (this._thumbnails[r]?.imageId === a) {
+				this._thumbnailKeys[r] = t;
 				continue;
 			}
-			let o = this._thumbnailRetries.get(t);
-			if (o && (o.retryAt === null || a < o.retryAt)) continue;
-			this._thumbnailKeys[t] = n;
+			let o = this._thumbnailRetries.get(r);
+			if (o && (o.retryAt === null || i < o.retryAt)) continue;
+			this._thumbnailKeys[r] = t;
 			let s = new AbortController();
-			this._thumbnailAborts.set(t, s), ds.run(() => z.fetchImage(e, t, i, s.signal, "thumb"), s.signal).then((e) => {
-				s.signal.aborted || this._thumbnailKeys[t] !== n || (this._thumbnailAborts.delete(t), this._thumbnailRetries.delete(t), this._thumbnails = {
+			this._thumbnailAborts.set(r, s), ds.run(() => z.fetchImage(e, r, a, s.signal, "thumb"), s.signal).then((e) => {
+				s.signal.aborted || this._thumbnailKeys[r] !== t || (this._thumbnailAborts.delete(r), this._thumbnailRetries.delete(r), this._thumbnails = {
 					...this._thumbnails,
-					[t]: {
-						imageId: i,
+					[r]: {
+						imageId: a,
 						blob: e
 					}
 				});
 			}).catch(() => {
-				if (s.signal.aborted || this._thumbnailKeys[t] !== n) return;
-				this._thumbnailAborts.delete(t), delete this._thumbnailKeys[t];
-				let e = this._thumbnailRetries.get(t), r = (e?.imageId === i ? e.attempts : 0) + 1;
-				this._thumbnailRetries.set(t, {
-					imageId: i,
-					attempts: r,
-					retryAt: ps(r)
+				if (s.signal.aborted || this._thumbnailKeys[r] !== t) return;
+				this._thumbnailAborts.delete(r), delete this._thumbnailKeys[r];
+				let e = this._thumbnailRetries.get(r), n = (e?.imageId === a ? e.attempts : 0) + 1;
+				this._thumbnailRetries.set(r, {
+					imageId: a,
+					attempts: n,
+					retryAt: ps(n)
 				});
 			});
 		}
@@ -15738,7 +15738,7 @@ var $ = class e extends O {
 			this._clearImage();
 			return;
 		}
-		let e = this._view.kind === "detail" ? this._plantById(this._view.plantId) : void 0, t = this.hass && e?.image ? `${this.hass.auth?.accessToken ?? ""}:${e.id}:${e.image.id}` : null;
+		let e = this._view.kind === "detail" ? this._plantById(this._view.plantId) : void 0, t = this.hass && e?.image ? `${e.id}:${e.image.id}` : null;
 		if (t === this._imageKey || !this.isConnected || (this._clearImage(this._image !== null && this._imageFor === e?.image?.id), this._imageKey = t, !t || !this.hass || !e?.image)) return;
 		let n = this._imageRequest, r = new AbortController();
 		this._imageAbort = r, this._imageLoading = !0;
