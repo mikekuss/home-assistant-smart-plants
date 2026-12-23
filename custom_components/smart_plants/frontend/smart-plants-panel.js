@@ -14613,7 +14613,7 @@ function Jp(e) {
 }
 var X = class extends D {
 	constructor(...e) {
-		super(...e), this.plants = [], this.photoMeta = {}, this.archivedCount = 0, this.refresh = 0, this._events = [], this._photos = {}, this._cursor = null, this._facets = null, this._lastFacets = null, this._status = "loading", this._error = "", this._reading = !1, this._outdated = !1, this._more = "idle", this._viewerLoading = !1, this._retired = null, this._retiredMeta = {}, this._avatars = {}, this._filterOpen = !1, this._viewer = null, this._choice = 0, this._loaded = {}, this._due = !1, this._allPlants = [], this._plantsById = /* @__PURE__ */ new Map(), this._retiredRead = null, this._request = 0, this._retiredRequest = 0, this._hiddenAt = null, this._left = null, this._viewerReturn = null, this._avatarRequests = /* @__PURE__ */ new Map(), this._visibility = () => {
+		super(...e), this.plants = [], this.photoMeta = {}, this.archivedCount = 0, this.refresh = 0, this._events = [], this._photos = {}, this._cursor = null, this._facets = null, this._lastFacets = null, this._status = "loading", this._error = "", this._reading = !1, this._outdated = !1, this._more = "idle", this._viewerLoading = !1, this._retired = null, this._retiredMeta = {}, this._avatars = {}, this._filterOpen = !1, this._viewer = null, this._choice = 0, this._loaded = {}, this._due = !1, this._missed = !1, this._allPlants = [], this._plantsById = /* @__PURE__ */ new Map(), this._retiredRead = null, this._request = 0, this._retiredRequest = 0, this._hiddenAt = null, this._left = null, this._viewerReturn = null, this._avatarRequests = /* @__PURE__ */ new Map(), this._visibility = () => {
 			if (document.visibilityState === "hidden") {
 				this._hiddenAt = Date.now();
 				return;
@@ -14627,16 +14627,19 @@ var X = class extends D {
 		};
 	}
 	connectedCallback() {
-		super.connectedCallback(), document.addEventListener("visibilitychange", this._visibility), document.addEventListener("pointerdown", this._outside, !0);
+		super.connectedCallback(), this.hasUpdated && (this._reading = !1, this._more = "idle", this._viewerLoading = !1, this._reread()), document.addEventListener("visibilitychange", this._visibility), document.addEventListener("pointerdown", this._outside, !0);
 	}
 	disconnectedCallback() {
 		super.disconnectedCallback(), document.removeEventListener("visibilitychange", this._visibility), document.removeEventListener("pointerdown", this._outside, !0), this._observer?.disconnect(), this._observer = void 0, window.clearTimeout(this._debounce), this._request++, this._retiredRequest++;
 		for (let e of this._avatarRequests.values()) e.abort();
 		this._avatarRequests.clear();
 	}
+	shouldUpdate() {
+		return this.hasAttribute("hidden") && (this._missed = !0), !this.hasAttribute("hidden");
+	}
 	willUpdate(e) {
 		let t = e.has("hass") && !e.get("hass") && !!this.hass;
-		(e.has("plants") || e.has("l") || e.has("_retired")) && this._listPlants(), t ? (this._retiredRead = this._loadRetired(), this._loadFirst()) : (e.has("refresh") && e.get("refresh") !== void 0 || e.has("archivedCount") && e.get("archivedCount") !== void 0) && this._reread();
+		(this._missed || e.has("plants") || e.has("l") || e.has("_retired")) && this._listPlants(), this._missed = !1, t ? (this._retiredRead = this._loadRetired(), this._loadFirst()) : (e.has("refresh") && e.get("refresh") !== void 0 || e.has("archivedCount") && e.get("archivedCount") !== void 0) && this._reread();
 	}
 	updated() {
 		let e = this.renderRoot.querySelector(".sentinel");
@@ -14703,7 +14706,7 @@ var X = class extends D {
 	}
 	resume(e) {
 		let t = this._left;
-		this._left = null, e && this._land(e, this._events.map((e) => e.id), t?.eventId === e ? t.top : null), this._reread();
+		this._left = null, this._missed && (this.requestUpdate(), this.performUpdate()), e && this._land(e, this._events.map((e) => e.id), t?.eventId === e ? t.top : null), this._reread();
 	}
 	_place() {
 		let e = this.shadowRoot?.activeElement, t = e?.closest(".tl-entry[data-event]");
@@ -15983,7 +15986,7 @@ var $ = class e extends D {
 			this._context++, this._formBusy = !1, this._blocked = !0, this._request++, this._providerRequest++, this._preview = null, this._clearImage(), this._error = this._l.t("error.disconnected");
 		}, this._visible = () => {
 			document.hidden || this._refreshQuietly();
-		}, this._routeApplied = null, this._beforeUnload = (e) => {
+		}, this._routeApplied = null, this._routeKept = null, this._beforeUnload = (e) => {
 			e.preventDefault(), e.returnValue = "";
 		}, this._unloadGuard = !1;
 	}
@@ -16334,22 +16337,34 @@ var $ = class e extends D {
 		}
 		let n = bm.exec(e);
 		if (!n) {
-			let e = bm.exec(this._routeApplied ?? "")?.[1];
-			this._routeApplied = null, e && this._view.kind === "detail" && encodeURIComponent(this._view.plantId) === e && this._show({ kind: "list" }, !0);
+			let e = this._routeApplied;
+			this._routeApplied = null;
+			let t = bm.exec(e ?? "")?.[1];
+			if (!t || this._view.kind !== "detail" || encodeURIComponent(this._view.plantId) !== t) return;
+			if (this._photosUnsaved() && !window.confirm(this._l.t("care_photos.leave_confirm"))) {
+				this._routeKept = e, this._replaceAddress(`${this._prefix()}${e}`);
+				return;
+			}
+			this._show({ kind: "list" }, !0);
 			return;
 		}
-		if (e === this._routeApplied || this._loading || this._blocked) return;
+		if (e === this._routeApplied) return;
+		let r = e === this._routeKept;
+		if (this._routeKept = null, this._view.kind === "detail" && encodeURIComponent(this._view.plantId) === n[1] && (r || this._timelineOrigin?.plantId === this._view.plantId)) {
+			this._routeApplied = e;
+			return;
+		}
+		if (this._loading || this._blocked) return;
 		this._routeApplied = e;
-		let r;
+		let i;
 		try {
-			r = decodeURIComponent(n[1]);
+			i = decodeURIComponent(n[1]);
 		} catch {
 			return;
 		}
-		if (this._timelineOrigin?.plantId === r && this._view.kind === "detail" && this._view.plantId === r) return;
-		let i = this._timelineMark(r);
-		this._plantById(r) ? i ? this._showFromTimeline(i, !0) : this._openFromOverview({
-			plantId: r,
+		let a = this._timelineMark(i);
+		this._plantById(i) ? a ? this._showFromTimeline(a, !0) : this._openFromOverview({
+			plantId: i,
 			...n[2] ? { section: "sensors" } : {}
 		}, !0) : this._view.kind === "timeline" ? this._show({ kind: "list" }, !0) : this._clearRoute();
 	}

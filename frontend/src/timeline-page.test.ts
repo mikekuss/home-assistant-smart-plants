@@ -387,6 +387,19 @@ describe("the care timeline page", () => {
     expect(collators.mock.calls).toHaveLength(made);
   });
 
+  it.each([["with entries shown", true], ["before the first ones came", false]])("reads again after it was taken out during a read, %s", async (_, shown) => {
+    const { hass } = backend(photoEntries());
+    const hang = () => vi.spyOn(api, "careTimeline").mockImplementationOnce(() => new Promise(() => undefined));
+    if (!shown) hang();
+    const page = await mountPage(hass);
+    if (shown) { hang(); page.refresh = 1; await settle(page); }
+    expect(shadow(page).querySelectorAll(".tl-entry[data-event]").length > 0).toBe(shown);
+    page.remove(); await settle(page); document.body.append(page);
+    for (let i = 0; i < 6; i++) await settle(page);
+    expect(shadow(page).querySelector("[aria-busy=true]")).toBeNull();
+    expect(shadow(page).querySelectorAll(".tl-entry[data-event]").length).toBeGreaterThan(0);
+  });
+
   it("shows a failed first page with Retry", async () => {
     let fail = true;
     const b = backend(photoEntries(), { fail: () => fail });
@@ -591,6 +604,67 @@ describe("the care timeline in the panel", () => {
       confirm.mockReturnValue(true); await press(el);
       expect(confirm).toHaveBeenCalledTimes(2);
       expect(heading(el)).toBe("Care timeline");
+    });
+
+    it("asks before the panel's own address drops picked photos, and keeps the way back on no", async () => {
+      const { el } = await open(entries());
+      await openPlant(el, "Fern");
+      vi.spyOn(el as unknown as { _photosUnsaved(): boolean }, "_photosUnsaved").mockReturnValue(true);
+      const confirm = vi.fn(() => false); vi.stubGlobal("confirm", confirm);
+      // "Smart Plants" in Home Assistant's sidebar.
+      const sidebar = async () => { history.pushState(null, "", "/smart-plants"); window.dispatchEvent(new CustomEvent("location-changed")); await rest(el); };
+      await sidebar();
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(heading(el)).toBe("Fern");
+      expect(location.pathname).toBe("/smart-plants/plant/fern");
+      confirm.mockReturnValue(true); await press(el);
+      expect(heading(el)).toBe("Care timeline");
+      expect(location.pathname).toBe("/smart-plants/timeline");
+      await openPlant(el, "Fern"); await sidebar();
+      expect(heading(el)).toBe("Smart Plants");
+    });
+
+    it("keeps picked photos on a plant opened by a link, also when the address comes late", async () => {
+      const { el } = await open(entries());
+      await press(el);
+      history.pushState(null, "", "/smart-plants/plant/aloe"); window.dispatchEvent(new CustomEvent("location-changed")); await rest(el);
+      expect(heading(el)).toBe("Aloe");
+      const show = vi.spyOn(el as unknown as { _show(): void }, "_show");
+      vi.spyOn(el as unknown as { _photosUnsaved(): boolean }, "_photosUnsaved").mockReturnValue(true);
+      const confirm = vi.fn(() => false); vi.stubGlobal("confirm", confirm);
+      window.removeEventListener("location-changed", follow!);
+      history.pushState(null, "", "/smart-plants"); follow!(); await rest(el);
+      el.requestUpdate(); await rest(el);
+      expect(confirm).toHaveBeenCalledTimes(1);
+      follow!(); await rest(el);
+      expect(location.pathname).toBe("/smart-plants/plant/aloe");
+      expect(show).not.toHaveBeenCalled();
+    });
+
+    it.each(["_loading", "_blocked"] as const)("goes back from a plant opened while the panel was not ready (%s)", async flag => {
+      const { el } = await open(entries());
+      const state = el as unknown as Record<typeof flag, boolean>;
+      state[flag] = true; await settle(el);
+      await openPlant(el, "Fern");
+      expect(heading(el)).toBe("Fern");
+      history.back(); await rest(el);
+      expect(heading(el)).toBe("Care timeline");
+      state[flag] = false; await rest(el);
+      expect(heading(el)).toBe("Care timeline");
+    });
+
+    it("doesn't render while a plant is shown, and is up to date when it shows again", async () => {
+      const { el } = await open(entries());
+      await openPlant(el, "Fern");
+      const page = timeline(el)!;
+      const render = vi.spyOn(page as unknown as { render(): unknown }, "render");
+      for (let i = 0; i < 3; i++) { el.hass = { ...el.hass! }; await settle(el); }
+      const panel = el as unknown as { _plants: PlantRecord[] };
+      panel._plants = panel._plants.map(p => p.id === "aloe" ? { ...p, name: "Aloe vera" } : p); await rest(el);
+      expect(render).not.toHaveBeenCalled();
+      await press(el);
+      expect(page.shadowRoot!.querySelector(".tl-plant")!.textContent).toContain("Aloe vera");
+      expect(focusedEntry(el)).toBe(uuid(2));
     });
 
     it("reads again when a change is saved only after going back", async () => {

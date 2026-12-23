@@ -243,6 +243,31 @@ test("an entry deleted and a photo added on the plant show after going back", as
   await expect(timelinePage(page).getByRole("button", { name: "Open Old Basil" })).toBeFocused();
 });
 
+test("a picked photo is not dropped without a question when the address changes", async ({ page }, info) => {
+  const asked: string[] = []; let answer = false;
+  page.on("dialog", d => { asked.push(d.message()); void (answer ? d.accept() : d.dismiss()); });
+  await page.goto(seeded);
+  await headerButton(page).click();
+  await timelinePage(page).getByRole("button", { name: "Open Garden Fern" }).click();
+  await expect(plantPage(page, "Garden Fern")).toBeVisible();
+  await panel(page).getByRole("button", { name: "Log care", exact: true }).first().click();
+  const form = panel(page).locator("#care-form");
+  await form.locator(".photo-add input[type=file]").setInputFiles({ name: "leaf.png", mimeType: "image/png", buffer: PNG });
+  if (info.project.name === "mobile") await page.getByRole("dialog", { name: "Review photos" }).getByRole("button", { name: "Add", exact: true }).click();
+  const picked = form.getByRole("img", { name: "Photo 1, not uploaded yet" });
+  await expect(picked).toBeVisible();
+  // "Smart Plants" in Home Assistant's sidebar.
+  const sidebar = () => page.evaluate(() => { history.pushState(null, "", "/smart-plants"); window.dispatchEvent(new CustomEvent("location-changed")); });
+  await sidebar();
+  await expect.poll(() => asked.length).toBe(1);
+  await expect(page).toHaveURL(/\/smart-plants\/plant\//);
+  await expect(picked).toBeVisible();
+  answer = true;
+  await sidebar();
+  await expect(headerButton(page)).toBeVisible();
+  expect(asked).toHaveLength(2);
+});
+
 test("a plant opened from the overview or by a link leads back to the overview", async ({ page }) => {
   await page.goto(seeded);
   await headerButton(page).click();

@@ -909,6 +909,9 @@ export class SmartPlantsPanel extends LitElement {
   // the link from the address bar, and going back in the browser from the
   // Notifications page returns to the page it was opened from.
   private _routeApplied: string | null = null;
+  // A plant's address put back because its picked photos should stay; the
+  // plant is still shown when Home Assistant hands it over.
+  private _routeKept: string | null = null;
   private _applyRoute(): void {
     const path = this.route?.path ?? "";
     if (NOTIFICATIONS_ROUTE.test(path)) {
@@ -946,16 +949,23 @@ export class SmartPlantsPanel extends LitElement {
     const match = PLANT_ROUTE.exec(path);
     if (!match) {
       // Back in the browser from a plant's own address to the panel's.
-      const left = PLANT_ROUTE.exec(this._routeApplied ?? "")?.[1]; this._routeApplied = null;
-      if (left && this._view.kind === "detail" && encodeURIComponent(this._view.plantId) === left) this._show({ kind: "list" }, true);
+      // It would lose picked photos too: ask, and on "no" put the address back.
+      const applied = this._routeApplied; this._routeApplied = null;
+      const left = PLANT_ROUTE.exec(applied ?? "")?.[1];
+      if (!left || this._view.kind !== "detail" || encodeURIComponent(this._view.plantId) !== left) return;
+      if (this._photosUnsaved() && !window.confirm(this._l.t("care_photos.leave_confirm"))) { this._routeKept = applied; this._replaceAddress(`${this._prefix()}${applied}`); return; }
+      this._show({ kind: "list" }, true);
       return;
     }
-    if (path === this._routeApplied || this._loading || this._blocked) return;
+    if (path === this._routeApplied) return;
+    // The address of the plant already shown: put back, or just opened from
+    // the care timeline. That needs no plants, so it counts while they load.
+    const kept = path === this._routeKept; this._routeKept = null;
+    if (this._view.kind === "detail" && encodeURIComponent(this._view.plantId) === match[1] && (kept || this._timelineOrigin?.plantId === this._view.plantId)) { this._routeApplied = path; return; }
+    if (this._loading || this._blocked) return;
     this._routeApplied = path;
     let plantId: string;
     try { plantId = decodeURIComponent(match[1]!); } catch { return; }
-    // The address of the plant just opened from the care timeline.
-    if (this._timelineOrigin?.plantId === plantId && this._view.kind === "detail" && this._view.plantId === plantId) return;
     const origin = this._timelineMark(plantId);
     if (!this._plantById(plantId)) { if (this._view.kind === "timeline") this._show({ kind: "list" }, true); else this._clearRoute(); }
     else if (origin) this._showFromTimeline(origin, true);

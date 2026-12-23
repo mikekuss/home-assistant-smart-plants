@@ -185,6 +185,8 @@ export class SmartPlantsTimeline extends LitElement {
   // A re-read that waits for the photo viewer to close, or for the page to
   // show again.
   private _due = false;
+  // Updates left out while the page was hidden.
+  private _missed = false;
   private _allPlants: TimelinePlant[] = [];
   private _plantsById = new Map<string, TimelinePlant>();
   // The first read of the retired plants, whose names the entries need.
@@ -212,6 +214,9 @@ export class SmartPlantsTimeline extends LitElement {
 
   connectedCallback(): void {
     super.connectedCallback();
+    // Taken out and put back, for example by Home Assistant: a read that ran
+    // was dropped, so the entries are read again.
+    if (this.hasUpdated) { this._reading = false; this._more = "idle"; this._viewerLoading = false; this._reread(); }
     document.addEventListener("visibilitychange", this._visibility);
     document.addEventListener("pointerdown", this._outside, true);
   }
@@ -225,9 +230,15 @@ export class SmartPlantsTimeline extends LitElement {
     this._avatarRequests.clear();
   }
 
+  // Behind a plant opened from it the page doesn't render; `resume` catches up.
+  protected shouldUpdate(): boolean {
+    if (this.hasAttribute("hidden")) this._missed = true;
+    return !this.hasAttribute("hidden");
+  }
   protected willUpdate(changed: PropertyValues<this>): void {
     const first = changed.has("hass") && !changed.get("hass") && !!this.hass;
-    if (changed.has("plants") || changed.has("l") || (changed as Map<PropertyKey, unknown>).has("_retired")) this._listPlants();
+    if (this._missed || changed.has("plants") || changed.has("l") || (changed as Map<PropertyKey, unknown>).has("_retired")) this._listPlants();
+    this._missed = false;
     if (first) { this._retiredRead = this._loadRetired(); void this._loadFirst(); }
     // A plant retired, restored or deleted elsewhere changes its entries too.
     else if ((changed.has("refresh") && changed.get("refresh") !== undefined) || (changed.has("archivedCount") && changed.get("archivedCount") !== undefined)) this._reread();
@@ -299,6 +310,7 @@ export class SmartPlantsTimeline extends LitElement {
   // again for changes made on the plant. Without an entry it only reads.
   public resume(eventId: string | null): void {
     const left = this._left; this._left = null;
+    if (this._missed) { this.requestUpdate(); this.performUpdate(); }
     if (eventId) this._land(eventId, this._events.map(event => event.id), left?.eventId === eventId ? left.top : null);
     this._reread();
   }
