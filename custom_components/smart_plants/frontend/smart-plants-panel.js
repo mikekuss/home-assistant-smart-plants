@@ -968,8 +968,11 @@ function Gt(e, t) {
 		if (!mt(t.plant) || !j(t.plant) || t.plant.id !== e.plant_id || !At(t.event) || !j(t.event) || !Array.isArray(t.plant.care_events)) return !1;
 		let r = t.plant.care_events, i = t.event;
 		if (!r.some((e) => e.id === i.id && JSON.stringify(e) === JSON.stringify(i))) return !1;
-		let a = n === "smart_plants/care/add_watering" ? "watering" : e.kind, o = n === "smart_plants/care/add_watering" ? { note: e.note } : e.payload;
-		return i.kind !== a || i.occurred_at !== e.occurred_at || JSON.stringify(i.payload) !== JSON.stringify(o) || n === "smart_plants/care/edit" && i.id !== e.event_id || t.plant.revision !== Number(e.expected_revision) + 1 ? !1 : Nt({
+		let a = n === "smart_plants/care/add_watering" ? "watering" : e.kind, o = n === "smart_plants/care/add_watering" ? { note: e.note } : e.payload, s = n !== "smart_plants/care/edit" && a === "watering" && j(o) && o.note === null && j(i.payload) ? {
+			...o,
+			note: i.payload.note
+		} : o;
+		return i.kind !== a || i.occurred_at !== e.occurred_at || JSON.stringify(i.payload) !== JSON.stringify(s) || n === "smart_plants/care/edit" && i.id !== e.event_id || t.plant.revision !== Number(e.expected_revision) + 1 ? !1 : Nt({
 			revision: t.plant.revision,
 			events: [...r].sort(Mt),
 			summary: t.summary
