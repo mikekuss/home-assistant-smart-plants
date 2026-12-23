@@ -20,7 +20,7 @@ import { carePhotoStyles, renderPhotoPicker, renderRecentThumb, renderThumbGrid 
 import type { PickedPhoto } from "./views/care-photos.js";
 import "./components/sp-photo-viewer.js";
 import type { PhotoRemoveDetail, ViewerCloseDetail, ViewerItem } from "./components/sp-photo-viewer.js";
-import { renderCareTimeline, timelineStyles } from "./views/care-timeline.js";
+import { photoButton, renderCareTimeline, timelineStyles } from "./views/care-timeline.js";
 import { TimelineWidth } from "./timeline-width.js";
 import { ageLabel, ageText, timelinePhotos } from "./timeline-model.js";
 import "./components/sp-photo-review.js";
@@ -1972,7 +1972,7 @@ export class SmartPlantsPanel extends LitElement {
     const target = this._viewerReturn; this._viewerReturn = null;
     void this.updateComplete.then(() => {
       const root = this.shadowRoot;
-      const shown = timeline && photoId ? root?.querySelector<HTMLElement>(`.care-history .tl [data-photo="${CSS.escape(photoId)}"]`) : null;
+      const shown = timeline && photoId ? photoButton(root, photoId) : null;
       (shown ?? (target?.isConnected ? target : null) ?? root?.querySelector<HTMLElement>("#care-heading") ?? root?.querySelector<HTMLElement>("h1"))?.focus();
     });
   }
@@ -2428,7 +2428,7 @@ export class SmartPlantsPanel extends LitElement {
           ${planFirst ? nothing : html`<button type="button" class="plan-chip" @click=${() => this._jumpToPlan()}><ha-icon aria-hidden="true" icon="mdi:calendar-check-outline"></ha-icon>${l.t("care_form.plan")}</button>`}</div>
       </div>` : nothing}
       <div class="care-content">${!history ? this._renderCareMissing(plant.id) : !history.events.length ? html`<p class="card-b muted">${l.t("care.empty")}</p>` : !events.length ? html`<p class="card-b muted">${l.t("care.filter_empty")}</p>`
-        : careFilter === "photos" ? renderCareTimeline({ l, room: this._timelineWidth.room, hass: this.hass, plantId: plant.id, events, photos: history.care_photos ?? {}, acquiredAt: plant.acquired_at, title: eventTitle, level: 4,
+        : careFilter === "photos" ? renderCareTimeline({ l, columns: this._timelineWidth.columns, hass: this.hass, plantId: plant.id, events, photos: history.care_photos ?? {}, acquiredAt: plant.acquired_at, title: eventTitle, level: 4,
           flash: this._careFlash, sprouting: { eventId: this._sproutEvent, photos: this._sproutPhotos }, menu: entryMenu,
           onOpen: (event, photoId, trigger) => this._openTimelineViewer(event, photoId, trigger) })
         : html`<ul class="list" aria-label=${l.t("care.events_label")}>${repeat(shown, event => event.id, event => {

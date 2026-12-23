@@ -44,12 +44,7 @@ test.afterEach(async ({ page }) => { expect((await harness(page)).unexpected).to
 test("the With photos chip shows the timeline by month and day, and All goes back to the list", async ({ page }, info) => {
   await openTimeline(page);
   const panel = page.locator("smart-plants-panel");
-  // On a wide screen the two months, with one entry each, share a heading and a row.
-  const wide = info.project.name === "desktop";
-  await expect(timeline(page).getByRole("heading", { level: 4 })).toHaveCount(wide ? 1 : 2);
-  const [first, second] = await timeline(page).locator(".tl-entry").evaluateAll(entries => entries.map(entry => { const box = entry.getBoundingClientRect(); return { top: Math.round(box.top), left: Math.round(box.left) }; }));
-  if (wide) { expect(second!.top).toBe(first!.top); expect(second!.left).toBeGreaterThan(first!.left); }
-  else { expect(second!.top).toBeGreaterThan(first!.top); expect(second!.left).toBe(first!.left); }
+  await expect(timeline(page).getByRole("heading", { level: 4 })).toHaveCount(2);
   const days = timeline(page).getByRole("heading", { level: 5 });
   await expect(days).toHaveCount(2);
   // The plant was acquired 400 days ago: its age shows on each day.
@@ -57,7 +52,10 @@ test("the With photos chip shows the timeline by month and day, and All goes bac
   // Screen readers hear the age in full words.
   await expect(days.first().locator(".sr-only")).toHaveText(/^, 1 year(, \d+ months?)?$/);
   await expect(timeline(page).locator(".tl-entry")).toHaveCount(2);
-  await expect(photoButtons(page)).toHaveCount(3);
+  // A wide screen shows one photo per entry and how many there are.
+  const wide = info.project.name === "desktop";
+  await expect(photoButtons(page)).toHaveCount(wide ? 2 : 3);
+  await expect(timeline(page).locator(".tl-count")).toHaveText(wide ? ["2"] : []);
   // The plain watering has no photo and stays out; the list is gone.
   await expect(panel.locator(".care-history .li")).toHaveCount(0);
   await audit(page, info, "care-timeline");
@@ -96,7 +94,8 @@ test("the viewer pages through every photo of the timeline and closes onto the p
   await expect(strip.getByRole("button", { name: "Photo 2 of 3" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(page.locator("smart-plants-panel sp-photo-viewer")).toHaveCount(0);
-  await expect(photoButtons(page).nth(1)).toBeFocused();
+  // On a wide screen the entry's one photo stands for all of them.
+  await expect(photoButtons(page).nth(info.project.name === "desktop" ? 0 : 1)).toBeFocused();
 });
 
 test("removing the last photo returns to the list with focus on the care heading", async ({ page }) => {

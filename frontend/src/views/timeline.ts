@@ -20,7 +20,7 @@ import { sheetLayout } from "../components/sp-care-sheet.js";
 import "../components/sp-photo-viewer.js";
 import type { ViewerCloseDetail, ViewerItem } from "../components/sp-photo-viewer.js";
 import { CARE_COLORS, CARE_ICONS, plantStyles } from "./plant.js";
-import { renderCareTimeline, timelineStyles } from "./care-timeline.js";
+import { photoButton, renderCareTimeline, timelineStyles } from "./care-timeline.js";
 import { HIDDEN_AT_FIRST, activeFilters, ageLabel, ageText, mergeEntries, timelinePhotos, wateringsByPlant } from "../timeline-model.js";
 import { TimelineWidth } from "../timeline-width.js";
 import { photoQueue } from "../photo-queue.js";
@@ -113,11 +113,9 @@ export class SmartPlantsTimeline extends LitElement {
     .pd button.tl-plant:hover { background: color-mix(in srgb, var(--sp-text) 8%, transparent); }
     .pd button.tl-plant:focus-visible { outline-offset: -2px; }
     .tl-plant .nm { min-width: 0; overflow-wrap: break-word; }
-    .tl-plant .av { width: 24px; }
-    .tl-plant .av sp-plant-photo { --sp-avatar-size: 24px; }
-    /* A small entry has its kind's circle beside it; that is picture enough. */
-    .tl-row .tl-plant .av { display: none; }
     .tl-retired { flex: none; margin-inline-start: 4px; padding: 1px 8px; border-radius: 10px; font-size: 12px; color: var(--soft, var(--sp-text-secondary)); border: 1px solid color-mix(in srgb, var(--sp-text) 25%, transparent); }
+    /* On a wide timeline a retired plant is only read out as such. */
+    .tl.wide .tl-retired:not(.unnamed) { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
     .more { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 16px 0 32px var(--tl-lead); }
     .more p { margin: 0; }
     .more button[aria-disabled="true"] { opacity: .55; cursor: default; }
@@ -504,7 +502,7 @@ export class SmartPlantsTimeline extends LitElement {
     this._viewer = null; const target = this._viewerReturn; this._viewerReturn = null;
     if (this._due) this._reread();
     void this.updateComplete.then(() => {
-      const shown = photoId ? this.renderRoot.querySelector<HTMLElement>(`.tl [data-photo="${CSS.escape(photoId)}"]`) : null;
+      const shown = photoId ? photoButton(this.renderRoot, photoId) : null;
       (shown ?? (target?.isConnected ? target : null) ?? this.renderRoot.querySelector<HTMLElement>("button.pick"))?.focus();
     });
   }
@@ -583,13 +581,13 @@ export class SmartPlantsTimeline extends LitElement {
     const nameOf = (event: CareEvent) => this._plant(plantOf(event))?.name ?? l.t("timeline.retired");
     const timeline = renderCareTimeline({
       l, hass: this.hass, plantId: chosen?.id ?? "", events: this._events, photos: this._photos, acquiredAt: one ? chosen?.acquiredAt : null,
-      title: event => this._title(event), level: 3, plantOf, room: this._width.room,
+      title: event => this._title(event), level: 3, plantOf, columns: this._width.columns, more: !!this._cursor && this._more !== "error",
       onOpen: (event, photoId, trigger) => this._openViewer(event, photoId, trigger),
       ...one ? {} : {
         header: (event: CareEvent) => {
           const entry = event as TimelineEvent; const plant = this._plant(entry.plant_id); const name = plant?.name ?? "";
           if (!plant) return entry.retired ? html`<div class="tl-who"><span class="tl-retired unnamed">${l.t("timeline.retired")}</span></div>` : html``;
-          return html`<div class="tl-who"><button type="button" class="tl-plant" aria-label=${l.t("timeline.open_plant", { name })} @click=${() => this._open(entry)}>${this._avatar(plant)}<span class="nm">${name}</span></button>
+          return html`<div class="tl-who"><button type="button" class="tl-plant" aria-label=${l.t("timeline.open_plant", { name })} @click=${() => this._open(entry)}><span class="nm">${name}</span></button>
             ${plant.retired ? html`<span class="tl-retired">${l.t("timeline.retired")}</span>` : nothing}</div>`;
         },
         photoEntry: (event: CareEvent) => l.t("care_photos.entry_plant", { plant: nameOf(event), kind: this._title(event), date: l.date(event.local_date) }),

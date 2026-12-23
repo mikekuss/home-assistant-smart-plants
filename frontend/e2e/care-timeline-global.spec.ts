@@ -89,8 +89,9 @@ test("the filter applies at once, counts what is on, and folds plain waterings",
   await expect(option("Watering")).not.toBeChecked();
   if (info.project.name === "mobile") await audit(page, info, "timeline-filter-sheet");
   await option("Watering").check();
-  // The waterings of two plants on one day share a row.
-  await expect(timelinePage(page).locator(".tl-slim").first()).toHaveText(/(Garden Fern, Office Aloe 2×|Office Aloe 2×, Garden Fern)\s*Watering/);
+  // The waterings of two plants share a row; on a wide screen also those of
+  // the days around, whose photos stand above.
+  await expect(timelinePage(page).locator(".tl-slim").first()).toHaveText(/(Garden Fern, Office Aloe [23]×|Office Aloe [23]×, Garden Fern)\s*Watering/);
   await expect(filterButton(page)).toHaveAccessibleName("Filter, 1 active");
   await option("Pruning").uncheck();
   await expect(filterButton(page)).toHaveAccessibleName("Filter, 2 active");
@@ -247,7 +248,12 @@ test("an entry deleted and a photo added on the plant show after going back", as
   await page.goBack();
   await expect(entries(page)).toHaveCount(5);
   await expect(timelinePage(page)).not.toContainText("Cut back the brown fronds");
-  await expect(timelinePage(page).getByRole("button", { name: "Open Old Basil" }).first()).toBeFocused();
+  const next = timelinePage(page).locator(".tl-entry", { has: page.locator(".tl-plant:focus") });
+  await expect(next.getByRole("button", { name: "Open Old Basil" })).toBeFocused();
+  // The newer one of the plant's two entries.
+  const basil = await entries(page).filter({ has: page.getByRole("button", { name: "Open Old Basil" }) }).evaluateAll(list => list.map(entry => entry.getAttribute("data-event")));
+  const events = await timelinePage(page).evaluate(element => (element as unknown as { _events: { id: string }[] })._events.map(event => event.id));
+  expect(await next.getAttribute("data-event")).toBe(events.find(id => basil.includes(id)));
 });
 
 test("a picked photo is not dropped without a question when the address changes", async ({ page }, info) => {

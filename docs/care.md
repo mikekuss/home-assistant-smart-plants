@@ -105,16 +105,15 @@ location or camera data. Only administrators can see, add and remove care photos
 
 ### Care timeline
 
-Once a plant has an entry with photos, the chip **With photos** in its **Care history** shows
-those entries as a timeline instead of a list: along a line, by month, then by day, each marked
-with the icon of its kind of care. A photo fills its card and lends it its colour; an entry with
-several photos shows the first one large and the others beside or below it. Where there is room, entries with photos stand side by side in rows
-that read from left to right, newest first, and neighbouring months with few photos share a
-heading, for example "September – December 2026". Entries without photos stand between the rows, or
-between two photos of a row. Each day's date shows how old the
-plant was then, for example "Sat, Dec 5 · 1 y 3 m", counted from **Date acquired** in the plant's
-settings; without that date the age is left out. A time shows only when a day has more than one
-entry. **All** or another chip goes back to the list. Plants without photos show no chip and no
+Once a plant has an entry with photos, the chip **With photos** in its **Care history** shows those
+entries as a timeline instead of a list: along a line, by month, newest first. A photo lends its
+card its colour. On a phone the entries follow each other day by day, each marked with the icon of
+its kind of care; an entry with several photos shows the first one large and the others below it. On
+a wide screen each month shows its photos side by side, one per entry with the number of photos if
+there are more, and below them its entries without photos. Each day's date shows how old the plant
+was then, for example "Sat, Dec 5 · 1 y 3 m", counted from **Date acquired** in the plant's
+settings; without that date the age is left out. On a phone a time shows when a day has more than
+one entry. **All** or another chip goes back to the list. Plants without photos show no chip and no
 timeline.
 
 - **Edit from the timeline:** each entry has the same **⋮** menu as in the list: **Add photos**,
@@ -132,7 +131,8 @@ timeline.
 
 **⋮** > **Care timeline** on the overview opens one timeline for all plants, newest entry first.
 Once any care entry has a photo, a timeline button in the header opens it too. Retired plants are
-included until you delete them for good; their entries are marked **Retired**.
+included until you delete them for good; on a phone their entries are marked
+**Retired**.
 
 - **Pick a plant:** the button at the top left shows **All plants** or the plant picked. Retired
   plants follow at the end of its list. With one plant picked, each day shows the plant's age.
