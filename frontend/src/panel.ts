@@ -1979,7 +1979,7 @@ export class SmartPlantsPanel extends LitElement {
     const items = viewer.timeline ? this._timelineItems() : null;
     const event = viewer.timeline ? undefined : this._careHistory?.events.find(item => item.id === viewer.eventId);
     if (items ? !items.length : !event || !photoCount(event)) return nothing;
-    return html`<sp-photo-viewer .hass=${this.hass} .l=${this._l} .plantId=${plant.id} .plantName=${plant.name} .event=${event ?? null} .items=${items} .kind=${event ? this._eventTitle(plant, event) : ""}
+    return html`<sp-photo-viewer .hass=${this.hass} .from=${this._viewerReturn} .l=${this._l} .plantId=${plant.id} .plantName=${plant.name} .event=${event ?? null} .items=${items} .kind=${event ? this._eventTitle(plant, event) : ""}
       .photos=${this._careHistory?.care_photos ?? {}} .index=${viewer.index} ?readOnly=${!this._photoLimits()} ?busy=${this._formBusy || this._blocked || !!this._conflict}
       @viewer-close=${(e: CustomEvent<ViewerCloseDetail>) => this._closeViewer(e.detail?.photoId)} @photo-remove=${(e: CustomEvent<PhotoRemoveDetail>) => void this._removeCarePhoto(plant.id, e.detail)}></sp-photo-viewer>`;
   }

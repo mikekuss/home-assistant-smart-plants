@@ -330,7 +330,7 @@ export class SmartPlantsArchive extends LitElement {
     const items = viewer.timeline ? this._timelineItems(plant) : null;
     const event = viewer.timeline ? undefined : plant.events.find(item => item.id === viewer.eventId);
     if (items ? !items.length : !event) return nothing;
-    return html`<sp-photo-viewer .hass=${this.hass} .l=${this.l} .plantId=${plant.id} .plantName=${plant.name} .event=${event ?? null} .items=${items} .kind=${event ? this.l.t(`care_kind.${event.kind}`) : ""}
+    return html`<sp-photo-viewer .hass=${this.hass} .from=${this._viewerReturn} .l=${this.l} .plantId=${plant.id} .plantName=${plant.name} .event=${event ?? null} .items=${items} .kind=${event ? this.l.t(`care_kind.${event.kind}`) : ""}
       .photos=${plant.care_photos ?? {}} .index=${viewer.index} readOnly @viewer-close=${(e: CustomEvent<{ photoId: string | null }>) => {
         this._viewer = null; const target = this._viewerReturn; this._viewerReturn = null;
         const photoId = items ? e.detail?.photoId : null;

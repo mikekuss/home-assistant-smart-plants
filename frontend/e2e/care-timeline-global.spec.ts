@@ -89,7 +89,7 @@ test("the filter applies at once, counts what is on, and folds plain waterings",
   if (info.project.name === "mobile") await audit(page, info, "timeline-filter-sheet");
   await option("Only entries with photos").uncheck();
   // The waterings of two plants on one day share a row.
-  await expect(timelinePage(page).locator(".tl-slim").first()).toHaveText(/Watering: (Garden Fern, Office Aloe 2×|Office Aloe 2×, Garden Fern)/);
+  await expect(timelinePage(page).locator(".tl-slim").first()).toHaveText(/(Garden Fern, Office Aloe 2×|Office Aloe 2×, Garden Fern)\s*Watering/);
   await expect(filterButton(page)).toHaveAccessibleName("Filter");
   await option("Pruning").check();
   await expect(entries(page)).toHaveCount(1);

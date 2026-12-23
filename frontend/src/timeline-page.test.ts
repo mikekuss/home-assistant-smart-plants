@@ -151,7 +151,7 @@ describe("the care timeline page", () => {
     // The first answer says there are no photos: asked again without.
     expect(b.requests.map(r => r.with_photos)).toEqual([true, undefined]);
     expect(shadow(page).querySelectorAll(".tl-entry, .tl-slim")).toHaveLength(2);
-    expect(shadow(page).querySelector(".tl-slim")?.textContent?.trim()).toBe("Watering: Fern");
+    expect([".tl-title", ".tl-sub"].map(part => shadow(page).querySelector(`.tl-slim ${part}`)?.textContent)).toEqual(["Fern", "Watering"]);
     expect(shadow(page).querySelector(".badge")).toBeNull();
     shadow(page).querySelector<HTMLButtonElement>("button.fbtn")!.click(); await settle(page);
     expect([...shadow(page).querySelectorAll(".fopt")].map(o => o.textContent?.trim())).toEqual(["Watering", "Note"]);

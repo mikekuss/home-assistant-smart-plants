@@ -106,8 +106,9 @@ location or camera data. Only administrators can see, add and remove care photos
 ### Care timeline
 
 Once a plant has an entry with photos, the chip **With photos** in its **Care history** shows
-those entries as a timeline instead of a list: by month, then by day along a line, with larger
-photos (one photo up to 180 pixels, several side by side). Each day's date shows how old the
+those entries as a timeline instead of a list: by month, then by day, with large photos. A
+photo fills its card and lends it its colour; an entry with several photos shows the first one
+large and the others beside or below it. Each day's date shows how old the
 plant was then, for example "Sat, Dec 5 · 1 y 3 m", counted from **Date acquired** in the plant's
 settings; without that date the age is left out. A time shows only when a day has more than one
 entry. **All** or another chip goes back to the list. Plants without photos show no chip and no
@@ -137,7 +138,7 @@ included until you delete them for good; their entries are marked **Retired**.
   at once, and the number on the button says how many filters are on. If no plant has a photo, all
   entries show. The plant and the filters stay as picked until the page is loaded again.
 - **Waterings:** while other kinds show too, waterings without a note or photo share one line per
-  day, such as "Watering: Aloe 2×, Fern". Days in a row with nothing else share one line with
+  day, such as "Aloe 2×, Fern". Days in a row with nothing else share one line with
   their dates.
 - **Open the plant:** the plant's name on an entry opens its **Care** tab with that entry
   highlighted, or a retired plant's page. Entries can only be edited there. Back, also the

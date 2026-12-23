@@ -6,6 +6,7 @@ import type { Localizer } from "../localize.js";
 import { entryText } from "../care-photos.js";
 import type { CareEvent, CarePhotos, HomeAssistantLike } from "../types.js";
 import { closeModal, modalClosed, noteModalFocus, openModal } from "../modal.js";
+import { reducedMotion } from "./motion.js";
 import { themeFallbacks } from "./shared-styles.js";
 import "./sp-care-photo.js";
 
@@ -29,6 +30,8 @@ export interface ViewerItem {
   avatar?: unknown;
 }
 
+// How long the photo takes to open from its thumbnail.
+const GROW_MS = 260;
 // A swipe shorter than this is a tap.
 const SWIPE_PX = 50;
 // The note under the photo is cut here in the image's own description.
@@ -96,6 +99,8 @@ export class SpPhotoViewer extends LitElement {
   @property({ type: Number }) public index = 0;
   @property({ type: Boolean }) public readOnly = false;
   @property({ type: Boolean }) public busy = false;
+  // The thumbnail the viewer was opened with: the photo grows out of it.
+  @property({ attribute: false }) public from: HTMLElement | null = null;
   // More photos follow after the last one; and they are being loaded.
   @property({ type: Boolean }) public more = false;
   @property({ type: Boolean }) public loadingMore = false;
@@ -108,6 +113,24 @@ export class SpPhotoViewer extends LitElement {
     const dialog = this.renderRoot.querySelector("dialog");
     openModal(dialog);
     this.renderRoot.querySelector<HTMLElement>(".frame")?.focus();
+    this._grow(dialog);
+  }
+
+  // Opens the photo from its place on the page, while the page darkens. Once
+  // per opening, and not with reduced motion.
+  private _grow(dialog: HTMLDialogElement | null): void {
+    const photo = this.renderRoot.querySelector<HTMLElement>(".frame sp-care-photo");
+    if (!dialog || !photo || !this.from?.isConnected || typeof photo.animate !== "function" || reducedMotion()) return;
+    const start = this.from.getBoundingClientRect(); const end = photo.getBoundingClientRect();
+    if (!start.width || !end.width) return;
+    const scale = Math.max(start.width / end.width, start.height / end.height);
+    const x = start.x + start.width / 2 - end.x - end.width / 2; const y = start.y + start.height / 2 - end.y - end.height / 2;
+    const timing = { duration: GROW_MS, easing: "cubic-bezier(.2, 0, 0, 1)" };
+    dialog.style.overflow = "visible";
+    photo.animate([{ transform: `translate(${x}px, ${y}px) scale(${scale})` }, { transform: "none" }], timing).onfinish = () => { dialog.style.overflow = ""; };
+    dialog.animate([{ backgroundColor: "rgba(0, 0, 0, 0)" }, { backgroundColor: "#000" }], timing);
+    dialog.animate([{ opacity: 0 }, { opacity: 1 }], { ...timing, pseudoElement: "::backdrop" });
+    for (const part of this.renderRoot.querySelectorAll(".bar, .foot, .nav")) part.animate([{ opacity: 0 }, { opacity: 0, offset: .4 }, { opacity: 1 }], timing);
   }
 
   protected willUpdate(): void {

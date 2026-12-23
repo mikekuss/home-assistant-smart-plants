@@ -1,5 +1,5 @@
 // The care timeline page: the care entries of all plants, live and retired,
-// newest first, along the same rail as a plant's timeline. A plant chip and
+// newest first, drawn as on a plant's timeline. A plant chip and
 // a filter (care kinds, only entries with photos) narrow it; entries load 50
 // at a time while scrolling. The page is read-only: each entry has a button
 // to its plant, where it can be edited. The plant and the filters stay as
@@ -12,13 +12,14 @@ import { taskName } from "../care-plan.js";
 import { isMessageKey } from "../localize.js";
 import type { Localizer } from "../localize.js";
 import { styles } from "../styles.js";
+import { fadeIn } from "../components/motion.js";
 import { skeletonStyles, themeFallbacks } from "../components/shared-styles.js";
 import "../components/index.js";
 import "../components/sp-care-sheet.js";
 import { sheetLayout } from "../components/sp-care-sheet.js";
 import "../components/sp-photo-viewer.js";
 import type { ViewerCloseDetail, ViewerItem } from "../components/sp-photo-viewer.js";
-import { CARE_ICONS, plantStyles } from "./plant.js";
+import { CARE_COLORS, CARE_ICONS, plantStyles } from "./plant.js";
 import { renderCareTimeline, timelineStyles } from "./care-timeline.js";
 import { activeFilters, ageLabel, ageText, mergeEntries, timelinePhotos, wateringsByPlant } from "../timeline-model.js";
 import { photoQueue } from "../photo-queue.js";
@@ -64,13 +65,17 @@ export class SmartPlantsTimeline extends LitElement {
   static styles = [themeFallbacks, skeletonStyles, styles, plantStyles, timelineStyles, css`
     :host { display: block; }
     :host([hidden]) { display: none; }
-    .tlpage.pd { gap: 4px; max-width: 760px; margin: 0 auto; padding-bottom: 0; }
+    .tlpage.pd { gap: 20px; padding-bottom: 0; }
     .fbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px; margin: 0; }
-    .pd button.pick { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; max-width: 100%; padding: 0 6px 0 12px; border-radius: 8px; border: 1px solid var(--divider-color, #bdbdbd);
-      background: var(--ha-card-background, var(--sp-card)); color: var(--sp-text); font-size: 14px; font-weight: 500; cursor: pointer; min-width: 0; }
+    /* Pills like the overview's sort button. */
+    .pd button.pick, .pd button.fbtn { position: relative; display: inline-flex; align-items: center; gap: 8px; width: auto; height: 40px; min-height: 40px; max-width: 100%; min-width: 0; padding: 0 10px 0 16px; border-radius: 20px; border: 1px solid var(--divider-color, #e0e0e0);
+      background: var(--ha-card-background, var(--sp-card)); color: var(--sp-text); font-size: 14px; font-weight: 400; cursor: pointer; }
+    .pd button.pick:hover, .pd button.fbtn:hover { border-color: color-mix(in srgb, var(--sp-primary) 55%, var(--divider-color, #e0e0e0)); }
+    .pd button.fbtn { padding: 0 16px 0 12px; }
+    .pd button.fbtn.on { padding-inline-end: 10px; }
     .pick .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .pick ha-icon { --mdc-icon-size: 20px; color: var(--sp-text-secondary); flex: none; }
-    .pick .av { margin-inline-start: -4px; }
+    .pick .av { margin-inline-start: -8px; }
     .av { display: inline-flex; flex: none; }
     .av sp-plant-photo { --sp-avatar-size: 24px; --sp-avatar-radius: 50%; }
     ha-dropdown { min-width: 0; max-width: 100%; }
@@ -78,13 +83,11 @@ export class SmartPlantsTimeline extends LitElement {
     ha-dropdown-item .av sp-plant-photo { --sp-avatar-size: 24px; }
     .menu-note { font-size: 12px; color: var(--sp-text-secondary); }
     .fwrap { position: relative; flex: none; }
-    .pd button.fbtn { position: relative; color: var(--sp-text-secondary); }
-    /* Inside the button: around it, the month heading would cover the ring. */
-    .pd button.fbtn:focus-visible, .pd button.pick:focus-visible { outline-offset: -2px; }
-    .pd button.fbtn.on { color: var(--sp-primary); }
-    .badge { position: absolute; top: 1px; right: 0; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--sp-primary-strong); color: var(--text-primary-color, #fff);
-      font-size: 11px; font-weight: 500; line-height: 18px; text-align: center; box-sizing: border-box; }
-    .fpanel { position: absolute; right: 0; top: 44px; z-index: 3; width: 290px; max-width: calc(100vw - 32px); padding: 6px 0; border: 1px solid var(--divider-color, #e0e0e0); border-radius: 12px;
+    .fbtn ha-icon { color: var(--sp-text-secondary); }
+    .pd button.fbtn:focus-visible, .pd button.pick:focus-visible { outline-offset: 2px; }
+    .badge { min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: color-mix(in srgb, var(--sp-primary) 14%, transparent); color: color-mix(in srgb, var(--sp-primary) 60%, var(--sp-text));
+      font-size: 12px; font-weight: 500; line-height: 22px; text-align: center; box-sizing: border-box; }
+    .fpanel { position: absolute; right: 0; top: 48px; z-index: 3; width: 290px; max-width: calc(100vw - 32px); padding: 6px 0; border: 1px solid var(--divider-color, #e0e0e0); border-radius: 12px;
       background: var(--ha-card-background, var(--sp-card)); box-shadow: 0 8px 24px rgba(0, 0, 0, .18); }
     .fopts legend { padding: 8px 16px 4px; font-size: 13px; font-weight: 500; color: var(--sp-text-secondary); }
     .fopts hr { border: 0; border-top: 1px solid var(--divider-color, #e0e0e0); margin: 6px 0; }
@@ -99,51 +102,34 @@ export class SmartPlantsTimeline extends LitElement {
     .sheet-foot .btn.text { margin-inline-start: -14px; }
     .sheet-foot .btn.filled { min-width: 120px; }
     .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-    /* On the page itself the timeline sits on the page background: entry
-       cards get the card colour and a border, the month headings and day dots
-       the page colour. */
+    /* On the page itself the timeline sits on the page background. */
     .tlpage .tl { padding: 0 0 8px; --sp-tl-page: var(--primary-background-color, #fafafa); }
-    .tlpage .tl-month-h { background: var(--sp-tl-page); }
-    .tlpage .tl-day-h::before { background: var(--sp-tl-page); }
-    .tlpage .tl-entry { background: var(--ha-card-background, var(--sp-card)); border: 1px solid var(--ha-card-border-color, var(--divider-color, #e0e0e0)); }
-    /* Each care kind has its colour, so a mixed list can be scanned; mixed
-       with the text colour it stays readable in light and dark. */
-    [data-kind] { --kc: #1e88e5; }
-    [data-kind="fertilizing"] { --kc: #c08a00; }
-    [data-kind="pruning"] { --kc: #00897b; }
-    [data-kind="repotting"] { --kc: #a0684f; }
-    [data-kind="pest_control"] { --kc: #d81b60; }
-    [data-kind="note"] { --kc: #6573e8; }
-    [data-kind="task"] { --kc: var(--sp-primary); }
-    .tlpage .tl-entry .tl-kind ha-icon, .tlpage .tl-slim ha-icon, .fopt[data-kind] ha-icon { color: color-mix(in srgb, var(--kc) 80%, var(--sp-text)); }
-    /* Plant and kind share a line; a long plant name moves the kind below. */
-    .tlpage .tl-eh { flex-wrap: wrap; gap: 2px 12px; }
-    .tlpage .tl-who + .tl-kind .tl-title { font-weight: 400; }
-    .tl-who { display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; margin: -4px 0 -4px -6px; }
-    .pd button.tl-plant { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; max-width: 100%; padding: 2px 10px 2px 6px; border: 0; border-radius: 18px; background: transparent;
-      color: var(--sp-text); font-size: 14px; font-weight: 500; cursor: pointer; min-width: 0; }
-    .pd button.tl-plant:hover { background: color-mix(in srgb, var(--sp-text) 7%, transparent); }
-    /* Inside the button: around it, the ring would cross the note below. */
+    .fopt ha-icon { color: color-mix(in srgb, var(--kc, var(--sp-primary)) 80%, var(--sp-text)); }
+    .tl-who { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+    .pd button.tl-plant { display: inline-flex; align-items: center; gap: 10px; min-height: 36px; min-width: 0; max-width: calc(100% + 4px); margin: 0 0 0 -4px; padding: 0 10px 0 4px; border: 0; border-radius: 18px; background: transparent;
+      color: var(--sp-text); font-size: 15px; font-weight: 500; text-align: start; cursor: pointer; }
+    .pd button.tl-plant:hover { background: color-mix(in srgb, var(--sp-text) 8%, transparent); }
     .pd button.tl-plant:focus-visible { outline-offset: -2px; }
     .tl-plant .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .tl-plant .av sp-plant-photo { --sp-avatar-size: 28px; }
-    .tl-retired.unnamed { margin-inline-start: 6px; }
-    .tl-retired { flex: none; padding: 1px 8px; border-radius: 10px; font-size: 12px; color: var(--sp-text-secondary); border: 1px solid var(--divider-color, #bdbdbd); }
+    .tl-plant .av { width: 30px; }
+    .tl-plant .av sp-plant-photo { --sp-avatar-size: 30px; }
+    /* In a row the care kind's circle leads; the plant is its title. */
+    .tl-row .tl-plant .av { display: none; }
+    .tl-row .tl-who { margin-block: -6px; }
+    .pd .tl-row button.tl-plant { min-height: 32px; max-width: calc(100% + 8px); margin-inline-start: -8px; padding: 6px 8px; font-size: 14px; line-height: 20px; }
+    .tl-row .tl-plant .nm { white-space: normal; }
+    .tl-retired { flex: none; padding: 1px 8px; border-radius: 10px; font-size: 12px; color: var(--soft, var(--sp-text-secondary)); border: 1px solid color-mix(in srgb, var(--sp-text) 25%, transparent); }
     .more { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 8px 0 24px; }
     .more p { margin: 0; }
     .more button[aria-disabled="true"] { opacity: .55; cursor: default; }
-    .tl-wait .tl-entry { display: grid; gap: 12px; }
-    .tl-wait .sk-date { width: 88px; height: 24px; border-radius: 12px; }
-    .tl-wait .sk-head { display: flex; align-items: center; gap: 8px; }
-    .tl-wait .sk-av { width: 28px; height: 28px; }
-    .tl-wait .sk-name { width: 40%; }
-    .tl-wait .sk-photo { width: min(100%, 180px); aspect-ratio: 1; border-radius: 10px; }
+    .tl-wait .tl-days { display: flex; flex-flow: row wrap; gap: 16px; }
+    .tl-wait .tl-day { flex: 1 1 280px; max-width: 420px; }
+    .tl-wait .sk-date { width: 88px; height: 14px; margin-bottom: 12px; }
+    .tl-wait .sk-card { height: 372px; border-radius: var(--ha-card-border-radius, 12px); }
+    .tl-end { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 16px 0 32px; font-size: 14px; color: var(--sp-text-secondary); }
+    .tl-end span { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: color-mix(in srgb, var(--sp-success) 15%, transparent); color: color-mix(in srgb, var(--sp-success) 55%, var(--sp-text)); }
     .busy { opacity: .6; transition: opacity .15s; }
     .sentinel { height: 1px; }
-    @media (max-width: 600px) {
-      .pd button.fbtn { width: 48px; height: 48px; min-height: 48px; }
-      .badge { top: 5px; right: 4px; }
-    }
     @media (prefers-reduced-motion: reduce) { .busy { transition: none; } }
   `];
 
@@ -244,7 +230,18 @@ export class SmartPlantsTimeline extends LitElement {
     else if ((changed.has("refresh") && changed.get("refresh") !== undefined) || (changed.has("archivedCount") && changed.get("archivedCount") !== undefined)) this._reread();
   }
 
+  // Entries that replace the placeholders or an earlier choice fade in once;
+  // further pages and entries read again don't.
+  private _shownFor: CareTimelineQuery | null = null;
+  private _fadeEntries(): void {
+    if (this._status !== "ready" || this._shownFor === this._loaded) return;
+    const same = this._shownFor && sameQuery(this._shownFor, this._loaded);
+    this._shownFor = this._loaded;
+    if (!same) this.renderRoot.querySelectorAll(".tl, sp-empty-state").forEach(element => fadeIn(element, 220));
+  }
+
   protected updated(): void {
+    this._fadeEntries();
     const sentinel = this.renderRoot.querySelector(".sentinel");
     if (!sentinel || typeof IntersectionObserver !== "function") { this._observer?.disconnect(); return; }
     if (!this._observer) this._observer = new IntersectionObserver(entries => { if (entries.some(entry => entry.isIntersecting)) void this._loadMore(); }, NEAR_END);
@@ -531,7 +528,7 @@ export class SmartPlantsTimeline extends LitElement {
     const l = this.l; const facets = this._facets ?? this._lastFacets;
     const kinds = KINDS.filter(kind => facets?.kinds.includes(kind));
     return html`<div class="fopts">
-      ${kinds.length ? html`<fieldset><legend>${l.t("timeline.kinds")}</legend>${kinds.map(kind => html`<label class="fopt" data-kind=${kind}><input type="checkbox" .checked=${timelineChoice.kinds.has(kind)}
+      ${kinds.length ? html`<fieldset><legend>${l.t("timeline.kinds")}</legend>${kinds.map(kind => html`<label class="fopt" style=${`--kc: ${CARE_COLORS[kind]}`}><input type="checkbox" .checked=${timelineChoice.kinds.has(kind)}
         @change=${(e: Event) => this._toggleKind(kind, (e.target as HTMLInputElement).checked)}><ha-icon aria-hidden="true" .icon=${CARE_ICONS[kind]}></ha-icon>${l.t(`care_kind.${kind}`)}</label>`)}</fieldset>` : nothing}
       ${facets?.hasPhotos ? html`${kinds.length ? html`<hr>` : nothing}<label class="fopt"><input type="checkbox" .checked=${timelineChoice.photos}
         @change=${(e: Event) => this._togglePhotos((e.target as HTMLInputElement).checked)}><ha-icon aria-hidden="true" icon="mdi:image-multiple-outline"></ha-icon>${l.t("timeline.photos_only")}</label>` : nothing}
@@ -544,8 +541,8 @@ export class SmartPlantsTimeline extends LitElement {
     const reset = count ? html`<button type="button" class="btn text sm" @click=${() => this._resetFilters(true)}>${l.t("timeline.reset")}</button>` : nothing;
     return html`<div class="fwrap" @keydown=${(e: KeyboardEvent) => { if (e.key === "Escape" && this._filterOpen && !sheet) { e.stopPropagation(); this._closeFilter(); } }}
         @focusout=${(e: FocusEvent) => { const next = e.relatedTarget as Node | null; if (this._filterOpen && !sheet && next && !(e.currentTarget as HTMLElement).contains(next)) this._closeFilter(false); }}>
-      <button type="button" class=${`icon-btn fbtn${count ? " on" : ""}`} aria-haspopup="dialog" aria-expanded=${this._filterOpen ? "true" : "false"} aria-label=${label} title=${l.t("timeline.filter")}
-        @click=${() => { if (this._filterOpen) this._closeFilter(); else this._openFilter(); }}><ha-icon aria-hidden="true" icon="mdi:filter-variant"></ha-icon>${count ? html`<span class="badge" aria-hidden="true">${count}</span>` : nothing}</button>
+      <button type="button" class=${`fbtn${count ? " on" : ""}`} aria-haspopup="dialog" aria-expanded=${this._filterOpen ? "true" : "false"} aria-label=${label} 
+        @click=${() => { if (this._filterOpen) this._closeFilter(); else this._openFilter(); }}><ha-icon aria-hidden="true" icon="mdi:filter-variant"></ha-icon><span aria-hidden="true">${l.t("timeline.filter")}</span>${count ? html` <span class="badge" aria-hidden="true">${count}</span>` : nothing}</button>
       ${this._filterOpen && !sheet ? html`<div class="fpanel" role="dialog" aria-label=${l.t("timeline.filter")}>${this._renderFilterOptions()}${count ? html`<div class="factions">${reset}</div>` : nothing}</div>` : nothing}
     </div>
     ${sheet ? html`<sp-care-sheet label=${l.t("timeline.filter")} .closeLabel=${l.t("care_photos.close")} @sheet-close-request=${() => this._closeFilter()}>
@@ -586,13 +583,13 @@ export class SmartPlantsTimeline extends LitElement {
             ${plant.retired ? html`<span class="tl-retired">${l.t("timeline.retired")}</span>` : nothing}</div>`;
         },
         photoEntry: (event: CareEvent) => l.t("care_photos.entry_plant", { plant: nameOf(event), kind: this._title(event), date: l.date(event.local_date) }),
-        waterings: (events: CareEvent[]) => l.t("timeline.watering_plants", { plants: wateringsByPlant(events, nameOf) }),
+        waterings: (events: CareEvent[]) => wateringsByPlant(events, nameOf),
       },
     });
     const more = this._cursor ? html`<div class="more">
       ${this._more === "error" ? html`<p class="error" role="alert">${l.t("timeline.more_failed")}</p>` : nothing}
       <button type="button" class="btn outline" aria-disabled=${this._more === "loading" ? "true" : "false"} @click=${() => void this._loadMore(true)}>${this._more === "error" ? l.t("history.retry") : l.t("care_form.show_older")}</button>
-      ${this._more !== "error" ? html`<div class="sentinel" aria-hidden="true"></div>` : nothing}</div>` : nothing;
+      ${this._more !== "error" ? html`<div class="sentinel" aria-hidden="true"></div>` : nothing}</div>` : html`<p class="tl-end"><span aria-hidden="true"><ha-icon icon="mdi:sprout"></ha-icon></span>${l.t("timeline.end")}</p>`;
     return html`<div class=${this._reading ? "busy" : ""} aria-busy=${this._reading ? "true" : "false"}>${this._outdated ? html`<div class="load-error error" role="alert"><span>${l.t("timeline.load_failed", { error: this._error })}</span>
       <button type="button" class="btn text sm" @click=${() => this._reread()}>${l.t("history.retry")}</button></div>` : nothing}${timeline}</div>${more}`;
   }
@@ -600,7 +597,7 @@ export class SmartPlantsTimeline extends LitElement {
   private _renderViewer(): TemplateResult | typeof nothing {
     const viewer = this._viewer; if (!viewer) return nothing;
     const items = this._items(); if (!items.length) return nothing;
-    return html`<sp-photo-viewer .hass=${this.hass} .l=${this.l} .items=${items} .photos=${this._photos} .index=${viewer.index} readOnly
+    return html`<sp-photo-viewer .hass=${this.hass} .from=${this._viewerReturn} .l=${this.l} .items=${items} .photos=${this._photos} .index=${viewer.index} readOnly
       ?more=${!!this._cursor} ?loadingMore=${this._viewerLoading || this._more === "loading"}
       @viewer-more=${() => void this._viewerMore()} @viewer-close=${(e: CustomEvent<ViewerCloseDetail>) => this._closeViewer(e.detail?.photoId)}></sp-photo-viewer>`;
   }
@@ -611,8 +608,7 @@ export class SmartPlantsTimeline extends LitElement {
     if (this._status === "error") body = html`<div class="load-error error" role="alert"><span>${l.t("timeline.load_failed", { error: this._error })}</span>
       <button type="button" class="btn text sm" @click=${() => void this._loadFirst()}>${l.t("history.retry")}</button></div>`;
     else if (this._status === "loading" && !this._events.length) body = html`<p class="sr-only" role="status">${l.t("timeline.loading")}</p>
-      <div class="tl tl-wait" aria-hidden="true"><div class="tl-days">${[0, 1].map(() => html`<div class="tl-day"><div class="tl-day-h"><span class="sk sk-date"></span></div>
-        <div class="tl-entry"><span class="sk-head"><span class="sk round sk-av"></span><span class="sk line sk-name"></span></span><span class="sk sk-photo"></span></div></div>`)}</div></div>`;
+      <div class="tl tl-wait" aria-hidden="true"><div class="tl-days">${[0, 1, 2].map(() => html`<div class="tl-day"><span class="sk sk-date"></span><span class="sk sk-card"></span></div>`)}</div></div>`;
     else if (!this._events.length) body = this._renderEmpty();
     else body = this._renderEntries();
     // Without any care there is nothing to pick or filter.
