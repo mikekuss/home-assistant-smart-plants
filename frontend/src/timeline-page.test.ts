@@ -468,5 +468,151 @@ describe("the care timeline in the panel", () => {
     } finally { delete aloe.care_events; }
   });
 
+  describe("Back from a plant opened on it", () => {
+    // Home Assistant hands every new address to the panel as its route.
+    let follow: (() => void) | undefined;
+    afterEach(() => { if (follow) { window.removeEventListener("location-changed", follow); window.removeEventListener("popstate", follow); follow = undefined; } });
+    const entries = () => [entry(1, "aloe", "2026-11-12", { photos: [hex(1)] }), entry(2, "fern", "2026-11-10", { photos: [hex(2)] }), entry(3, "basil", "2026-10-28", { photos: [hex(3)] }, true)];
+    async function open(list: Entry[]) {
+      history.replaceState(null, "", "/smart-plants");
+      const b = backend(list, { retired: [basil] });
+      const el = await mount(b.hass);
+      follow = () => { el.route = { prefix: "/smart-plants", path: location.pathname.slice("/smart-plants".length) }; };
+      window.addEventListener("location-changed", follow); window.addEventListener("popstate", follow);
+      await menu(el, "timeline"); await rest(el);
+      return { ...b, el };
+    }
+    const menu = async (el: SmartPlantsPanel, value: string) => { el.shadowRoot!.querySelector(".panel-appbar ha-dropdown")!.dispatchEvent(new CustomEvent("wa-select", { detail: { item: { value } } })); await settle(el); };
+    const rest = async (el: SmartPlantsPanel) => { await new Promise(resolve => setTimeout(resolve, 20)); for (let i = 0; i < 6; i++) await settle(el); };
+    const timeline = (el: SmartPlantsPanel) => el.shadowRoot!.querySelector("smart-plants-timeline");
+    const heading = (el: SmartPlantsPanel) => el.shadowRoot!.querySelector("h1")!.textContent;
+    const press = async (el: SmartPlantsPanel) => { el.shadowRoot!.querySelector<HTMLElement>(".back")!.click(); await rest(el); };
+    const openPlant = async (el: SmartPlantsPanel, name: string) => { timeline(el)!.shadowRoot!.querySelector<HTMLButtonElement>(`.tl-plant[aria-label="Open ${name}"]`)!.click(); await rest(el); };
+    const focusedEntry = (el: SmartPlantsPanel) => timeline(el)!.shadowRoot!.activeElement?.closest<HTMLElement>("[data-event]")?.dataset.event;
+
+    it("returns to the same page, read again, with focus on the entry", async () => {
+      const { el, requests } = await open(entries());
+      const page = timeline(el)!;
+      await openPlant(el, "Fern");
+      expect(location.pathname).toBe("/smart-plants/plant/fern");
+      expect(page.isConnected && page.hasAttribute("hidden")).toBe(true);
+      const before = requests.length;
+      await press(el);
+      expect(location.pathname).toBe("/smart-plants/timeline");
+      expect(timeline(el)).toBe(page);
+      expect(page.hasAttribute("hidden")).toBe(false);
+      expect(focusedEntry(el)).toBe(uuid(2));
+      expect(page.shadowRoot!.activeElement!.matches(".tl-plant")).toBe(true);
+      expect(requests.length).toBe(before + 1);
+      // Back once more leads to the overview, and the page is gone.
+      await press(el);
+      expect(timeline(el)).toBeNull();
+    });
+
+    it("does the same with the browser's Back, and Forward opens the plant again", async () => {
+      const { el } = await open(entries());
+      await openPlant(el, "Fern");
+      history.back(); await rest(el);
+      expect(heading(el)).toBe("Care timeline");
+      expect(focusedEntry(el)).toBe(uuid(2));
+      history.forward(); await rest(el);
+      expect(heading(el)).toBe("Fern");
+      expect(location.pathname).toBe("/smart-plants/plant/fern");
+      await press(el);
+      expect(heading(el)).toBe("Care timeline");
+      expect(focusedEntry(el)).toBe(uuid(2));
+    });
+
+    it("returns from a retired plant's page too", async () => {
+      const { el } = await open(entries());
+      await openPlant(el, "Basil");
+      expect(location.pathname).toBe("/smart-plants/retired/basil");
+      await press(el);
+      expect(location.pathname).toBe("/smart-plants/timeline");
+      expect(focusedEntry(el)).toBe(uuid(3));
+    });
+
+    it("lands on the next older entry when the entry is gone, then on a newer one, then on the page", async () => {
+      const list = entries();
+      const { el } = await open(list);
+      await openPlant(el, "Fern");
+      list.splice(1, 1); await press(el);
+      expect(focusedEntry(el)).toBe(uuid(3));
+      await openPlant(el, "Basil");
+      list.splice(1, 1); await press(el);
+      expect(focusedEntry(el)).toBe(uuid(1));
+      await openPlant(el, "Aloe");
+      list.splice(0, 1); await press(el);
+      expect(timeline(el)!.shadowRoot!.activeElement?.tagName).toBe("H2");
+    });
+
+    it("reads on down to the entry when newer ones came", async () => {
+      const list = Array.from({ length: TIMELINE_PAGE + 5 }, (_, i) => entry(100 + i, "aloe", new Date(Date.UTC(2026, 9, 1) - i * 86400000).toISOString().slice(0, 10), { photos: [hex(100 + i)] }));
+      list[TIMELINE_PAGE - 1] = { ...list[TIMELINE_PAGE - 1]!, plant_id: "fern" };
+      const { el } = await open(list);
+      await openPlant(el, "Fern");
+      list.unshift(entry(1, "aloe", "2026-11-12", { photos: [hex(1)] })); await press(el);
+      expect(focusedEntry(el)).toBe(uuid(100 + TIMELINE_PAGE - 1));
+    });
+
+    it("keeps the way back over the plant's Notifications page", async () => {
+      const { el } = await open(entries());
+      await openPlant(el, "Fern");
+      await menu(el, "notifications"); await rest(el);
+      expect(heading(el)).toBe("Notifications");
+      await press(el);
+      expect(heading(el)).toBe("Fern");
+      await press(el);
+      expect(heading(el)).toBe("Care timeline");
+      expect(location.pathname).toBe("/smart-plants/timeline");
+      expect(focusedEntry(el)).toBe(uuid(2));
+    });
+
+    const openFromOverview = async (el: SmartPlantsPanel, plantId: string) => { el.shadowRoot!.querySelector<HTMLElement>("smart-plants-overview")!.dispatchEvent(new CustomEvent("open-plant", { detail: { plantId } })); await rest(el); };
+    it("leads to the overview from a plant opened there, also after the timeline was used", async () => {
+      const { el } = await open(entries());
+      await openPlant(el, "Fern"); await press(el); await press(el);
+      await openFromOverview(el, "fern");
+      expect(timeline(el)).toBeNull();
+      await press(el);
+      expect(heading(el)).toBe("Smart Plants");
+      expect(timeline(el)).toBeNull();
+    });
+
+    it("asks before the browser's Back drops picked photos, and stays on the plant", async () => {
+      const { el } = await open(entries());
+      await openPlant(el, "Fern");
+      vi.spyOn(el as unknown as { _photosUnsaved(): boolean }, "_photosUnsaved").mockReturnValue(true);
+      const confirm = vi.fn(() => false); vi.stubGlobal("confirm", confirm);
+      history.back(); await rest(el);
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(heading(el)).toBe("Fern");
+      expect(location.pathname).toBe("/smart-plants/plant/fern");
+      confirm.mockReturnValue(true); await press(el);
+      expect(confirm).toHaveBeenCalledTimes(2);
+      expect(heading(el)).toBe("Care timeline");
+    });
+
+    it("reads again when a change is saved only after going back", async () => {
+      const { el, requests } = await open(entries());
+      await openPlant(el, "Fern");
+      let done!: () => void;
+      const saving = (el as unknown as { _mutate(operation: () => Promise<void>): Promise<void> })._mutate(() => new Promise<void>(resolve => { done = resolve; }));
+      history.back(); await rest(el);
+      const before = requests.length;
+      done(); await saving; await rest(el);
+      expect(requests.length).toBe(before + 1);
+    });
+
+    it("doesn't lead Forward to a plant that is gone", async () => {
+      const { el } = await open(entries());
+      await openPlant(el, "Fern"); await press(el);
+      (el as unknown as { _plants: PlantRecord[] })._plants = [aloe]; await settle(el);
+      history.forward(); await rest(el);
+      expect(heading(el)).toBe("Smart Plants");
+      expect(location.pathname).toBe("/smart-plants");
+    });
+  });
+
   function photoEntries() { return [entry(1, "aloe", "2026-11-12", { photos: [hex(1)] })]; }
 });

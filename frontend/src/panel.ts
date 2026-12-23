@@ -184,6 +184,7 @@ interface PanelRoute { prefix?: string; path?: string }
 const PLANT_ROUTE = /^\/plant\/([^/]+)(?:\/(sensors))?\/?$/;
 const NOTIFICATIONS_ROUTE = /^\/notifications\/?$/;
 const TIMELINE_ROUTE = /^\/timeline\/?$/;
+interface TimelineOrigin { plantId: string; eventId: string }
 // The Retired plants list, or one retired plant.
 const RETIRED_ROUTE = /^\/retired(?:\/([^/]+))?\/?$/;
 interface Edits { name: string; acquired: string; placement: PlantPlacement | null; wateringDetection: boolean | null; category: string; tagText: string; area: string; common: string; latin: string; moisture: MoistureInput | null }
@@ -348,6 +349,13 @@ export class SmartPlantsPanel extends LitElement {
   // An entry to highlight once the care history of its plant has loaded,
   // after the care timeline opened that plant.
   private _careFlashPending: { plantId: string; eventId: string } | null = null;
+  // Where Back leads while a plant opened from the care timeline is shown:
+  // the timeline, at the entry the plant was opened from. The page stays in
+  // the background meanwhile (`_timelineKept`), with its entries and photos.
+  private _timelineOrigin: TimelineOrigin | null = null;
+  private _timelineKept = false;
+  // Goes up when the timeline has to read its entries again.
+  @state() private _timelineReads = 0;
   // Live plant records the panel could not read; never shown as deleted.
   @state() private _rejected: string[] = [];
   // The plant this panel is deleting or retiring right now. The registry
@@ -913,33 +921,61 @@ export class SmartPlantsPanel extends LitElement {
     if (TIMELINE_ROUTE.test(path)) {
       if (path === this._routeApplied) return;
       this._routeApplied = path;
+      // Back in the browser would lose picked photos: ask, and on "no" put the
+      // plant's address back.
+      const origin = this._timelineOrigin;
+      if (origin && this._view.kind === "detail" && this._photosUnsaved() && !window.confirm(this._l.t("care_photos.leave_confirm"))) {
+        this._navigate(this._plantPath(origin.plantId), { smartPlantsTimeline: origin });
+        return;
+      }
       if (this._view.kind !== "timeline") this._show({ kind: "timeline" }, true);
       return;
     }
-    if (this._routeApplied && TIMELINE_ROUTE.test(this._routeApplied) && this._view.kind === "timeline") { this._routeApplied = null; this._show({ kind: "list" }, true); return; }
+    // Forward in the browser leads from the timeline to the plant again.
+    if (this._routeApplied && TIMELINE_ROUTE.test(this._routeApplied) && this._view.kind === "timeline" && !RETIRED_ROUTE.test(path) && !PLANT_ROUTE.test(path)) { this._routeApplied = null; this._show({ kind: "list" }, true); return; }
     const retired = RETIRED_ROUTE.exec(path);
     if (retired) {
       if (path === this._routeApplied) return;
       this._routeApplied = path;
       let plantId: string | null = null;
       try { plantId = retired[1] ? decodeURIComponent(retired[1]) : null; } catch { plantId = null; }
-      if (this._view.kind !== "archive" || this._view.plantId !== plantId) this._show({ kind: "archive", plantId }, true);
+      if (this._view.kind !== "archive" || this._view.plantId !== plantId) { this._timelineOrigin = this._timelineMark(plantId); this._show({ kind: "archive", plantId }, true); }
       return;
     }
     if (this._routeApplied && RETIRED_ROUTE.test(this._routeApplied) && this._view.kind === "archive") { this._routeApplied = null; this._show({ kind: "list" }, true); return; }
     const match = PLANT_ROUTE.exec(path);
-    if (!match) { this._routeApplied = null; return; }
+    if (!match) {
+      // Back in the browser from a plant's own address to the panel's.
+      const left = PLANT_ROUTE.exec(this._routeApplied ?? "")?.[1]; this._routeApplied = null;
+      if (left && this._view.kind === "detail" && encodeURIComponent(this._view.plantId) === left) this._show({ kind: "list" }, true);
+      return;
+    }
     if (path === this._routeApplied || this._loading || this._blocked) return;
     this._routeApplied = path;
     let plantId: string;
     try { plantId = decodeURIComponent(match[1]!); } catch { return; }
-    if (this._plantById(plantId)) this._openFromOverview({ plantId, ...(match[2] ? { section: "sensors" as const } : {}) }, true);
-    else this._clearRoute();
+    // The address of the plant just opened from the care timeline.
+    if (this._timelineOrigin?.plantId === plantId && this._view.kind === "detail" && this._view.plantId === plantId) return;
+    const origin = this._timelineMark(plantId);
+    if (!this._plantById(plantId)) { if (this._view.kind === "timeline") this._show({ kind: "list" }, true); else this._clearRoute(); }
+    else if (origin) this._showFromTimeline(origin, true);
+    else this._openFromOverview({ plantId, ...(match[2] ? { section: "sensors" as const } : {}) }, true);
+  }
+  private _prefix(): string { return this.route?.prefix || "/smart-plants"; }
+  private _plantPath(plantId: string): string { return `${this._prefix()}/plant/${encodeURIComponent(plantId)}`; }
+  // The browser history entry of a plant opened from the care timeline says
+  // so, which also holds after Forward and after a reload.
+  private _timelineMark(plantId: string | null): TimelineOrigin | null {
+    const mark = (history.state as { smartPlantsTimeline?: Partial<TimelineOrigin> } | null)?.smartPlantsTimeline;
+    return plantId && mark?.plantId === plantId && typeof mark.eventId === "string" ? { plantId, eventId: mark.eventId } : null;
   }
   private _clearRoute(): void {
     const path = this.route?.path ?? "";
     if (!PLANT_ROUTE.test(path) && !NOTIFICATIONS_ROUTE.test(path) && !RETIRED_ROUTE.test(path) && !TIMELINE_ROUTE.test(path)) return;
-    history.replaceState(null, "", this.route?.prefix || "/smart-plants");
+    this._replaceAddress(this._prefix());
+  }
+  private _replaceAddress(path: string): void {
+    history.replaceState(null, "", path);
     window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: true } }));
   }
   private _plantAreaNames(): Record<string, string | null> {
@@ -960,15 +996,25 @@ export class SmartPlantsPanel extends LitElement {
   // `force` for a change the panel makes by itself (the address changed, the
   // plant was deleted or retired): it never asks, so the view follows the
   // address. Only the user's own navigation asks about unsaved photos.
-  private _show(view: View, force = false): void {
+  // `keepAddress` when the caller sets the new address itself.
+  private _show(view: View, force = false, keepAddress = false): void {
     const leaving = this._view.kind === "detail" && !(view.kind === "detail" && view.plantId === this._view.plantId);
     if (!force && leaving && this._photosUnsaved() && !window.confirm(this._l.t("care_photos.leave_confirm"))) return;
     const timeline = view.kind === "timeline" || this._view.kind === "timeline";
-    const routed = PLANT_ROUTE.exec(this.route?.path ?? "");
+    const path = keepAddress ? "" : this.route?.path ?? "";
+    const routed = PLANT_ROUTE.exec(path);
     if (routed && !(view.kind === "detail" && encodeURIComponent(view.plantId) === routed[1])) this._clearRoute();
-    if (NOTIFICATIONS_ROUTE.test(this.route?.path ?? "") && view.kind !== "notifications") this._clearRoute();
-    if (RETIRED_ROUTE.test(this.route?.path ?? "") && view.kind !== "archive") this._clearRoute();
-    if (TIMELINE_ROUTE.test(this.route?.path ?? "") && view.kind !== "timeline") this._clearRoute();
+    if (NOTIFICATIONS_ROUTE.test(path) && view.kind !== "notifications") this._clearRoute();
+    if (RETIRED_ROUTE.test(path) && view.kind !== "archive") this._clearRoute();
+    if (TIMELINE_ROUTE.test(path) && view.kind !== "timeline") this._clearRoute();
+    // The timeline waits behind the plant opened from it and that plant's
+    // Notifications page, and behind the overview after the plant was deleted
+    // or retired, for Back in the browser.
+    const resumed = view.kind === "timeline" && this._view.kind !== "timeline" && this._timelineKept;
+    const origin = this._timelineOrigin;
+    const behind = !!origin && (view.kind === "detail" || view.kind === "archive" ? view.plantId === origin.plantId : view.kind === "notifications" ? view.from === origin.plantId : view.kind === "list" && force);
+    if (!behind) this._timelineOrigin = null;
+    this._timelineKept = view.kind === "timeline" || (behind && this._timelineKept);
     this._context++; this._closeDialog(); this._formBusy = false; this._notificationsOpen = false; this._notificationsReturn = null;
     if (view.kind !== "detail") this._resetCarePhotos();
     this._careFlashPending = null;
@@ -997,6 +1043,9 @@ export class SmartPlantsPanel extends LitElement {
     }
     else { this._base = null; this._edits = null; this._conflict = null; }
     this._syncImage(); this._syncThumbnails(); void this.updateComplete.then(() => {
+      const page = resumed && this._view === view ? this.shadowRoot?.querySelector("smart-plants-timeline") : null;
+      if (page && origin) { page.resume(origin.eventId); return; }
+      page?.resume(null);
       // The views share one scrolling page, and the care timeline is long:
       // what follows it, and the timeline itself, starts at the top.
       if (timeline) this.shadowRoot?.querySelector<HTMLElement>(".panel-content")?.scrollIntoView?.({ block: "start" });
@@ -1036,34 +1085,67 @@ export class SmartPlantsPanel extends LitElement {
   // So does the care timeline.
   private _openTimeline(): void {
     if (this._formBusy) return;
+    this._timelineOrigin = null;
     this._show({ kind: "timeline" });
     this._navigate(`${this.route?.prefix || "/smart-plants"}/timeline`);
   }
   // A plant button on the care timeline: the plant's Care tab with the entry
   // highlighted once its history is there, or a retired plant's own page.
+  // Either has its own address on top of the timeline's, so Back in the
+  // browser returns there.
   private _openFromTimeline(detail: TimelineOpenDetail): void {
-    if (detail.retired) { this._openArchive(detail.plantId); return; }
+    const origin = { plantId: detail.plantId, eventId: detail.eventId };
+    if (detail.retired) {
+      this._timelineOrigin = origin; this._show({ kind: "archive", plantId: detail.plantId }, false, true);
+      this._navigate(`${this._prefix()}/retired/${encodeURIComponent(detail.plantId)}`, { smartPlantsTimeline: origin });
+      return;
+    }
     if (!this._plantById(detail.plantId)) return;
-    this._show({ kind: "detail", plantId: detail.plantId });
-    if (this._view.kind !== "detail" || this._view.plantId !== detail.plantId) return;
+    this._showFromTimeline(origin);
+    this._navigate(this._plantPath(detail.plantId), { smartPlantsTimeline: origin });
+  }
+  private _showFromTimeline(origin: TimelineOrigin, force = false): void {
+    this._timelineOrigin = origin;
+    this._show({ kind: "detail", plantId: origin.plantId }, force, true);
     this._detailSection = "care";
-    this._careFlashPending = { plantId: detail.plantId, eventId: detail.eventId };
+    this._careFlashPending = { ...origin };
     if (this._careHistory) this._flashPending();
   }
+  // The panel's Back button: to the care timeline from a plant opened there,
+  // from a retired plant to the list of them, otherwise to the overview.
+  private _back(): void {
+    const view = this._view;
+    if (view.kind === "detail" && this._formBusy) return;
+    if (view.kind === "notifications") { this._leaveNotifications(); return; }
+    if (this._timelineOrigin && (view.kind === "detail" || view.kind === "archive")) {
+      // The timeline is the page before in the browser's history.
+      if (this._timelineMark(view.plantId)) { history.back(); return; }
+      this._show({ kind: "timeline" }, false, true);
+      if ((this._view as View).kind === "timeline") this._replaceAddress(`${this._prefix()}/timeline`);
+      return;
+    }
+    if (view.kind === "archive" && view.plantId && this._archivedCount) this._openArchive(null, true);
+    else this._show({ kind: "list" });
+  }
+  // A change saved after its plant was left shows on the care timeline too.
+  private _timelineChanged(): void { if (this._view.kind === "timeline") this._timelineReads++; }
   private _flashPending(): void {
     const pending = this._careFlashPending;
     if (!pending || this._view.kind !== "detail" || this._view.plantId !== pending.plantId) { this._careFlashPending = null; return; }
     this._careFlashPending = null;
-    if (this._careHistory?.events.some(event => event.id === pending.eventId)) this._flashCare(pending.eventId);
+    // At once: a smooth scroll still running when the user goes back would
+    // move the timeline.
+    if (this._careHistory?.events.some(event => event.id === pending.eventId)) this._flashCare(pending.eventId, true);
   }
   // The Retired plants pages have their own address too. Going between the
   // list and a plant from inside the panel adds a browser history entry;
   // the panel's own Back replaces it.
   private _openArchive(plantId: string | null, replace = false): void {
+    this._timelineOrigin = null;
     this._show({ kind: "archive", plantId });
     const path = `${this.route?.prefix || "/smart-plants"}/retired${plantId ? `/${encodeURIComponent(plantId)}` : ""}`;
     if (location.pathname === path) return;
-    if (replace) { history.replaceState(null, "", path); window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: true } })); }
+    if (replace) this._replaceAddress(path);
     else this._navigate(path);
   }
   private _leaveNotifications(): void {
@@ -1079,8 +1161,8 @@ export class SmartPlantsPanel extends LitElement {
     this._notificationsReturn = null; target?.focus();
   }
   // Home Assistant's own client-side navigation.
-  private _navigate(path: string): void {
-    history.pushState(null, "", path);
+  private _navigate(path: string, data: unknown = null): void {
+    history.pushState(data, "", path);
     window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
   }
   // Shows Home Assistant's toast, with an optional action such as Undo.
@@ -1088,6 +1170,7 @@ export class SmartPlantsPanel extends LitElement {
     this.dispatchEvent(new CustomEvent("hass-notification", { bubbles: true, composed: true, detail: { message, duration: action ? 8000 : 4000, ...(action ? { action } : {}) } }));
   }
   private _openFromOverview(detail: OpenPlantDetail, force = false): void {
+    this._timelineOrigin = null;
     this._show({ kind: "detail", plantId: detail.plantId }, force);
     if (detail.section) this._detailSection = detail.section;
   }
@@ -1165,7 +1248,7 @@ export class SmartPlantsPanel extends LitElement {
       this._error = this._friendly(e);
     } finally {
       this._setWatering(plantId, false);
-      void this._refresh(false);
+      this._timelineChanged(); void this._refresh(false);
     }
   }
   private async _undoWatering(plantId: string, name: string, eventId: string): Promise<void> {
@@ -1178,7 +1261,7 @@ export class SmartPlantsPanel extends LitElement {
       if (entry) this._overview = { ...this._overview, [plantId]: { ...entry, last_watered_at: result.summary.last_watered_at } };
       this._toast(this._l.t("watering.removed", { name }));
     } catch (e) { this._error = this._friendly(e); }
-    finally { void this._refresh(false); }
+    finally { this._timelineChanged(); void this._refresh(false); }
   }
   private async _loadCare(plantId: string, context: number, request?: number): Promise<void> {
     if (!this.hass) return;
@@ -2233,7 +2316,7 @@ export class SmartPlantsPanel extends LitElement {
   }
   // After a save: the overlay is closed and the entry is shown, highlighted
   // for a moment and focused. The filter and "Show older" make room for it.
-  private _flashCare(eventId: string): void {
+  private _flashCare(eventId: string, instant = false): void {
     const event = this._careHistory?.events.find(item => item.id === eventId);
     if (event) {
       let { events } = this._visibleCare();
@@ -2249,7 +2332,7 @@ export class SmartPlantsPanel extends LitElement {
       if (context !== this._context) return;
       const row = [...this.shadowRoot?.querySelectorAll<HTMLElement>(".care-history li[data-event]") ?? []].find(item => item.dataset.event === eventId);
       const target = row ?? this.shadowRoot?.querySelector<HTMLElement>(".care-history .card-h button");
-      row?.scrollIntoView?.({ block: "center", behavior: reducedMotion() ? "auto" : "smooth" });
+      row?.scrollIntoView?.({ block: "center", behavior: instant || reducedMotion() ? "auto" : "smooth" });
       target?.focus({ preventScroll: !!row });
     });
   }
@@ -2475,7 +2558,7 @@ export class SmartPlantsPanel extends LitElement {
       this._error = this._friendly(e);
       if (e instanceof ApiError && e.code === "revision_conflict") await this._refresh(false);
       if (e instanceof ApiError && ["integration_not_loaded", "unauthorized"].includes(e.code)) { this._blocked = true; this._clearImage(); }
-    } finally { if (context === this._context) this._formBusy = false; if (deleted) this._removing = null; }
+    } finally { if (context === this._context) this._formBusy = false; else this._timelineChanged(); if (deleted) this._removing = null; }
   }
   // Takes over the record care photo uploads or removals returned. After a
   // retry on a revision conflict it may hold another change: care data is
@@ -4145,10 +4228,7 @@ export class SmartPlantsPanel extends LitElement {
     const retired = this._archivedCount && this._view.kind === "list" ? html`<ha-icon-button slot="actionItems" class="header-archive" .label=${l.t("archive.menu")} .path=${ARCHIVE_ICON_PATH}
       @click=${() => { if (!this._formBusy) this._openArchive(null); }}></ha-icon-button>` : nothing;
     return html`<main><ha-top-app-bar-fixed class="panel-appbar" .narrow=${this.narrow}>
-       ${this._view.kind === "detail" ? html`<ha-icon-button slot="navigationIcon" class="back" .label=${l.t("detail.back")} .path=${BACK_ICON_PATH} @click=${() => { if (!this._formBusy) this._show({ kind: "list" }); }}></ha-icon-button>`
-         : this._view.kind === "notifications" ? html`<ha-icon-button slot="navigationIcon" class="back" .label=${l.t("detail.back")} .path=${BACK_ICON_PATH} @click=${() => this._leaveNotifications()}></ha-icon-button>`
-         : this._view.kind === "timeline" ? html`<ha-icon-button slot="navigationIcon" class="back" .label=${l.t("detail.back")} .path=${BACK_ICON_PATH} @click=${() => this._show({ kind: "list" })}></ha-icon-button>`
-         : this._view.kind === "archive" ? html`<ha-icon-button slot="navigationIcon" class="back" .label=${l.t("detail.back")} .path=${BACK_ICON_PATH} @click=${() => { if (this._view.kind === "archive" && this._view.plantId && this._archivedCount) this._openArchive(null, true); else this._show({ kind: "list" }); }}></ha-icon-button>` : this._renderSidebarButton()}
+       ${["detail", "notifications", "timeline", "archive"].includes(this._view.kind) ? html`<ha-icon-button slot="navigationIcon" class="back" .label=${l.t("detail.back")} .path=${BACK_ICON_PATH} @click=${() => this._back()}></ha-icon-button>` : this._renderSidebarButton()}
        <h1 slot="title" class="page-title" tabindex="-1">${detailPlant ? detailPlant.name : this._view.kind === "notifications" ? l.t("notifications.title") : this._view.kind === "archive" ? l.t("archive.title") : this._view.kind === "timeline" ? l.t("timeline.title") : "Smart Plants"}</h1>
        ${timeline}${retired}${bell}
        <ha-dropdown slot="actionItems" @wa-select=${this._handleMenuAction}>
@@ -4172,7 +4252,7 @@ export class SmartPlantsPanel extends LitElement {
       ${this._view.kind === "detail" ? this._renderDetail(this._view.plantId) : nothing}
       ${this._view.kind === "notifications" ? html`<smart-plants-notifications-page .hass=${this.hass} .l=${l} .plants=${this._plants} .devices=${this._devices} .states=${this._states} .found=${this._notifications}
         @notifications-add=${(e: CustomEvent<{ trigger: HTMLElement }>) => this._openNotifications(e.detail.trigger)}></smart-plants-notifications-page>` : nothing}
-      ${this._view.kind === "timeline" && !(this._loading && !this._plants.length) ? html`<smart-plants-timeline .hass=${this.hass} .l=${l} .plants=${this._plants} .photoMeta=${this._photoMeta} .archivedCount=${this._archivedCount} .refresh=${this._readyCount}
+      ${this._view.kind === "timeline" && !(this._loading && !this._plants.length) || this._view.kind !== "timeline" && this._timelineKept ? html`<smart-plants-timeline ?hidden=${this._view.kind !== "timeline"} .hass=${this.hass} .l=${l} .plants=${this._plants} .photoMeta=${this._photoMeta} .archivedCount=${this._archivedCount} .refresh=${this._readyCount + this._timelineReads}
         @timeline-open-plant=${(e: CustomEvent<TimelineOpenDetail>) => this._openFromTimeline(e.detail)}></smart-plants-timeline>` : nothing}
       ${this._view.kind === "archive" ? html`<smart-plants-archive .hass=${this.hass} .l=${l} .plantId=${this._view.plantId} .archivedCount=${this._archivedCount}
         @archive-open=${(e: CustomEvent<{ plantId: string | null; replace?: boolean }>) => this._openArchive(e.detail.plantId, e.detail.replace ?? false)}

@@ -49,9 +49,21 @@ export interface TimelineOpenDetail { plantId: string; eventId: string; retired:
 const sameQuery = (a: CareTimelineQuery, b: CareTimelineQuery) =>
   a.plantId === b.plantId && !!a.withPhotos === !!b.withPhotos && (a.kinds ?? []).join() === (b.kinds ?? []).join();
 
+// What scrolls the page: a container of Home Assistant's around the panel, or
+// the document.
+function scrollerOf(element: Element): Element {
+  for (let at: Element | null = element; at;) {
+    const root = at.getRootNode();
+    at = at.assignedSlot ?? at.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
+    if (at && at !== document.body && at.scrollHeight > at.clientHeight && /auto|scroll/.test(getComputedStyle(at).overflowY)) return at;
+  }
+  return document.scrollingElement ?? document.documentElement;
+}
+
 export class SmartPlantsTimeline extends LitElement {
   static styles = [themeFallbacks, skeletonStyles, styles, plantStyles, timelineStyles, css`
     :host { display: block; }
+    :host([hidden]) { display: none; }
     .tlpage.pd { gap: 4px; max-width: 760px; margin: 0 auto; padding-bottom: 0; }
     .fbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px; margin: 0; }
     .pd button.pick { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; max-width: 100%; padding: 0 6px 0 12px; border-radius: 8px; border: 1px solid var(--divider-color, #bdbdbd);
@@ -67,6 +79,8 @@ export class SmartPlantsTimeline extends LitElement {
     .menu-note { font-size: 12px; color: var(--sp-text-secondary); }
     .fwrap { position: relative; flex: none; }
     .pd button.fbtn { position: relative; color: var(--sp-text-secondary); }
+    /* Inside the button: around it, the month heading would cover the ring. */
+    .pd button.fbtn:focus-visible, .pd button.pick:focus-visible { outline-offset: -2px; }
     .pd button.fbtn.on { color: var(--sp-primary); }
     .badge { position: absolute; top: 1px; right: 0; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--sp-primary-strong); color: var(--text-primary-color, #fff);
       font-size: 11px; font-weight: 500; line-height: 18px; text-align: center; box-sizing: border-box; }
@@ -109,6 +123,8 @@ export class SmartPlantsTimeline extends LitElement {
     .pd button.tl-plant { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; max-width: 100%; padding: 2px 10px 2px 6px; border: 0; border-radius: 18px; background: transparent;
       color: var(--sp-text); font-size: 14px; font-weight: 500; cursor: pointer; min-width: 0; }
     .pd button.tl-plant:hover { background: color-mix(in srgb, var(--sp-text) 7%, transparent); }
+    /* Inside the button: around it, the ring would cross the note below. */
+    .pd button.tl-plant:focus-visible { outline-offset: -2px; }
     .tl-plant .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .tl-plant .av sp-plant-photo { --sp-avatar-size: 28px; }
     .tl-retired.unnamed { margin-inline-start: 6px; }
@@ -166,7 +182,8 @@ export class SmartPlantsTimeline extends LitElement {
   // Bumped when a choice changes, so the page renders it.
   @state() private _choice = 0;
   private _loaded: CareTimelineQuery = {};
-  // A re-read that waits for the photo viewer to close.
+  // A re-read that waits for the photo viewer to close, or for the page to
+  // show again.
   private _due = false;
   private _allPlants: TimelinePlant[] = [];
   private _plantsById = new Map<string, TimelinePlant>();
@@ -177,6 +194,8 @@ export class SmartPlantsTimeline extends LitElement {
   private _debounce: number | undefined;
   private _observer: IntersectionObserver | undefined;
   private _hiddenAt: number | null = null;
+  // The entry whose plant was opened, and how far down the screen it was.
+  private _left: { eventId: string; top: number } | null = null;
   private _viewerReturn: HTMLElement | null = null;
   private _avatarRequests = new Map<string, AbortController>();
 
@@ -271,8 +290,38 @@ export class SmartPlantsTimeline extends LitElement {
   // Reads the entries again, as many as are shown, so the page keeps its
   // place. Not under the open viewer, whose photos would change.
   private _reread(): void {
-    if (this._viewer) { this._due = true; return; }
-    void this._loadRetired(); void this._loadFirst(this._events.length);
+    if (this._viewer || this.hasAttribute("hidden")) { this._due = true; return; }
+    this._retiredRead = this._loadRetired(); void this._loadFirst(this._events.length);
+  }
+
+  // The page shows again after a plant opened from it: at the entry it was
+  // opened from, as far down the screen as before, and with the entries read
+  // again for changes made on the plant. Without an entry it only reads.
+  public resume(eventId: string | null): void {
+    const left = this._left; this._left = null;
+    if (eventId) this._land(eventId, this._events.map(event => event.id), left?.eventId === eventId ? left.top : null);
+    this._reread();
+  }
+  // The entry with focus, how far down the screen it is, and what has focus.
+  private _place(): { eventId: string; top: number; part: string } | null {
+    const active = this.shadowRoot?.activeElement as HTMLElement | null | undefined;
+    const row = active?.closest<HTMLElement>(".tl-entry[data-event]");
+    if (!active || !row) return null;
+    const photo = active.dataset.photo;
+    return { eventId: row.dataset.event!, top: row.getBoundingClientRect().top, part: photo ? `[data-photo="${CSS.escape(photo)}"]` : active === row ? "" : ".tl-plant" };
+  }
+  // Puts focus on an entry and the entry where it was on the screen. Is it no
+  // longer listed, the next older one in `order` takes its place, then the
+  // next newer one, and with no entry left the top of the page.
+  private _land(eventId: string, order: string[], top: number | null, part = ".tl-plant"): void {
+    const rows = new Map([...this.renderRoot.querySelectorAll<HTMLElement>(".tl .tl-entry[data-event]")].map(row => [row.dataset.event!, row]));
+    const at = order.indexOf(eventId);
+    const row = [eventId, ...order.slice(at + 1), ...order.slice(0, Math.max(at, 0)).reverse()].map(id => rows.get(id)).find(Boolean);
+    if (!row) { this.renderRoot.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true }); this.scrollIntoView?.({ block: "start" }); return; }
+    ((part ? row.querySelector<HTMLElement>(part) ?? row.querySelector<HTMLElement>(".tl-plant") : null) ?? row).focus({ preventScroll: true });
+    if (top === null) { row.scrollIntoView?.({ block: "center" }); return; }
+    const by = row.getBoundingClientRect().top - top;
+    if (Math.abs(by) >= 1) scrollerOf(this).scrollBy({ top: by, behavior: "instant" });
   }
 
   // Reads the first page for the current choice, and with `keep` further
@@ -285,6 +334,10 @@ export class SmartPlantsTimeline extends LitElement {
     if (this._viewer) { this._due = true; return; }
     this._due = false;
     const request = ++this._request;
+    // Read again, the list goes on down to the entry that has focus.
+    const focused = keep ? this._place()?.eventId : undefined;
+    const until = focused ? this._events.find(event => event.id === focused) : undefined;
+    const beyond = (events: TimelineEvent[]) => !!until && !events.some(event => event.id === until.id) && Date.parse(events.at(-1)?.occurred_at ?? "") > Date.parse(until.occurred_at);
     this._more = "idle"; this._viewerLoading = false; this._reading = true;
     if (!this._events.length || this._status === "error") this._status = "loading";
     try {
@@ -299,7 +352,7 @@ export class SmartPlantsTimeline extends LitElement {
         if (page.facets) this._facets = page.facets;
       }
       let events = page.events; let photos = page.carePhotos; let cursor = page.nextCursor;
-      while (cursor && events.length < keep) {
+      while (cursor && (events.length < keep || beyond(events))) {
         const next = await api.careTimeline(hass, query, cursor);
         if (request !== this._request) return;
         events = mergeEntries(events, next.events); photos = { ...photos, ...next.carePhotos }; cursor = next.nextCursor;
@@ -307,8 +360,10 @@ export class SmartPlantsTimeline extends LitElement {
       if (this._retiredRead) { await this._retiredRead; if (request !== this._request) return; }
       // The viewer was opened on the entries still shown.
       if (this._viewer) { this._due = true; return; }
+      const place = keep ? this._place() : null; const order = this._events.map(event => event.id);
       this._loaded = query; this._events = events; this._photos = photos; this._cursor = cursor; this._lastFacets = this._facets;
       this._status = "ready"; this._error = ""; this._outdated = false;
+      if (place) void this.updateComplete.then(() => { if (!this.hasAttribute("hidden")) this._land(place.eventId, order, place.top, place.part); });
     } catch (e) {
       if (request !== this._request) return;
       // The plant chosen is gone for good: show all plants instead.
@@ -401,6 +456,8 @@ export class SmartPlantsTimeline extends LitElement {
   }
 
   private _open(event: TimelineEvent): void {
+    const row = [...this.renderRoot.querySelectorAll<HTMLElement>(".tl [data-event]")].find(item => item.dataset.event === event.id);
+    this._left = row ? { eventId: event.id, top: row.getBoundingClientRect().top } : null;
     this.dispatchEvent(new CustomEvent<TimelineOpenDetail>("timeline-open-plant", { detail: { plantId: event.plant_id, eventId: event.id, retired: this._plant(event.plant_id)?.retired ?? event.retired } }));
   }
 
@@ -549,7 +606,7 @@ export class SmartPlantsTimeline extends LitElement {
     // Without any care there is nothing to pick or filter.
     const kinds = (this._facets ?? this._lastFacets)?.kinds.length;
     const bar = kinds || timelineChoice.plantId ? html`<div class="fbar">${this._renderPlantChip()}${kinds ? this._renderFilter() : nothing}</div>` : nothing;
-    return html`<div class="tlpage pd">${bar}<h2 class="sr-only">${l.t("timeline.entries")}</h2>${body}${this._renderViewer()}</div>`;
+    return html`<div class="tlpage pd">${bar}<h2 class="sr-only" tabindex="-1">${l.t("timeline.entries")}</h2>${body}${this._renderViewer()}</div>`;
   }
 }
 

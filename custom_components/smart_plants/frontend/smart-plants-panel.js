@@ -14603,9 +14603,17 @@ var Vp, Hp = "0px 0px 600px 0px", Up = {
 	plantId: null,
 	kinds: /* @__PURE__ */ new Set(),
 	photos: !0
-}, qp = (e, t) => e.plantId === t.plantId && !!e.withPhotos == !!t.withPhotos && (e.kinds ?? []).join() === (t.kinds ?? []).join(), X = class extends D {
+}, qp = (e, t) => e.plantId === t.plantId && !!e.withPhotos == !!t.withPhotos && (e.kinds ?? []).join() === (t.kinds ?? []).join();
+function Jp(e) {
+	for (let t = e; t;) {
+		let e = t.getRootNode();
+		if (t = t.assignedSlot ?? t.parentElement ?? (e instanceof ShadowRoot ? e.host : null), t && t !== document.body && t.scrollHeight > t.clientHeight && /auto|scroll/.test(getComputedStyle(t).overflowY)) return t;
+	}
+	return document.scrollingElement ?? document.documentElement;
+}
+var X = class extends D {
 	constructor(...e) {
-		super(...e), this.plants = [], this.photoMeta = {}, this.archivedCount = 0, this.refresh = 0, this._events = [], this._photos = {}, this._cursor = null, this._facets = null, this._lastFacets = null, this._status = "loading", this._error = "", this._reading = !1, this._outdated = !1, this._more = "idle", this._viewerLoading = !1, this._retired = null, this._retiredMeta = {}, this._avatars = {}, this._filterOpen = !1, this._viewer = null, this._choice = 0, this._loaded = {}, this._due = !1, this._allPlants = [], this._plantsById = /* @__PURE__ */ new Map(), this._retiredRead = null, this._request = 0, this._retiredRequest = 0, this._hiddenAt = null, this._viewerReturn = null, this._avatarRequests = /* @__PURE__ */ new Map(), this._visibility = () => {
+		super(...e), this.plants = [], this.photoMeta = {}, this.archivedCount = 0, this.refresh = 0, this._events = [], this._photos = {}, this._cursor = null, this._facets = null, this._lastFacets = null, this._status = "loading", this._error = "", this._reading = !1, this._outdated = !1, this._more = "idle", this._viewerLoading = !1, this._retired = null, this._retiredMeta = {}, this._avatars = {}, this._filterOpen = !1, this._viewer = null, this._choice = 0, this._loaded = {}, this._due = !1, this._allPlants = [], this._plantsById = /* @__PURE__ */ new Map(), this._retiredRead = null, this._request = 0, this._retiredRequest = 0, this._hiddenAt = null, this._left = null, this._viewerReturn = null, this._avatarRequests = /* @__PURE__ */ new Map(), this._visibility = () => {
 			if (document.visibilityState === "hidden") {
 				this._hiddenAt = Date.now();
 				return;
@@ -14691,7 +14699,41 @@ var Vp, Hp = "0px 0px 600px 0px", Up = {
 		}
 	}
 	_reread() {
-		this._viewer ? this._due = !0 : (this._loadRetired(), this._loadFirst(this._events.length));
+		this._viewer || this.hasAttribute("hidden") ? this._due = !0 : (this._retiredRead = this._loadRetired(), this._loadFirst(this._events.length));
+	}
+	resume(e) {
+		let t = this._left;
+		this._left = null, e && this._land(e, this._events.map((e) => e.id), t?.eventId === e ? t.top : null), this._reread();
+	}
+	_place() {
+		let e = this.shadowRoot?.activeElement, t = e?.closest(".tl-entry[data-event]");
+		if (!e || !t) return null;
+		let n = e.dataset.photo;
+		return {
+			eventId: t.dataset.event,
+			top: t.getBoundingClientRect().top,
+			part: n ? `[data-photo="${CSS.escape(n)}"]` : e === t ? "" : ".tl-plant"
+		};
+	}
+	_land(e, t, n, r = ".tl-plant") {
+		let i = new Map([...this.renderRoot.querySelectorAll(".tl .tl-entry[data-event]")].map((e) => [e.dataset.event, e])), a = t.indexOf(e), o = [
+			e,
+			...t.slice(a + 1),
+			...t.slice(0, Math.max(a, 0)).reverse()
+		].map((e) => i.get(e)).find(Boolean);
+		if (!o) {
+			this.renderRoot.querySelector("h2")?.focus({ preventScroll: !0 }), this.scrollIntoView?.({ block: "start" });
+			return;
+		}
+		if (((r ? o.querySelector(r) ?? o.querySelector(".tl-plant") : null) ?? o).focus({ preventScroll: !0 }), n === null) {
+			o.scrollIntoView?.({ block: "center" });
+			return;
+		}
+		let s = o.getBoundingClientRect().top - n;
+		Math.abs(s) >= 1 && Jp(this).scrollBy({
+			top: s,
+			behavior: "instant"
+		});
 	}
 	async _loadFirst(e = 0) {
 		let t = this.hass;
@@ -14701,32 +14743,35 @@ var Vp, Hp = "0px 0px 600px 0px", Up = {
 			return;
 		}
 		this._due = !1;
-		let n = ++this._request;
+		let n = ++this._request, r = e ? this._place()?.eventId : void 0, i = r ? this._events.find((e) => e.id === r) : void 0, a = (e) => !!i && !e.some((e) => e.id === i.id) && Date.parse(e.at(-1)?.occurred_at ?? "") > Date.parse(i.occurred_at);
 		this._more = "idle", this._viewerLoading = !1, this._reading = !0, this._events.length && this._status !== "error" || (this._status = "loading");
 		try {
 			let r = this._query(), i = await R.careTimeline(t, r);
 			if (n !== this._request) return;
 			i.facets && (this._facets = i.facets);
-			let a = this._query();
-			if (!qp(a, r)) {
-				if (r = a, i = await R.careTimeline(t, r), n !== this._request) return;
+			let o = this._query();
+			if (!qp(o, r)) {
+				if (r = o, i = await R.careTimeline(t, r), n !== this._request) return;
 				i.facets && (this._facets = i.facets);
 			}
-			let o = i.events, s = i.carePhotos, c = i.nextCursor;
-			for (; c && o.length < e;) {
-				let e = await R.careTimeline(t, r, c);
+			let s = i.events, c = i.carePhotos, l = i.nextCursor;
+			for (; l && (s.length < e || a(s));) {
+				let e = await R.careTimeline(t, r, l);
 				if (n !== this._request) return;
-				o = pc(o, e.events), s = {
-					...s,
+				s = pc(s, e.events), c = {
+					...c,
 					...e.carePhotos
-				}, c = e.nextCursor;
+				}, l = e.nextCursor;
 			}
 			if (this._retiredRead && (await this._retiredRead, n !== this._request)) return;
 			if (this._viewer) {
 				this._due = !0;
 				return;
 			}
-			this._loaded = r, this._events = o, this._photos = s, this._cursor = c, this._lastFacets = this._facets, this._status = "ready", this._error = "", this._outdated = !1;
+			let u = e ? this._place() : null, d = this._events.map((e) => e.id);
+			this._loaded = r, this._events = s, this._photos = c, this._cursor = l, this._lastFacets = this._facets, this._status = "ready", this._error = "", this._outdated = !1, u && this.updateComplete.then(() => {
+				this.hasAttribute("hidden") || this._land(u.eventId, d, u.top, u.part);
+			});
 		} catch (t) {
 			if (n !== this._request) return;
 			if (t instanceof I && t.code === "not_found" && Y.plantId) {
@@ -14806,7 +14851,11 @@ var Vp, Hp = "0px 0px 600px 0px", Up = {
       .thumbhash=${n} @photo-wanted=${() => this._avatarWanted(e)}></sp-plant-photo></span>`;
 	}
 	_open(e) {
-		this.dispatchEvent(new CustomEvent("timeline-open-plant", { detail: {
+		let t = [...this.renderRoot.querySelectorAll(".tl [data-event]")].find((t) => t.dataset.event === e.id);
+		this._left = t ? {
+			eventId: e.id,
+			top: t.getBoundingClientRect().top
+		} : null, this.dispatchEvent(new CustomEvent("timeline-open-plant", { detail: {
 			plantId: e.plant_id,
 			eventId: e.id,
 			retired: this._plant(e.plant_id)?.retired ?? e.retired
@@ -14951,7 +15000,7 @@ var Vp, Hp = "0px 0px 600px 0px", Up = {
       <div class="tl tl-wait" aria-hidden="true"><div class="tl-days">${[0, 1].map(() => T`<div class="tl-day"><div class="tl-day-h"><span class="sk sk-date"></span></div>
         <div class="tl-entry"><span class="sk-head"><span class="sk round sk-av"></span><span class="sk line sk-name"></span></span><span class="sk sk-photo"></span></div></div>`)}</div></div>` : this._events.length ? this._renderEntries() : this._renderEmpty();
 		let n = (this._facets ?? this._lastFacets)?.kinds.length;
-		return T`<div class="tlpage pd">${n || Y.plantId ? T`<div class="fbar">${this._renderPlantChip()}${n ? this._renderFilter() : E}</div>` : E}<h2 class="sr-only">${e.t("timeline.entries")}</h2>${t}${this._renderViewer()}</div>`;
+		return T`<div class="tlpage pd">${n || Y.plantId ? T`<div class="fbar">${this._renderPlantChip()}${n ? this._renderFilter() : E}</div>` : E}<h2 class="sr-only" tabindex="-1">${e.t("timeline.entries")}</h2>${t}${this._renderViewer()}</div>`;
 	}
 };
 Vp = X, Vp.styles = [
@@ -14962,6 +15011,7 @@ Vp = X, Vp.styles = [
 	ld,
 	o`
     :host { display: block; }
+    :host([hidden]) { display: none; }
     .tlpage.pd { gap: 4px; max-width: 760px; margin: 0 auto; padding-bottom: 0; }
     .fbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px; margin: 0; }
     .pd button.pick { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; max-width: 100%; padding: 0 6px 0 12px; border-radius: 8px; border: 1px solid var(--divider-color, #bdbdbd);
@@ -14977,6 +15027,8 @@ Vp = X, Vp.styles = [
     .menu-note { font-size: 12px; color: var(--sp-text-secondary); }
     .fwrap { position: relative; flex: none; }
     .pd button.fbtn { position: relative; color: var(--sp-text-secondary); }
+    /* Inside the button: around it, the month heading would cover the ring. */
+    .pd button.fbtn:focus-visible, .pd button.pick:focus-visible { outline-offset: -2px; }
     .pd button.fbtn.on { color: var(--sp-primary); }
     .badge { position: absolute; top: 1px; right: 0; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--sp-primary-strong); color: var(--text-primary-color, #fff);
       font-size: 11px; font-weight: 500; line-height: 18px; text-align: center; box-sizing: border-box; }
@@ -15019,6 +15071,8 @@ Vp = X, Vp.styles = [
     .pd button.tl-plant { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; max-width: 100%; padding: 2px 10px 2px 6px; border: 0; border-radius: 18px; background: transparent;
       color: var(--sp-text); font-size: 14px; font-weight: 500; cursor: pointer; min-width: 0; }
     .pd button.tl-plant:hover { background: color-mix(in srgb, var(--sp-text) 7%, transparent); }
+    /* Inside the button: around it, the ring would cross the note below. */
+    .pd button.tl-plant:focus-visible { outline-offset: -2px; }
     .tl-plant .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .tl-plant .av sp-plant-photo { --sp-avatar-size: 28px; }
     .tl-retired.unnamed { margin-inline-start: 6px; }
@@ -15042,18 +15096,18 @@ Vp = X, Vp.styles = [
   `
 ], U([O({ attribute: !1 })], X.prototype, "hass", void 0), U([O({ attribute: !1 })], X.prototype, "l", void 0), U([O({ attribute: !1 })], X.prototype, "plants", void 0), U([O({ attribute: !1 })], X.prototype, "photoMeta", void 0), U([O({ attribute: !1 })], X.prototype, "archivedCount", void 0), U([O({ attribute: !1 })], X.prototype, "refresh", void 0), U([k()], X.prototype, "_events", void 0), U([k()], X.prototype, "_photos", void 0), U([k()], X.prototype, "_cursor", void 0), U([k()], X.prototype, "_facets", void 0), U([k()], X.prototype, "_lastFacets", void 0), U([k()], X.prototype, "_status", void 0), U([k()], X.prototype, "_error", void 0), U([k()], X.prototype, "_reading", void 0), U([k()], X.prototype, "_outdated", void 0), U([k()], X.prototype, "_more", void 0), U([k()], X.prototype, "_viewerLoading", void 0), U([k()], X.prototype, "_retired", void 0), U([k()], X.prototype, "_retiredMeta", void 0), U([k()], X.prototype, "_avatars", void 0), U([k()], X.prototype, "_filterOpen", void 0), U([k()], X.prototype, "_viewer", void 0), U([k()], X.prototype, "_choice", void 0), customElements.get("smart-plants-timeline") || customElements.define("smart-plants-timeline", X);
 // src/views/archive.ts
-var Jp;
-function Yp(e, t) {
+var Yp;
+function Xp(e, t) {
 	let n = new Date(e), r = new Date(t);
 	if (Number.isNaN(n.getTime()) || Number.isNaN(r.getTime()) || r < n) return 0;
 	let i = (r.getUTCFullYear() - n.getUTCFullYear()) * 12 + r.getUTCMonth() - n.getUTCMonth();
 	return r.getUTCDate() < n.getUTCDate() && --i, Math.max(0, i);
 }
-function Xp(e, t) {
+function Zp(e, t) {
 	let n = new Date(e).getTime(), r = new Date(t).getTime();
 	return Number.isNaN(n) || Number.isNaN(r) || r < n ? 0 : Math.floor((r - n) / 864e5);
 }
-function Zp(e, t, n) {
+function Qp(e, t, n) {
 	if (t === 0 && n !== void 0) return n ? e.tn(n, "archive.days_one", "archive.days_other") : e.t("archive.less_than_day");
 	let r = Math.floor(t / 12), i = t % 12, a = r ? e.tn(r, "archive.years_one", "archive.years_other") : "", o = i || !r ? e.tn(i, "archive.months_one", "archive.months_other") : "";
 	return a && o ? e.t("archive.duration_both", {
@@ -15061,10 +15115,10 @@ function Zp(e, t, n) {
 		months: o
 	}) : a || o;
 }
-function Qp(e, t) {
+function $p(e, t) {
 	return /^\d{4}-\d{2}-\d{2}$/.test(t) ? e.date(t) : e.date(new Date(t).toISOString().slice(0, 10));
 }
-function $p(e, t) {
+function em(e, t) {
 	let n = new Date(t);
 	return Number.isNaN(n.getTime()) ? t : new Intl.DateTimeFormat(e.language, {
 		month: "short",
@@ -15072,7 +15126,7 @@ function $p(e, t) {
 		timeZone: "UTC"
 	}).format(n);
 }
-function em(e, t) {
+function tm(e, t) {
 	let n = t.species?.snapshot;
 	if (!n) return "";
 	let r = Qi(n, e.language);
@@ -15228,9 +15282,9 @@ var Z = class extends D {
 		let e = this.l, t = this._list;
 		return t ? t.length ? T`<div class="archive">
       <section class="sp-card" aria-label=${e.t("archive.title")}><ul class="archive-list">${tt(t, (e) => e.id, (t) => {
-			let n = em(e, t), r = e.t("archive.date_range", {
-				start: $p(e, t.acquired_at ?? t.created_at),
-				end: $p(e, t.archived_at)
+			let n = tm(e, t), r = e.t("archive.date_range", {
+				start: em(e, t.acquired_at ?? t.created_at),
+				end: em(e, t.archived_at)
 			});
 			return T`<li><button type="button" class="archive-row" @click=${() => this._open(t.id)}>
           ${this._renderPhoto(t, "thumb")}
@@ -15241,7 +15295,7 @@ var Z = class extends D {
 	_renderDetail() {
 		let e = this.l, t = this._detail;
 		if (!t) return T`<p class="muted" role="status">${e.t("archive.loading")}</p>`;
-		let n = em(e, t), r = t.acquired_at ?? t.created_at, i = (t) => {
+		let n = tm(e, t), r = t.acquired_at ?? t.created_at, i = (t) => {
 			let n = `care_field.${t}`;
 			return z(n) ? e.t(n) : t;
 		}, a = t.events.reduce((e, t) => e + K(t), 0), o = [...Object.keys(Vu).map((e) => [e, t.events.filter((t) => t.kind === e).length]).filter(([, e]) => e > 0).map(([t, n]) => e.t("archive.care_count", {
@@ -15266,10 +15320,10 @@ var Z = class extends D {
         ${this._renderPhoto(t, "thumb2x")}
         <div class="row-text"><h2>${t.name}</h2>${n ? T`<span class="muted">${n}</span>` : E}${t.area_name ? T`<span class="small muted">${t.area_name}</span>` : E}</div></div>
         <dl class="facts">
-          ${t.acquired_at ? T`<dt>${e.t("archive.fact_acquired")}</dt><dd>${Qp(e, t.acquired_at)}</dd>` : E}
-          <dt>${e.t("archive.fact_added")}</dt><dd>${Qp(e, t.created_at)}</dd>
-          <dt>${e.t("archive.fact_retired")}</dt><dd>${Qp(e, t.archived_at)}</dd>
-          <dt>${e.t("archive.fact_monitored")}</dt><dd>${Zp(e, Yp(r, t.archived_at), Xp(r, t.archived_at))}</dd>
+          ${t.acquired_at ? T`<dt>${e.t("archive.fact_acquired")}</dt><dd>${$p(e, t.acquired_at)}</dd>` : E}
+          <dt>${e.t("archive.fact_added")}</dt><dd>${$p(e, t.created_at)}</dd>
+          <dt>${e.t("archive.fact_retired")}</dt><dd>${$p(e, t.archived_at)}</dd>
+          <dt>${e.t("archive.fact_monitored")}</dt><dd>${Qp(e, Xp(r, t.archived_at), Zp(r, t.archived_at))}</dd>
         </dl></section>
       <section class="sp-card" aria-labelledby="archive-care"><div class="card-h"><h3 id="archive-care">${e.t("archive.care_heading")}</h3></div>
         ${a ? T`<div class="care-filters"><div class="row" role="group" aria-label=${e.t("care.filter_label")}>${["all", "photos"].map((t) => T`<button type="button" class="fchip"
@@ -15376,7 +15430,7 @@ var Z = class extends D {
 		return T`${this._error ? T`<p class="error" role="alert">${this._error}</p>` : E}${this.plantId ? this._renderDetail() : this._renderList()}`;
 	}
 };
-Jp = Z, Jp.styles = [
+Yp = Z, Yp.styles = [
 	H,
 	up,
 	cd,
@@ -15409,7 +15463,7 @@ Jp = Z, Jp.styles = [
   `
 ], U([O({ attribute: !1 })], Z.prototype, "hass", void 0), U([O({ attribute: !1 })], Z.prototype, "l", void 0), U([O({ attribute: !1 })], Z.prototype, "plantId", void 0), U([O({ attribute: !1 })], Z.prototype, "archivedCount", void 0), U([k()], Z.prototype, "_list", void 0), U([k()], Z.prototype, "_detail", void 0), U([k()], Z.prototype, "_error", void 0), U([k()], Z.prototype, "_photos", void 0), U([k()], Z.prototype, "_photoMeta", void 0), U([k()], Z.prototype, "_dialog", void 0), U([k()], Z.prototype, "_check", void 0), U([k()], Z.prototype, "_name", void 0), U([k()], Z.prototype, "_shareSensors", void 0), U([k()], Z.prototype, "_busy", void 0), U([k()], Z.prototype, "_dialogError", void 0), U([k()], Z.prototype, "_careFilter", void 0), U([k()], Z.prototype, "_viewer", void 0), customElements.get("smart-plants-archive") || customElements.define("smart-plants-archive", Z);
 // src/views/overview.ts
-var tm, nm = "https://github.com/mikekuss/home-assistant-smart-plants/blob/main/docs/getting-started.md", rm = {
+var nm, rm = "https://github.com/mikekuss/home-assistant-smart-plants/blob/main/docs/getting-started.md", im = {
 	all: {
 		label: "overview.tile_all",
 		count: ["overview.tile_count_all_one", "overview.tile_count_all_other"],
@@ -15440,11 +15494,11 @@ var tm, nm = "https://github.com/mikekuss/home-assistant-smart-plants/blob/main/
 		icon: "mdi:calendar-check-outline",
 		tone: "var(--sp-care)"
 	}
-}, im = {
+}, am = {
 	attention: "overview.sort_attention",
 	name: "overview.sort_name",
 	area: "overview.sort_area"
-}, am = {
+}, om = {
 	attention: "mdi:alert-circle-outline",
 	name: "mdi:sort-alphabetical-ascending",
 	area: "mdi:texture-box"
@@ -15501,9 +15555,9 @@ var tm, nm = "https://github.com/mikekuss/home-assistant-smart-plants/blob/main/
 			let t = e.detail.item.value;
 			Dn.includes(t) && (this._sort = t);
 		}}>
-          <button slot="trigger" class="pill" type="button" aria-label=${e.t("overview.sort_button", { sort: e.t(im[this._sort]) })}><ha-icon aria-hidden="true" icon="mdi:sort"></ha-icon>${e.t(im[this._sort])}<ha-icon aria-hidden="true" icon="mdi:menu-down"></ha-icon></button>
+          <button slot="trigger" class="pill" type="button" aria-label=${e.t("overview.sort_button", { sort: e.t(am[this._sort]) })}><ha-icon aria-hidden="true" icon="mdi:sort"></ha-icon>${e.t(am[this._sort])}<ha-icon aria-hidden="true" icon="mdi:menu-down"></ha-icon></button>
           ${Dn.map((t) => T`<ha-dropdown-item value=${t} ?checked=${this._sort === t}>
-            ${this._sort === t ? T`<ha-icon slot="icon" icon="mdi:check"></ha-icon>` : T`<ha-icon slot="icon" .icon=${am[t]}></ha-icon>`}${e.t(im[t])}</ha-dropdown-item>`)}
+            ${this._sort === t ? T`<ha-icon slot="icon" icon="mdi:check"></ha-icon>` : T`<ha-icon slot="icon" .icon=${om[t]}></ha-icon>`}${e.t(am[t])}</ha-dropdown-item>`)}
         </ha-dropdown>
       </div>
       ${t ? this._renderSkeletonList() : this._renderResults()}
@@ -15526,7 +15580,7 @@ var tm, nm = "https://github.com/mikekuss/home-assistant-smart-plants/blob/main/
 		return T`<div class="countline"><p role="status">${e.tn(t.length, "list.count_filtered_one", "list.count_filtered_other", {
 			shown: n.length,
 			total: t.length
-		})}${r ? ` · ${e.t(rm[this._filter].label)}` : ""}</p>
+		})}${r ? ` · ${e.t(im[this._filter].label)}` : ""}</p>
         ${r || this._query ? T`<button type="button" class="text-button" @click=${() => this._clear()}>${e.t("overview.clear_filter")}</button>` : E}</div>
       ${n.length ? this._renderList(n) : this._renderNoResults()}`;
 	}
@@ -15549,7 +15603,7 @@ var tm, nm = "https://github.com/mikekuss/home-assistant-smart-plants/blob/main/
       </div></li>`)}</ul>`;
 	}
 	_renderTile(e, t) {
-		let n = rm[e];
+		let n = im[e];
 		return T`<button type="button" class="tile ${t === 0 ? "zero" : ""}" style="--tone:${n.tone}" aria-pressed=${this._filter === e ? "true" : "false"}
       @click=${() => {
 			this._filter = this._filter === e && e !== "all" ? "all" : e;
@@ -15596,15 +15650,15 @@ var tm, nm = "https://github.com/mikekuss/home-assistant-smart-plants/blob/main/
 		let e = this.l;
 		return T`<sp-empty-state icon="mdi:sprout" .heading=${e.t("overview.empty_heading")}>${e.t("overview.empty_body")}
       <button slot="actions" type="button" class="filled" ?disabled=${this.blocked} @click=${() => this._emit("add-plant")}><ha-icon aria-hidden="true" icon="mdi:plus"></ha-icon>${e.t("panel.add_plant")}</button>
-      <a slot="actions" class="text-button" href=${nm} target="_blank" rel="noopener noreferrer">${e.t("overview.how_it_works")}</a></sp-empty-state>`;
+      <a slot="actions" class="text-button" href=${rm} target="_blank" rel="noopener noreferrer">${e.t("overview.how_it_works")}</a></sp-empty-state>`;
 	}
 	_renderNoResults() {
-		let e = this.l, t = this._query.trim() ? e.t("overview.no_match_query", { query: this._query.trim() }) : e.t("overview.no_match_filter", { filter: e.t(rm[this._filter].label) });
+		let e = this.l, t = this._query.trim() ? e.t("overview.no_match_query", { query: this._query.trim() }) : e.t("overview.no_match_filter", { filter: e.t(im[this._filter].label) });
 		return T`<sp-empty-state class="no-results" compact icon="mdi:magnify-remove-outline" .heading=${e.t("overview.no_match_heading")}>${t}
       <button slot="actions" type="button" class="text-button" @click=${() => this._clear()}>${e.t("overview.show_all")}</button></sp-empty-state>`;
 	}
 };
-tm = Q, tm.styles = [
+nm = Q, nm.styles = [
 	H,
 	za,
 	o`
@@ -15733,7 +15787,7 @@ tm = Q, tm.styles = [
 	type: Boolean,
 	reflect: !0
 })], Q.prototype, "hidden", void 0), U([k()], Q.prototype, "_filter", void 0), U([k()], Q.prototype, "_sort", void 0), U([k()], Q.prototype, "_query", void 0), customElements.get("smart-plants-overview") || customElements.define("smart-plants-overview", Q);
-function om(e) {
+function sm(e) {
 	let { friendly_name: t, last_triggered: n, id: r } = e.attributes;
 	return {
 		entityId: e.entity_id,
@@ -15743,29 +15797,29 @@ function om(e) {
 		editPath: typeof r == "string" && r ? `/config/automation/edit/${encodeURIComponent(r)}` : null
 	};
 }
-function sm(e, t, n, r) {
+function cm(e, t, n, r) {
 	let i = (e, t) => Number(e.status !== "on") - Number(t.status !== "on") || e.name.localeCompare(t.name, r, { sensitivity: "base" }) || e.entityId.localeCompare(t.entityId), a = (e, t) => [...new Set(e)].flatMap((e) => {
 		let r = n[e];
-		return r && !t.has(e) ? [om(r)] : [];
+		return r && !t.has(e) ? [sm(r)] : [];
 	}).sort(i);
 	return {
 		plant: a(e, /* @__PURE__ */ new Set()),
 		allPlants: a(t, new Set(e))
 	};
 }
-function cm(e, t) {
+function lm(e, t) {
 	let n = !t && e.length > 5;
 	return {
 		shown: n ? e.slice(0, 5) : e,
 		more: n
 	};
 }
-function lm(e, t, n = Date.now()) {
+function um(e, t, n = Date.now()) {
 	let r = t.lastTriggered ? e.t("automations.last_ran", { time: tn(e, t.lastTriggered, Math.max(n, Date.parse(t.lastTriggered))) }) : e.t("automations.never_ran");
 	return t.editPath ? r : `${e.t("automations.yaml")} · ${r}`;
 }
 // src/panel.ts
-var um, dm = Object.fromEntries([
+var dm, fm = Object.fromEntries([
 	{
 		problemRole: "temperature_stress",
 		configRole: "temperature",
@@ -15886,13 +15940,13 @@ var um, dm = Object.fromEntries([
 		validate: (e, t) => Wi(e, t),
 		seed: (e) => Gi(e)
 	}
-].map((e) => [e.problemRole, e])), fm = "M12 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm0 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm0 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z", pm = "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2Z", mm = "M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2Z", hm = "M17.75 21.16L15 18.16L16.16 17L17.75 18.59L21.34 15L22.5 16.41L17.75 21.16M10 21H12.8C13.04 21.41 13.33 21.79 13.65 22.13C13.29 22.66 12.69 23 12 23C10.9 23 10 22.11 10 21M3 20V19L5 17V11C5 7.9 7.03 5.18 10 4.29V4C10 2.9 10.9 2 12 2C13.11 2 14 2.9 14 4V4.29C16.97 5.18 19 7.9 19 11V12.08L18 12L17 12.08V11C17 8.24 14.76 6 12 6C9.24 6 7 8.24 7 11V18H12C12 18.7 12.12 19.37 12.34 20H3Z", gm = "M21 3H3v6h1v12h16V9h1V3ZM5 5h14v2H5V5Zm1 4h12v10H6V9Zm3 2v2h6v-2H9Z", _m = "M4,2H6V9.17C6.83,9.5 7.42,10.25 7.42,11.17C7.42,12.09 6.83,12.84 6,13.17V22H4V13.17C3.17,12.84 2.58,12.09 2.58,11.17C2.58,10.25 3.17,9.5 4,9.17V2M16,7C19.87,7 23,10.13 23,14C23,17.87 19.87,21 16,21C12.13,21 9,17.87 9,14C9,10.13 12.13,7 16,7M16,9A5,5 0 0,0 11,14A5,5 0 0,0 16,19A5,5 0 0,0 21,14A5,5 0 0,0 16,9M15,10.5H16.5V13.75L18.5,14.94L17.75,16.17L15,14.5V10.5Z", vm = "M3 6h18v2H3V6Zm0 5h18v2H3v-2Zm0 5h18v2H3v-2Z", ym = /^\/plant\/([^/]+)(?:\/(sensors))?\/?$/, bm = /^\/notifications\/?$/, xm = /^\/timeline\/?$/, Sm = /^\/retired(?:\/([^/]+))?\/?$/, Cm = "new-note", wm = 3e4, Tm = 2500, Em = 10, Dm = 2e3, Om = 4e3, km = {
+].map((e) => [e.problemRole, e])), pm = "M12 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm0 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm0 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z", mm = "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2Z", hm = "M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2Z", gm = "M17.75 21.16L15 18.16L16.16 17L17.75 18.59L21.34 15L22.5 16.41L17.75 21.16M10 21H12.8C13.04 21.41 13.33 21.79 13.65 22.13C13.29 22.66 12.69 23 12 23C10.9 23 10 22.11 10 21M3 20V19L5 17V11C5 7.9 7.03 5.18 10 4.29V4C10 2.9 10.9 2 12 2C13.11 2 14 2.9 14 4V4.29C16.97 5.18 19 7.9 19 11V12.08L18 12L17 12.08V11C17 8.24 14.76 6 12 6C9.24 6 7 8.24 7 11V18H12C12 18.7 12.12 19.37 12.34 20H3Z", _m = "M21 3H3v6h1v12h16V9h1V3ZM5 5h14v2H5V5Zm1 4h12v10H6V9Zm3 2v2h6v-2H9Z", vm = "M4,2H6V9.17C6.83,9.5 7.42,10.25 7.42,11.17C7.42,12.09 6.83,12.84 6,13.17V22H4V13.17C3.17,12.84 2.58,12.09 2.58,11.17C2.58,10.25 3.17,9.5 4,9.17V2M16,7C19.87,7 23,10.13 23,14C23,17.87 19.87,21 16,21C12.13,21 9,17.87 9,14C9,10.13 12.13,7 16,7M16,9A5,5 0 0,0 11,14A5,5 0 0,0 16,19A5,5 0 0,0 21,14A5,5 0 0,0 16,9M15,10.5H16.5V13.75L18.5,14.94L17.75,16.17L15,14.5V10.5Z", ym = "M3 6h18v2H3V6Zm0 5h18v2H3v-2Zm0 5h18v2H3v-2Z", bm = /^\/plant\/([^/]+)(?:\/(sensors))?\/?$/, xm = /^\/notifications\/?$/, Sm = /^\/timeline\/?$/, Cm = /^\/retired(?:\/([^/]+))?\/?$/, wm = "new-note", Tm = 3e4, Em = 2500, Dm = 10, Om = 2e3, km = 4e3, Am = {
 	fertilizing: ["product", "amount"],
 	pruning: ["part"],
 	repotting: ["container", "medium"],
 	pest_control: ["pest", "product"]
 };
-async function Am(e, t, n, r, i = () => !0) {
+async function jm(e, t, n, r, i = () => !0) {
 	try {
 		return await R.uploadImage(e, t, n, r);
 	} catch (a) {
@@ -15902,26 +15956,26 @@ async function Am(e, t, n, r, i = () => !0) {
 		return await R.uploadImage(e, t, o.revision, r);
 	}
 }
-function jm(e) {
+function Mm(e) {
 	let t = -e.getTimezoneOffset();
 	return `${new Date(e.getTime() + t * 6e4).toISOString().slice(0, 19)}${t < 0 ? "-" : "+"}${String(Math.floor(Math.abs(t) / 60)).padStart(2, "0")}:${String(Math.abs(t) % 60).padStart(2, "0")}`;
 }
-var Mm = "smart_plants.history_role", Nm = "smart_plants.history_range", Pm = 3e5, Fm = 3e4, Im = 400, Lm = 2e3, Rm = 1e3, zm = (e, t) => e !== t && (e?.state !== t?.state || JSON.stringify(e?.attributes) !== JSON.stringify(t?.attributes)), Bm = (e, t) => !!e && !!t && e !== t && (e.attributes.snoozed_until ?? null) !== (t.attributes.snoozed_until ?? null);
-function Vm(e) {
+var Nm = "smart_plants.history_role", Pm = "smart_plants.history_range", Fm = 3e5, Im = 3e4, Lm = 400, Rm = 2e3, zm = 1e3, Bm = (e, t) => e !== t && (e?.state !== t?.state || JSON.stringify(e?.attributes) !== JSON.stringify(t?.attributes)), Vm = (e, t) => !!e && !!t && e !== t && (e.attributes.snoozed_until ?? null) !== (t.attributes.snoozed_until ?? null);
+function Hm(e) {
 	try {
 		return localStorage.getItem(e);
 	} catch {
 		return null;
 	}
 }
-function Hm(e, t) {
+function Um(e, t) {
 	try {
 		localStorage.setItem(e, t);
 	} catch {}
 }
 var $ = class e extends D {
 	constructor(...e) {
-		super(...e), this.narrow = !1, this._plants = [], this._loading = !0, this._error = "", this._notice = "", this._view = { kind: "list" }, this._detailSection = "overview", this._formBusy = !1, this._capabilities = null, this._updateAvailable = !1, this._blocked = !0, this._areas = [], this._entities = [], this._devices = [], this._states = {}, this._evaluations = {}, this._health = {}, this._healthError = "", this._careHistory = null, this._historyRole = ((e) => Qt(e) ? e : "moisture")(Vm(Mm)), this._historyRange = ((e) => Ln(e) ? e : "7d")(Vm(Nm)), this._history = null, this._careError = "", this._careLoadError = "", this._careDate = "", this._careNote = "", this._careKind = "watering", this._careFields = {}, this._careEditingId = null, this._registryError = "", this._areaReview = !1, this._overview = {}, this._overviewError = "", this._statusRead = !1, this._thumbnails = {}, this._photoMeta = {}, this._watering = /* @__PURE__ */ new Set(), this._edits = null, this._conflict = null, this._allSensors = !1, this._preview = null, this._provider = "manual", this._query = "", this._results = [], this._related = [], this._relatedAllPlants = [], this._relatedExpanded = /* @__PURE__ */ new Set(), this._image = null, this._imageFor = null, this._imageLoading = !1, this._imageError = null, this._dialog = null, this._archivedCount = 0, this._hasCarePhotos = !1, this._readyCount = 0, this._careFlashPending = null, this._rejected = [], this._removing = null, this._snoozeDraft = null, this._winterDraft = null, this._winterBase = null, this._winterStored = null, this._winterChanged = !1, this._winterOpen = !1, this._restEditor = null, this._taskEditor = null, this._automateTaskId = null, this._carePending = /* @__PURE__ */ new Set(), this._careTaskId = null, this._wizardStarted = !1, this._notificationsOpen = !1, this._notificationsReturn = null, this._notifications = null, this._notificationsFor = null, this._notificationsRequest = 0, this._creationNotice = "", this._creationPhoto = "", this._createdPlantId = null, this._thresholdRole = null, this._thresholdEdits = null, this._thresholdBaseline = null, this._thresholdError = "", this._thresholdSaved = {}, this._pendingThresholdSwitch = null, this._sourceRole = null, this._sourceEdits = null, this._sourceBaseline = null, this._sourceError = "", this._sourceUnavailable = null, this._sourceSaved = {}, this._pendingSourceSwitch = null, this._sourceMode = "combine", this._moistureMode = null, this._moistureSourceError = "", this._expanded = /* @__PURE__ */ new Set(), this._opened = /* @__PURE__ */ new Set(), this._settingsOpen = /* @__PURE__ */ new Set(), this._careFilter = "all", this._careFormOpen = !1, this._careLimit = Em, this._careAsk = null, this._careFlash = null, this._careInitial = "", this._careReturn = null, this._careReturnKey = "", this._careReturnSection = null, this._careSavedId = null, this._careAnnounce = "", this._carePicked = [], this._careRemoved = /* @__PURE__ */ new Set(), this._photoStatus = "", this._photoAlert = "", this._photoRetry = null, this._lowDisk = null, this._photoDrop = !1, this._formRetry = !1, this._viewer = null, this._viewerReturn = null, this._pickKey = 0, this._lowDiskEntry = null, this._notePending = null, this._savedNote = null, this._formGen = 0, this._preparing = 0, this._preparingGen = 0, this._photoSavedText = "", this._sproutEvent = null, this._sproutPhotos = /* @__PURE__ */ new Set(), this._pickQueue = Promise.resolve(), this._staged = [], this._review = null, this._cropping = null, this._cropWaiting = null, this._hoverChanged = () => this.requestUpdate(), this._allSourceSensors = !1, this._base = null, this._baseArea = "", this._imageKey = null, this._imageRequest = 0, this._thumbnailKeys = {}, this._thumbnailAborts = /* @__PURE__ */ new Map(), this._thumbnailWanted = /* @__PURE__ */ new Set(), this._thumbnailRetries = /* @__PURE__ */ new Map(), this._request = 0, this._careRequest = 0, this._historyRequest = 0, this._historyLoadedAt = 0, this._providerRequest = 0, this._context = 0, this._subscriptionGeneration = 0, this._focusReturn = null, this._registriesDue = !1, this._registryLive = !1, this._ownWriteAt = -1e400, this._relatedFor = null, this._relatedRequest = 0, this._relatedAt = -1e400, this._registryChanged = () => {
+		super(...e), this.narrow = !1, this._plants = [], this._loading = !0, this._error = "", this._notice = "", this._view = { kind: "list" }, this._detailSection = "overview", this._formBusy = !1, this._capabilities = null, this._updateAvailable = !1, this._blocked = !0, this._areas = [], this._entities = [], this._devices = [], this._states = {}, this._evaluations = {}, this._health = {}, this._healthError = "", this._careHistory = null, this._historyRole = ((e) => Qt(e) ? e : "moisture")(Hm(Nm)), this._historyRange = ((e) => Ln(e) ? e : "7d")(Hm(Pm)), this._history = null, this._careError = "", this._careLoadError = "", this._careDate = "", this._careNote = "", this._careKind = "watering", this._careFields = {}, this._careEditingId = null, this._registryError = "", this._areaReview = !1, this._overview = {}, this._overviewError = "", this._statusRead = !1, this._thumbnails = {}, this._photoMeta = {}, this._watering = /* @__PURE__ */ new Set(), this._edits = null, this._conflict = null, this._allSensors = !1, this._preview = null, this._provider = "manual", this._query = "", this._results = [], this._related = [], this._relatedAllPlants = [], this._relatedExpanded = /* @__PURE__ */ new Set(), this._image = null, this._imageFor = null, this._imageLoading = !1, this._imageError = null, this._dialog = null, this._archivedCount = 0, this._hasCarePhotos = !1, this._readyCount = 0, this._careFlashPending = null, this._timelineOrigin = null, this._timelineKept = !1, this._timelineReads = 0, this._rejected = [], this._removing = null, this._snoozeDraft = null, this._winterDraft = null, this._winterBase = null, this._winterStored = null, this._winterChanged = !1, this._winterOpen = !1, this._restEditor = null, this._taskEditor = null, this._automateTaskId = null, this._carePending = /* @__PURE__ */ new Set(), this._careTaskId = null, this._wizardStarted = !1, this._notificationsOpen = !1, this._notificationsReturn = null, this._notifications = null, this._notificationsFor = null, this._notificationsRequest = 0, this._creationNotice = "", this._creationPhoto = "", this._createdPlantId = null, this._thresholdRole = null, this._thresholdEdits = null, this._thresholdBaseline = null, this._thresholdError = "", this._thresholdSaved = {}, this._pendingThresholdSwitch = null, this._sourceRole = null, this._sourceEdits = null, this._sourceBaseline = null, this._sourceError = "", this._sourceUnavailable = null, this._sourceSaved = {}, this._pendingSourceSwitch = null, this._sourceMode = "combine", this._moistureMode = null, this._moistureSourceError = "", this._expanded = /* @__PURE__ */ new Set(), this._opened = /* @__PURE__ */ new Set(), this._settingsOpen = /* @__PURE__ */ new Set(), this._careFilter = "all", this._careFormOpen = !1, this._careLimit = Dm, this._careAsk = null, this._careFlash = null, this._careInitial = "", this._careReturn = null, this._careReturnKey = "", this._careReturnSection = null, this._careSavedId = null, this._careAnnounce = "", this._carePicked = [], this._careRemoved = /* @__PURE__ */ new Set(), this._photoStatus = "", this._photoAlert = "", this._photoRetry = null, this._lowDisk = null, this._photoDrop = !1, this._formRetry = !1, this._viewer = null, this._viewerReturn = null, this._pickKey = 0, this._lowDiskEntry = null, this._notePending = null, this._savedNote = null, this._formGen = 0, this._preparing = 0, this._preparingGen = 0, this._photoSavedText = "", this._sproutEvent = null, this._sproutPhotos = /* @__PURE__ */ new Set(), this._pickQueue = Promise.resolve(), this._staged = [], this._review = null, this._cropping = null, this._cropWaiting = null, this._hoverChanged = () => this.requestUpdate(), this._allSourceSensors = !1, this._base = null, this._baseArea = "", this._imageKey = null, this._imageRequest = 0, this._thumbnailKeys = {}, this._thumbnailAborts = /* @__PURE__ */ new Map(), this._thumbnailWanted = /* @__PURE__ */ new Set(), this._thumbnailRetries = /* @__PURE__ */ new Map(), this._request = 0, this._careRequest = 0, this._historyRequest = 0, this._historyLoadedAt = 0, this._providerRequest = 0, this._context = 0, this._subscriptionGeneration = 0, this._focusReturn = null, this._registriesDue = !1, this._registryLive = !1, this._ownWriteAt = -1e400, this._relatedFor = null, this._relatedRequest = 0, this._relatedAt = -1e400, this._registryChanged = () => {
 			this._refresh();
 		}, this._ready = () => {
 			this._thumbnailRetries.clear(), this._readyCount++, this._refresh();
@@ -15972,7 +16026,7 @@ var $ = class e extends D {
 		]) customElements.whenDefined(e).then(() => this.requestUpdate());
 		this._timer = setInterval(() => {
 			document.hidden || this._refreshQuietly();
-		}, Fm), document.addEventListener("visibilitychange", this._visible), this._hoverQuery = typeof window.matchMedia == "function" ? window.matchMedia("(hover: none)") : void 0, this._hoverQuery?.addEventListener?.("change", this._hoverChanged);
+		}, Im), document.addEventListener("visibilitychange", this._visible), this._hoverQuery = typeof window.matchMedia == "function" ? window.matchMedia("(hover: none)") : void 0, this._hoverQuery?.addEventListener?.("change", this._hoverChanged);
 	}
 	disconnectedCallback() {
 		this._context++, this._formBusy = !1, this._request++, this._providerRequest++, this._clearImage(), this._clearThumbnails(!0), this._unbind(), clearInterval(this._timer), document.removeEventListener("visibilitychange", this._visible), this._clearCareTimer(), this._resetCarePhotos(), window.clearTimeout(this._careFlashTimer), window.clearTimeout(this._planFlashTimer), window.clearTimeout(this._savedTimer), window.removeEventListener("beforeunload", this._beforeUnload), this._unloadGuard = !1, this._hoverQuery?.removeEventListener?.("change", this._hoverChanged), super.disconnectedCallback();
@@ -15984,12 +16038,12 @@ var $ = class e extends D {
 		let t = e?.states, n = this.hass?.states;
 		if (!t || !n || t === n) return;
 		let r = this._view.kind === "detail" ? `smart_plants:${this._view.plantId}:care` : null;
-		this._entities.some((e) => e.platform === "smart_plants" && (r !== null && e.unique_id.startsWith(r) && zm(t[e.entity_id], n[e.entity_id]) || e.entity_id.startsWith("binary_sensor.") && Bm(t[e.entity_id], n[e.entity_id]))) && (this._carePending.size || this._watering.size || Date.now() - this._ownWriteAt < Lm || this._scheduleCareRefresh());
+		this._entities.some((e) => e.platform === "smart_plants" && (r !== null && e.unique_id.startsWith(r) && Bm(t[e.entity_id], n[e.entity_id]) || e.entity_id.startsWith("binary_sensor.") && Vm(t[e.entity_id], n[e.entity_id]))) && (this._carePending.size || this._watering.size || Date.now() - this._ownWriteAt < Rm || this._scheduleCareRefresh());
 	}
 	_scheduleCareRefresh() {
 		this._careTimer === void 0 && (this._careTimer = setTimeout(() => {
 			this._careTimer = void 0, this.isConnected && (this._formBusy ? this._scheduleCareRefresh() : this._refresh(!1, !1));
-		}, Im));
+		}, Lm));
 	}
 	_clearCareTimer() {
 		clearTimeout(this._careTimer), this._careTimer = void 0;
@@ -16010,7 +16064,7 @@ var $ = class e extends D {
 	_scheduleRelated() {
 		this._relatedTimer === void 0 && (this._relatedTimer = setTimeout(() => {
 			this._relatedTimer = void 0, this._loadRelated();
-		}, Math.max(0, this._relatedAt + Rm - Date.now())));
+		}, Math.max(0, this._relatedAt + zm - Date.now())));
 	}
 	_loadRelated() {
 		clearTimeout(this._relatedTimer), this._relatedTimer = void 0;
@@ -16231,7 +16285,7 @@ var $ = class e extends D {
 	}
 	_applyRoute() {
 		let e = this.route?.path ?? "";
-		if (bm.test(e)) {
+		if (xm.test(e)) {
 			if (e === this._routeApplied) return;
 			this._routeApplied = e, this._view.kind !== "notifications" && this._show({
 				kind: "notifications",
@@ -16239,20 +16293,26 @@ var $ = class e extends D {
 			}, !0);
 			return;
 		}
-		if (this._routeApplied && bm.test(this._routeApplied) && this._view.kind === "notifications") {
+		if (this._routeApplied && xm.test(this._routeApplied) && this._view.kind === "notifications") {
 			this._routeApplied = null, this._leaveNotifications();
 			return;
 		}
-		if (xm.test(e)) {
+		if (Sm.test(e)) {
 			if (e === this._routeApplied) return;
-			this._routeApplied = e, this._view.kind !== "timeline" && this._show({ kind: "timeline" }, !0);
+			this._routeApplied = e;
+			let t = this._timelineOrigin;
+			if (t && this._view.kind === "detail" && this._photosUnsaved() && !window.confirm(this._l.t("care_photos.leave_confirm"))) {
+				this._navigate(this._plantPath(t.plantId), { smartPlantsTimeline: t });
+				return;
+			}
+			this._view.kind !== "timeline" && this._show({ kind: "timeline" }, !0);
 			return;
 		}
-		if (this._routeApplied && xm.test(this._routeApplied) && this._view.kind === "timeline") {
+		if (this._routeApplied && Sm.test(this._routeApplied) && this._view.kind === "timeline" && !Cm.test(e) && !bm.test(e)) {
 			this._routeApplied = null, this._show({ kind: "list" }, !0);
 			return;
 		}
-		let t = Sm.exec(e);
+		let t = Cm.exec(e);
 		if (t) {
 			if (e === this._routeApplied) return;
 			this._routeApplied = e;
@@ -16262,19 +16322,20 @@ var $ = class e extends D {
 			} catch {
 				n = null;
 			}
-			(this._view.kind !== "archive" || this._view.plantId !== n) && this._show({
+			(this._view.kind !== "archive" || this._view.plantId !== n) && (this._timelineOrigin = this._timelineMark(n), this._show({
 				kind: "archive",
 				plantId: n
-			}, !0);
+			}, !0));
 			return;
 		}
-		if (this._routeApplied && Sm.test(this._routeApplied) && this._view.kind === "archive") {
+		if (this._routeApplied && Cm.test(this._routeApplied) && this._view.kind === "archive") {
 			this._routeApplied = null, this._show({ kind: "list" }, !0);
 			return;
 		}
-		let n = ym.exec(e);
+		let n = bm.exec(e);
 		if (!n) {
-			this._routeApplied = null;
+			let e = bm.exec(this._routeApplied ?? "")?.[1];
+			this._routeApplied = null, e && this._view.kind === "detail" && encodeURIComponent(this._view.plantId) === e && this._show({ kind: "list" }, !0);
 			return;
 		}
 		if (e === this._routeApplied || this._loading || this._blocked) return;
@@ -16285,14 +16346,32 @@ var $ = class e extends D {
 		} catch {
 			return;
 		}
-		this._plantById(r) ? this._openFromOverview({
+		if (this._timelineOrigin?.plantId === r && this._view.kind === "detail" && this._view.plantId === r) return;
+		let i = this._timelineMark(r);
+		this._plantById(r) ? i ? this._showFromTimeline(i, !0) : this._openFromOverview({
 			plantId: r,
 			...n[2] ? { section: "sensors" } : {}
-		}, !0) : this._clearRoute();
+		}, !0) : this._view.kind === "timeline" ? this._show({ kind: "list" }, !0) : this._clearRoute();
+	}
+	_prefix() {
+		return this.route?.prefix || "/smart-plants";
+	}
+	_plantPath(e) {
+		return `${this._prefix()}/plant/${encodeURIComponent(e)}`;
+	}
+	_timelineMark(e) {
+		let t = history.state?.smartPlantsTimeline;
+		return e && t?.plantId === e && typeof t.eventId == "string" ? {
+			plantId: e,
+			eventId: t.eventId
+		} : null;
 	}
 	_clearRoute() {
 		let e = this.route?.path ?? "";
-		(ym.test(e) || bm.test(e) || Sm.test(e) || xm.test(e)) && (history.replaceState(null, "", this.route?.prefix || "/smart-plants"), window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: !0 } })));
+		(bm.test(e) || xm.test(e) || Cm.test(e) || Sm.test(e)) && this._replaceAddress(this._prefix());
+	}
+	_replaceAddress(e) {
+		history.replaceState(null, "", e), window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: !0 } }));
 	}
 	_plantAreaNames() {
 		return Object.fromEntries(this._plants.map((e) => {
@@ -16338,12 +16417,14 @@ var $ = class e extends D {
 			moisture: t ? Xi(t) : null
 		}, this._conflict = null, this._areaReview = !1, this._preview = null, this._results = [], this._provider = "manual", this._thresholdRole = null, this._thresholdEdits = null, this._thresholdBaseline = null, this._thresholdError = "", this._thresholdSaved = {}, this._pendingThresholdSwitch = null, this._sourceRole = null, this._sourceEdits = null, this._sourceBaseline = null, this._sourceError = "", this._sourceSaved = {}, this._pendingSourceSwitch = null, this._allSourceSensors = !1, this._sourceUnavailable = null, this._moistureSourceError = "";
 	}
-	_show(e, t = !1) {
-		let n = this._view.kind === "detail" && (e.kind !== "detail" || e.plantId !== this._view.plantId);
-		if (!t && n && this._photosUnsaved() && !window.confirm(this._l.t("care_photos.leave_confirm"))) return;
-		let r = e.kind === "timeline" || this._view.kind === "timeline", i = ym.exec(this.route?.path ?? "");
-		if (i && (e.kind !== "detail" || encodeURIComponent(e.plantId) !== i[1]) && this._clearRoute(), bm.test(this.route?.path ?? "") && e.kind !== "notifications" && this._clearRoute(), Sm.test(this.route?.path ?? "") && e.kind !== "archive" && this._clearRoute(), xm.test(this.route?.path ?? "") && e.kind !== "timeline" && this._clearRoute(), this._context++, this._closeDialog(), this._formBusy = !1, this._notificationsOpen = !1, this._notificationsReturn = null, e.kind !== "detail" && this._resetCarePhotos(), this._careFlashPending = null, this._providerRequest++, this._view = e, this._error = "", this._notice = "", this._healthError = "", this._careHistory = null, this._careError = "", this._careLoadError = "", this._forgetRelated(), this._related = [], this._relatedAllPlants = [], this._relatedExpanded = /* @__PURE__ */ new Set(), e.kind === "create" && (this._wizardStarted = !0), e.kind === "detail") {
-			this._detailSection = "overview", this._expanded = /* @__PURE__ */ new Set(), this._opened = /* @__PURE__ */ new Set(), this._settingsOpen = /* @__PURE__ */ new Set(), this._moistureMode = null, this._winterOpen = !1, this._careFilter = "all", this._careLimit = Em, this._careFormOpen = !1, this._careEditingId = null, this._careSavedId = null, this._careReturn = null, this._careReturnKey = "", this._careReturnSection = null, this._careAnnounce = "", this._careAsk?.answer(!1), window.clearTimeout(this._careFlashTimer), this._careFlash = null, this._careTaskId = null, this._careKind = "watering", this._careFields = {}, this._resetCarePhotos();
+	_show(e, t = !1, n = !1) {
+		let r = this._view.kind === "detail" && (e.kind !== "detail" || e.plantId !== this._view.plantId);
+		if (!t && r && this._photosUnsaved() && !window.confirm(this._l.t("care_photos.leave_confirm"))) return;
+		let i = e.kind === "timeline" || this._view.kind === "timeline", a = n ? "" : this.route?.path ?? "", o = bm.exec(a);
+		o && (e.kind !== "detail" || encodeURIComponent(e.plantId) !== o[1]) && this._clearRoute(), xm.test(a) && e.kind !== "notifications" && this._clearRoute(), Cm.test(a) && e.kind !== "archive" && this._clearRoute(), Sm.test(a) && e.kind !== "timeline" && this._clearRoute();
+		let s = e.kind === "timeline" && this._view.kind !== "timeline" && this._timelineKept, c = this._timelineOrigin, l = !!c && (e.kind === "detail" || e.kind === "archive" ? e.plantId === c.plantId : e.kind === "notifications" ? e.from === c.plantId : e.kind === "list" && t);
+		if (l || (this._timelineOrigin = null), this._timelineKept = e.kind === "timeline" || l && this._timelineKept, this._context++, this._closeDialog(), this._formBusy = !1, this._notificationsOpen = !1, this._notificationsReturn = null, e.kind !== "detail" && this._resetCarePhotos(), this._careFlashPending = null, this._providerRequest++, this._view = e, this._error = "", this._notice = "", this._healthError = "", this._careHistory = null, this._careError = "", this._careLoadError = "", this._forgetRelated(), this._related = [], this._relatedAllPlants = [], this._relatedExpanded = /* @__PURE__ */ new Set(), e.kind === "create" && (this._wizardStarted = !0), e.kind === "detail") {
+			this._detailSection = "overview", this._expanded = /* @__PURE__ */ new Set(), this._opened = /* @__PURE__ */ new Set(), this._settingsOpen = /* @__PURE__ */ new Set(), this._moistureMode = null, this._winterOpen = !1, this._careFilter = "all", this._careLimit = Dm, this._careFormOpen = !1, this._careEditingId = null, this._careSavedId = null, this._careReturn = null, this._careReturnKey = "", this._careReturnSection = null, this._careAnnounce = "", this._careAsk?.answer(!1), window.clearTimeout(this._careFlashTimer), this._careFlash = null, this._careTaskId = null, this._careKind = "watering", this._careFields = {}, this._resetCarePhotos();
 			let t = /* @__PURE__ */ new Date();
 			this._careDate = (/* @__PURE__ */ new Date(t.getTime() - t.getTimezoneOffset() * 6e4)).toISOString().slice(0, 16), this._careNote = "";
 			let n = this._plantById(e.plantId);
@@ -16367,11 +16448,12 @@ var $ = class e extends D {
 			}));
 		} else this._base = null, this._edits = null, this._conflict = null;
 		this._syncImage(), this._syncThumbnails(), this.updateComplete.then(() => {
-			r && this.shadowRoot?.querySelector(".panel-content")?.scrollIntoView?.({ block: "start" }), this.shadowRoot?.querySelector("h1")?.focus();
+			let t = s && this._view === e ? this.shadowRoot?.querySelector("smart-plants-timeline") : null;
+			t && c ? t.resume(c.eventId) : (t?.resume(null), i && this.shadowRoot?.querySelector(".panel-content")?.scrollIntoView?.({ block: "start" }), this.shadowRoot?.querySelector("h1")?.focus());
 		});
 	}
 	_handleMenuAction(e) {
-		e.detail.item.value === "add-plant" && this._show({ kind: "create" }), e.detail.item.value === "back-to-overview" && this._show({ kind: "list" }), e.detail.item.value === "notifications" && this._openNotificationsPage(), e.detail.item.value === "timeline" && this._openTimeline(), e.detail.item.value === "archive" && !this._formBusy && this._openArchive(null), e.detail.item.value === "snooze-all" && this._openSnoozeAll(), e.detail.item.value === "integration-options" && this._navigate("/config/integrations/integration/smart_plants"), e.detail.item.value === "documentation" && window.open(nm, "_blank", "noopener,noreferrer");
+		e.detail.item.value === "add-plant" && this._show({ kind: "create" }), e.detail.item.value === "back-to-overview" && this._show({ kind: "list" }), e.detail.item.value === "notifications" && this._openNotificationsPage(), e.detail.item.value === "timeline" && this._openTimeline(), e.detail.item.value === "archive" && !this._formBusy && this._openArchive(null), e.detail.item.value === "snooze-all" && this._openSnoozeAll(), e.detail.item.value === "integration-options" && this._navigate("/config/integrations/integration/smart_plants"), e.detail.item.value === "documentation" && window.open(rm, "_blank", "noopener,noreferrer");
 	}
 	_handlePlantAction(e, t) {
 		let n = ta(e, this._devices);
@@ -16387,28 +16469,51 @@ var $ = class e extends D {
 		}), this._navigate(`${this.route?.prefix || "/smart-plants"}/notifications`));
 	}
 	_openTimeline() {
-		this._formBusy || (this._show({ kind: "timeline" }), this._navigate(`${this.route?.prefix || "/smart-plants"}/timeline`));
+		this._formBusy || (this._timelineOrigin = null, this._show({ kind: "timeline" }), this._navigate(`${this.route?.prefix || "/smart-plants"}/timeline`));
 	}
 	_openFromTimeline(e) {
-		e.retired ? this._openArchive(e.plantId) : this._plantById(e.plantId) && (this._show({
-			kind: "detail",
-			plantId: e.plantId
-		}), this._view.kind === "detail" && this._view.plantId === e.plantId && (this._detailSection = "care", this._careFlashPending = {
+		let t = {
 			plantId: e.plantId,
 			eventId: e.eventId
-		}, this._careHistory && this._flashPending()));
+		};
+		e.retired ? (this._timelineOrigin = t, this._show({
+			kind: "archive",
+			plantId: e.plantId
+		}, !1, !0), this._navigate(`${this._prefix()}/retired/${encodeURIComponent(e.plantId)}`, { smartPlantsTimeline: t })) : this._plantById(e.plantId) && (this._showFromTimeline(t), this._navigate(this._plantPath(e.plantId), { smartPlantsTimeline: t }));
+	}
+	_showFromTimeline(e, t = !1) {
+		this._timelineOrigin = e, this._show({
+			kind: "detail",
+			plantId: e.plantId
+		}, t, !0), this._detailSection = "care", this._careFlashPending = { ...e }, this._careHistory && this._flashPending();
+	}
+	_back() {
+		let e = this._view;
+		if (!(e.kind === "detail" && this._formBusy)) {
+			if (e.kind === "notifications") this._leaveNotifications();
+			else if (this._timelineOrigin && (e.kind === "detail" || e.kind === "archive")) {
+				if (this._timelineMark(e.plantId)) {
+					history.back();
+					return;
+				}
+				this._show({ kind: "timeline" }, !1, !0), this._view.kind === "timeline" && this._replaceAddress(`${this._prefix()}/timeline`);
+			} else e.kind === "archive" && e.plantId && this._archivedCount ? this._openArchive(null, !0) : this._show({ kind: "list" });
+		}
+	}
+	_timelineChanged() {
+		this._view.kind === "timeline" && this._timelineReads++;
 	}
 	_flashPending() {
 		let e = this._careFlashPending;
-		!e || this._view.kind !== "detail" || this._view.plantId !== e.plantId ? this._careFlashPending = null : (this._careFlashPending = null, this._careHistory?.events.some((t) => t.id === e.eventId) && this._flashCare(e.eventId));
+		!e || this._view.kind !== "detail" || this._view.plantId !== e.plantId ? this._careFlashPending = null : (this._careFlashPending = null, this._careHistory?.events.some((t) => t.id === e.eventId) && this._flashCare(e.eventId, !0));
 	}
 	_openArchive(e, t = !1) {
-		this._show({
+		this._timelineOrigin = null, this._show({
 			kind: "archive",
 			plantId: e
 		});
 		let n = `${this.route?.prefix || "/smart-plants"}/retired${e ? `/${encodeURIComponent(e)}` : ""}`;
-		location.pathname !== n && (t ? (history.replaceState(null, "", n), window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: !0 } }))) : this._navigate(n));
+		location.pathname !== n && (t ? this._replaceAddress(n) : this._navigate(n));
 	}
 	_leaveNotifications() {
 		let e = this._view.kind === "notifications" ? this._view.from : null;
@@ -16425,8 +16530,8 @@ var $ = class e extends D {
 		let e = this._notificationsReturn?.isConnected ? this._notificationsReturn : this.shadowRoot?.querySelector(".panel-appbar ha-dropdown [slot=trigger]");
 		this._notificationsReturn = null, e?.focus();
 	}
-	_navigate(e) {
-		history.pushState(null, "", e), window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: !1 } }));
+	_navigate(e, t = null) {
+		history.pushState(t, "", e), window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: !1 } }));
 	}
 	_toast(e, t) {
 		this.dispatchEvent(new CustomEvent("hass-notification", {
@@ -16440,7 +16545,7 @@ var $ = class e extends D {
 		}));
 	}
 	_openFromOverview(e, t = !1) {
-		this._show({
+		this._timelineOrigin = null, this._show({
 			kind: "detail",
 			plantId: e.plantId
 		}, t), e.section && (this._detailSection = e.section);
@@ -16509,7 +16614,7 @@ var $ = class e extends D {
 		let n = this.hass, r = this._l;
 		this._setWatering(e, !0), this._error = "", this._request++;
 		try {
-			let i = await this._withRevision(e, (t) => R.addWatering(n, e, t, jm(/* @__PURE__ */ new Date()), null));
+			let i = await this._withRevision(e, (t) => R.addWatering(n, e, t, Mm(/* @__PURE__ */ new Date()), null));
 			this._adopt(i.plant), this._followQuickWrite(i.plant);
 			let a = this._overview[e];
 			a && (this._overview = {
@@ -16527,7 +16632,7 @@ var $ = class e extends D {
 		} catch (e) {
 			this._error = this._friendly(e);
 		} finally {
-			this._setWatering(e, !1), this._refresh(!1);
+			this._setWatering(e, !1), this._timelineChanged(), this._refresh(!1);
 		}
 	}
 	async _undoWatering(e, t, n) {
@@ -16548,7 +16653,7 @@ var $ = class e extends D {
 		} catch (e) {
 			this._error = this._friendly(e);
 		} finally {
-			this._refresh(!1);
+			this._timelineChanged(), this._refresh(!1);
 		}
 	}
 	async _loadCare(e, t, n) {
@@ -16606,7 +16711,7 @@ var $ = class e extends D {
 		let n = this._historyTarget(t);
 		if (!n) return;
 		let { key: r, entityId: i, role: a } = n, o = this._history?.key === r;
-		if (o && !e && Date.now() - this._historyLoadedAt < Pm) return;
+		if (o && !e && Date.now() - this._historyLoadedAt < Fm) return;
 		let s = ++this._historyRequest;
 		if (this._historyLoadedAt = Date.now(), !o || this._history?.status !== "ready") {
 			let e = this._history, t = e?.key.slice(e.key.lastIndexOf("|") + 1), n = e && !o && e.key.startsWith(`${i}|`) && t ? e.status === "ready" ? e.points.length ? {
@@ -16655,10 +16760,10 @@ var $ = class e extends D {
 			now: Date.now(),
 			onLogCare: this._blocked ? null : (e, n) => this._logCareAt(e ?? (t.role === "moisture" ? "fertilizing" : "watering"), n, e === null),
 			onRole: (e) => {
-				this._historyRole = e, Hm(Mm, e);
+				this._historyRole = e, Um(Nm, e);
 			},
 			onRange: (e) => {
-				this._historyRange = e, Hm(Nm, e);
+				this._historyRange = e, Um(Pm, e);
 			},
 			onOpen: () => {
 				this.dispatchEvent(new CustomEvent("hass-more-info", {
@@ -17063,7 +17168,7 @@ var $ = class e extends D {
 		});
 	}
 	async _uploadOne(e, t, n, r, i, a, o) {
-		let s = !1, c = typeof n == "string" ? n : Cm;
+		let s = !1, c = typeof n == "string" ? n : wm;
 		for (;;) try {
 			let s = {
 				signal: o,
@@ -17149,7 +17254,7 @@ var $ = class e extends D {
 				try {
 					let i = await this._uploadOne(e, t, d, m?.revision ?? r, n, c, u.signal);
 					if (l !== this._formGen) return b();
-					m = i.plant, h = i.event, y++, typeof d != "string" && (this._lowDiskEntry === Cm && (this._lowDiskEntry = i.event.id), this._notePending = null, this._savedNote = i.event.id, d = i.event.id), this._careHistory && (this._careHistory = {
+					m = i.plant, h = i.event, y++, typeof d != "string" && (this._lowDiskEntry === wm && (this._lowDiskEntry = i.event.id), this._notePending = null, this._savedNote = i.event.id, d = i.event.id), this._careHistory && (this._careHistory = {
 						...this._careHistory,
 						care_photos: {
 							...this._careHistory.care_photos,
@@ -17231,7 +17336,7 @@ var $ = class e extends D {
 	_sprout(e, t) {
 		window.clearTimeout(this._sproutTimer), t.length ? (this._sproutPhotos = new Set(t), this._sproutEvent = e, this._sproutTimer = window.setTimeout(() => {
 			this._sproutEvent = null, this._sproutPhotos = /* @__PURE__ */ new Set();
-		}, Tm)) : this._sproutEvent = null;
+		}, Em)) : this._sproutEvent = null;
 	}
 	async _retryPhotos() {
 		let e = this._photoRetry, t = this.hass;
@@ -17420,7 +17525,7 @@ var $ = class e extends D {
 			this._careError = this._l.t("care.error_note_text");
 			return;
 		}
-		if ((km[this._careKind] ?? []).some((e) => !A(r[e] ?? "", 120))) {
+		if ((Am[this._careKind] ?? []).some((e) => !A(r[e] ?? "", 120))) {
 			this._careError = this._l.t("care.error_details_length");
 			return;
 		}
@@ -17433,7 +17538,7 @@ var $ = class e extends D {
 			kind: g,
 			task_id: i?.task_id ?? null
 		});
-		!this._formRetry && this._lowDiskEntry === Cm && (this._lowDiskEntry = null), this._photoAlert = "", this._photoStatus = "", this._formRetry = !1, o.length && this._clearPhotoRetry();
+		!this._formRetry && this._lowDiskEntry === wm && (this._lowDiskEntry = null), this._photoAlert = "", this._photoStatus = "", this._formRetry = !1, o.length && this._clearPhotoRetry();
 		let v = this._formGen, y = () => {
 			if (v !== this._formGen) throw new DOMException("The form was closed.", "AbortError");
 		}, b = !0, x = null;
@@ -17492,7 +17597,7 @@ var $ = class e extends D {
 		try {
 			let a = null;
 			try {
-				a = await R.findPhotoNote(n, e.id, t, AbortSignal.timeout(wm));
+				a = await R.findPhotoNote(n, e.id, t, AbortSignal.timeout(Tm));
 			} catch (e) {
 				if (e instanceof I && e.code === "photo_key_conflict") {
 					this._dropPendingPick(t, this._l.t("care_photos.error_key_conflict"));
@@ -17651,25 +17756,25 @@ var $ = class e extends D {
 			(t(r) ?? t(i ? e?.querySelector(`[data-care-open="${i}"]`) : null) ?? n ?? e?.querySelector(".care-history .card-h button") ?? e?.querySelector("h1"))?.focus();
 		});
 	}
-	_flashCare(e) {
-		let t = this._careHistory?.events.find((t) => t.id === e);
-		if (t) {
+	_flashCare(e, t = !1) {
+		let n = this._careHistory?.events.find((t) => t.id === e);
+		if (n) {
 			let { events: e } = this._visibleCare();
-			e.includes(t) || (this._careFilter = "all", e = this._visibleCare().events);
-			let n = e.indexOf(t);
-			n >= this._careLimit && (this._careLimit = Math.ceil((n + 1) / Em) * Em);
+			e.includes(n) || (this._careFilter = "all", e = this._visibleCare().events);
+			let t = e.indexOf(n);
+			t >= this._careLimit && (this._careLimit = Math.ceil((t + 1) / Dm) * Dm);
 		}
 		window.clearTimeout(this._careFlashTimer), this._careFlash = e, this._careFlashTimer = window.setTimeout(() => {
 			this._careFlash = null;
-		}, Dm);
-		let n = this._context;
+		}, Om);
+		let r = this._context;
 		this.updateComplete.then(() => {
-			if (n !== this._context) return;
-			let t = [...this.shadowRoot?.querySelectorAll(".care-history li[data-event]") ?? []].find((t) => t.dataset.event === e), r = t ?? this.shadowRoot?.querySelector(".care-history .card-h button");
-			t?.scrollIntoView?.({
+			if (r !== this._context) return;
+			let n = [...this.shadowRoot?.querySelectorAll(".care-history li[data-event]") ?? []].find((t) => t.dataset.event === e), i = n ?? this.shadowRoot?.querySelector(".care-history .card-h button");
+			n?.scrollIntoView?.({
 				block: "center",
-				behavior: qa() ? "auto" : "smooth"
-			}), r?.focus({ preventScroll: !!t });
+				behavior: t || qa() ? "auto" : "smooth"
+			}), i?.focus({ preventScroll: !!n });
 		});
 	}
 	_visibleCare() {
@@ -17683,14 +17788,14 @@ var $ = class e extends D {
 	}
 	_showOlder() {
 		let e = this._careLimit;
-		this._careLimit += Em, this.updateComplete.then(() => this.shadowRoot?.querySelectorAll(".care-history li[data-event]")[e]?.focus());
+		this._careLimit += Dm, this.updateComplete.then(() => this.shadowRoot?.querySelectorAll(".care-history li[data-event]")[e]?.focus());
 	}
 	_jumpToPlan() {
 		let e = this.shadowRoot?.querySelector(".care-plan");
 		e && (e.scrollIntoView?.({
 			block: "center",
 			behavior: qa() ? "auto" : "smooth"
-		}), window.clearTimeout(this._planFlashTimer), e.classList.remove("flash"), e.offsetWidth, e.classList.add("flash"), this._planFlashTimer = window.setTimeout(() => e.classList.remove("flash"), Dm), (e.querySelector(".empty-box button:not(:disabled)") ?? e.querySelector("#care-plan-heading"))?.focus({ preventScroll: !0 }));
+		}), window.clearTimeout(this._planFlashTimer), e.classList.remove("flash"), e.offsetWidth, e.classList.add("flash"), this._planFlashTimer = window.setTimeout(() => e.classList.remove("flash"), Om), (e.querySelector(".empty-box button:not(:disabled)") ?? e.querySelector("#care-plan-heading"))?.focus({ preventScroll: !0 }));
 	}
 	_reloadCareForm() {
 		this._conflict && this._reviewConflict(), this._refresh(!1);
@@ -17737,7 +17842,7 @@ var $ = class e extends D {
         <button type="button" class="btn text sm" aria-haspopup="dialog" ?disabled=${this._blocked} @click=${() => this._openCareForm()}><ha-icon aria-hidden="true" icon="mdi:plus"></ha-icon>${t.t("detail.log_care")}</button></div>
       ${n?.events.length ? T`<div class="care-filters">
         ${l ? T`<div class="row" role="group" aria-label=${t.t("care.filter_label")}>${f.map(([e, t]) => T`<button type="button" class="fchip" aria-pressed=${c === e ? "true" : "false"} @click=${() => {
-			this._careFilter = e, this._careLimit = Em;
+			this._careFilter = e, this._careLimit = Dm;
 		}}>${t}</button>`)}</div>` : E}
         <div class="care-status"><p class="small muted" role="status">${n.summary.watering_count ? [t.tn(n.summary.watering_count, "care.watering_count_one", "care.watering_count_other"), ...n.summary.last_watered_local_date ? [t.t("care.last_watered", { date: Ic(t, n.summary.last_watered_local_date, h) })] : []].join(" · ") : t.t("care.never_watered")}</p>
           ${_ ? E : T`<button type="button" class="plan-chip" @click=${() => this._jumpToPlan()}><ha-icon aria-hidden="true" icon="mdi:calendar-check-outline"></ha-icon>${t.t("care_form.plan")}</button>`}</div>
@@ -17798,7 +17903,7 @@ var $ = class e extends D {
 		}}>${Bu.map((e) => T`<option value=${e} ?selected=${e === this._careKind}>${i(e)}</option>`)}</select></label>`}
         ${u ? T`<p class="small care-note"><ha-icon aria-hidden="true" .icon=${"mdi:check-circle-outline"}></ha-icon><span>${t.t("care_plan.form_also_marks", { name: Mc(t, u) })}</span></p>` : E}
         <label>${t.t("care.when")}<input type="datetime-local" .value=${this._careDate} @input=${(e) => this._careDate = e.target.value}></label>
-        ${[...km[this._careKind] ?? [], ...this._careKind === "note" ? ["text"] : []].map((e) => T`<label>${m(e)}<input aria-label=${m(e)} type=${e === "amount" ? "number" : "text"} maxlength=${it(e === "text" ? 1e3 : 120)} .value=${this._careFields[e] ?? ""} @input=${(t) => this._careFields = {
+        ${[...Am[this._careKind] ?? [], ...this._careKind === "note" ? ["text"] : []].map((e) => T`<label>${m(e)}<input aria-label=${m(e)} type=${e === "amount" ? "number" : "text"} maxlength=${it(e === "text" ? 1e3 : 120)} .value=${this._careFields[e] ?? ""} @input=${(t) => this._careFields = {
 			...this._careFields,
 			[e]: t.target.value
 		}}></label>`)}
@@ -17885,7 +17990,7 @@ var $ = class e extends D {
 		let e = this._l.t("notice.saved");
 		this._notice = e, window.clearTimeout(this._savedTimer), this._savedTimer = window.setTimeout(() => {
 			this._notice === e && (this._notice = "");
-		}, Om);
+		}, km);
 	}
 	async _mutate(e, t = !1, n, r = !1) {
 		if (this._formBusy || this._blocked || this._conflict && !r) return;
@@ -17908,7 +18013,7 @@ var $ = class e extends D {
 			if (i !== this._context || !this.isConnected) return;
 			this._error = this._friendly(e), e instanceof I && e.code === "revision_conflict" && await this._refresh(!1), e instanceof I && ["integration_not_loaded", "unauthorized"].includes(e.code) && (this._blocked = !0, this._clearImage());
 		} finally {
-			i === this._context && (this._formBusy = !1), t && (this._removing = null);
+			i === this._context ? this._formBusy = !1 : this._timelineChanged(), t && (this._removing = null);
 		}
 	}
 	_carePhotosSaved(e, t) {
@@ -17996,7 +18101,7 @@ var $ = class e extends D {
 			}
 		}
 		if (c && l && u) {
-			let e = dm[c];
+			let e = fm[c];
 			if (e) {
 				let n = e.seed(this._persistedRoleOverrides(e, t)), r = { ...n };
 				for (let t of e.keys) l[t] !== u[t] && (r[t] = l[t]);
@@ -18090,7 +18195,7 @@ var $ = class e extends D {
 	async _retire(e) {
 		let t = this.hass;
 		if (!t) return;
-		let n = Um(e), r = ta(e, this._devices)?.area_id ?? "", i = !1;
+		let n = Wm(e), r = ta(e, this._devices)?.area_id ?? "", i = !1;
 		if (await this._mutate(async () => {
 			await R.archive(t, e.id, e.revision), i = !0;
 		}, !0), !i) return;
@@ -18486,7 +18591,7 @@ var $ = class e extends D {
 		}
 		if (n !== this._context || !this.isConnected || this._view.kind !== "detail" || this._view.plantId !== e.id) return;
 		let i = this.hass, a = this._plantById(e.id)?.revision;
-		i && a !== void 0 && await this._mutate(() => Am(i, e.id, a, r), !1, void 0, !0);
+		i && a !== void 0 && await this._mutate(() => jm(i, e.id, a, r), !1, void 0, !0);
 	}
 	_renderPhotoRow(e) {
 		let t = this._l, n = this._formBusy || this._blocked || !!this._conflict, r = e.image ? this._imageLoading ? T`<span role="status">${t.t("photo.loading")}</span>` : this._imageError ? T`<span class="error-text" role="alert">${t.t("photo.load_failed", { error: this._imageError })}</span> <button type="button" class="btn text sm" @click=${() => {
@@ -18544,7 +18649,7 @@ var $ = class e extends D {
 		return e === "on" ? t.t("section.advanced_diagnostics_status_problem") : e === "off" ? t.t("section.advanced_diagnostics_status_ok") : e === "unavailable" ? t.t("section.advanced_diagnostics_status_unavailable") : t.t("section.advanced_diagnostics_status_not_configured");
 	}
 	_renderOtherTargets(e) {
-		let t = this._l, n = qi(e, this._entities, this._states, t).filter((e) => e.status !== "not_configured" && dm[e.role]), r = this._pendingThresholdSwitch, i = this._thresholdRole ? dm[this._thresholdRole] : null, a = i ? t.t(`problem_phrase.${i.problemRole}`) : "", o = r ? t.t(`problem_phrase.${r.spec.problemRole}`) : "";
+		let t = this._l, n = qi(e, this._entities, this._states, t).filter((e) => e.status !== "not_configured" && fm[e.role]), r = this._pendingThresholdSwitch, i = this._thresholdRole ? fm[this._thresholdRole] : null, a = i ? t.t(`problem_phrase.${i.problemRole}`) : "", o = r ? t.t(`problem_phrase.${r.spec.problemRole}`) : "";
 		return T`${this._overview[e.id]?.winter?.active ? T`<p class="notice winter-in-use" role="note">${t.t("winter.other_targets_active")}</p>` : E}
       ${r ? T`<p class="notice threshold-switch-alert" role="alert">${t.t("section.advanced_diagnostics_switch_prompt", {
 			current: a,
@@ -18556,7 +18661,7 @@ var $ = class e extends D {
 		}}>${t.t("section.advanced_diagnostics_switch_keep")}</button>
       </p>` : E}
       ${n.length ? T`<dl class="other-targets">${n.map((n) => {
-			let r = dm[n.role], i = Ki(e, n.role, this._entities, this._states, t), a = this._thresholdRole === n.role && this._thresholdEdits !== null, o = this._thresholdSaved[n.role];
+			let r = fm[n.role], i = Ki(e, n.role, this._entities, this._states, t), a = this._thresholdRole === n.role && this._thresholdEdits !== null, o = this._thresholdSaved[n.role];
 			return T`<dt>${n.label}</dt><dd>${i.length ? T`<ul class="thresholds" aria-label=${t.t("section.effective_thresholds_label", { label: n.label })}>${i.map((e) => T`<li><span class="threshold-label">${e.label}</span>: <span class="threshold-value">${e.value === null ? "—" : `${t.number(e.value)} ${e.unit}`}</span></li>`)}</ul>` : E}
           <button class="threshold-toggle btn outline sm" type="button" aria-expanded=${a ? "true" : "false"} aria-controls=${`${n.role}-editor`} ?disabled=${this._formBusy || this._blocked || !!this._conflict} @click=${() => this._toggleThresholdEdit(r, e)}>${a ? t.t("section.advanced_diagnostics_cancel_edit") : t.t("section.advanced_diagnostics_edit_thresholds")}</button>${a ? this._renderThresholdEditor(r, e) : E}${o && !a ? T`<p class="notice" role="status">${o}</p>` : E}</dd>`;
 		})}</dl>` : T`<p>${t.t("other_targets.none")}</p>`}
@@ -19398,7 +19503,7 @@ var $ = class e extends D {
       </div></div>`;
 	}
 	_renderAutomations(e) {
-		let t = this._l, n = sm(this._related, this._relatedAllPlants, this._states, t.language), r = e ? `/config/automation/edit/new?add_automation_element=trigger&target_device_id=${encodeURIComponent(e.id)}` : "", i = e ? `/config/devices/device/${encodeURIComponent(e.id)}` : "", a = e ? T`<div class="row"><a class="btn outline sm" href=${i} @click=${(e) => this._internalLink(e, i)}><ha-icon aria-hidden="true" icon="mdi:devices"></ha-icon>${t.t("automations.open_device")}</a>
+		let t = this._l, n = cm(this._related, this._relatedAllPlants, this._states, t.language), r = e ? `/config/automation/edit/new?add_automation_element=trigger&target_device_id=${encodeURIComponent(e.id)}` : "", i = e ? `/config/devices/device/${encodeURIComponent(e.id)}` : "", a = e ? T`<div class="row"><a class="btn outline sm" href=${i} @click=${(e) => this._internalLink(e, i)}><ha-icon aria-hidden="true" icon="mdi:devices"></ha-icon>${t.t("automations.open_device")}</a>
       <a class="btn outline sm" href=${r} @click=${(e) => this._internalLink(e, r)}><ha-icon aria-hidden="true" icon="mdi:plus"></ha-icon>${t.t("automations.create")}</a></div>` : E, o = n.plant.length > 0 || n.allPlants.length > 0, s = e ? T`<div class="row"><button type="button" class="btn text sm" @click=${(e) => this._openNotifications(e.currentTarget)}><ha-icon aria-hidden="true" icon="mdi:bell-outline"></ha-icon>${t.t("automations.notifications")}</button></div>` : E;
 		return T`<section class="sp-card" aria-labelledby="automations-heading"><div class="card-h"><h3 id="automations-heading">${t.t("automations.heading")}</h3></div>
       ${o ? T`${this._renderAutomationGroup("plant", n.plant)}${this._renderAutomationGroup("allPlants", n.allPlants)}
@@ -19406,14 +19511,14 @@ var $ = class e extends D {
 	}
 	_renderAutomationGroup(e, t) {
 		if (!t.length) return E;
-		let n = this._l, { shown: r, more: i } = cm(t, this._relatedExpanded.has(e)), a = e === "plant" ? "automations-plant" : "automations-all-plants";
+		let n = this._l, { shown: r, more: i } = lm(t, this._relatedExpanded.has(e)), a = e === "plant" ? "automations-plant" : "automations-all-plants";
 		return T`${e === "allPlants" ? T`<h4 class="rel-group" id="automations-all-plants-heading">${n.t("automations.all_plants")}</h4>` : E}
       <ul class="list rel" id=${a} tabindex="-1" aria-labelledby=${e === "plant" ? "automations-heading" : "automations-all-plants-heading"}>${r.map((e) => this._renderAutomationRow(e))}</ul>
       ${i ? T`<div class="rel-more"><button type="button" class="btn text sm" @click=${() => this._showAllAutomations(e, a)}>${n.t("automations.show_all", { count: t.length })}</button></div>` : E}`;
 	}
 	_renderAutomationRow(e) {
 		let t = this._l, n = e.editPath, r = (this._notifications ?? []).some((t) => t.entityId === e.entityId), i = e.status === "on" ? "tonal" : e.status === "unavailable" ? "tone-bad" : "", a = e.status === "off" ? T`<span class="cchip tone-later">${t.t("automations.off")}</span>` : e.status === "unavailable" ? T`<span class="cchip tone-overdue"><ha-icon aria-hidden="true" icon="mdi:alert-circle-outline"></ha-icon>${t.t("automations.unavailable")}</span>` : E, o = T`<span class="ic ${i}" aria-hidden="true"><ha-icon icon=${r ? "mdi:bell-outline" : "mdi:robot"}></ha-icon></span>
-      <span class="li-main"><span class="li-title">${e.name}</span><span class="li-sub">${r ? T`<span class="rel-kind">${t.t("automations.notification")}</span> · ` : E}${lm(t, e)}</span></span>
+      <span class="li-main"><span class="li-title">${e.name}</span><span class="li-sub">${r ? T`<span class="rel-kind">${t.t("automations.notification")}</span> · ` : E}${um(t, e)}</span></span>
       <span class="rel-end">${a}${n ? T`<ha-icon aria-hidden="true" icon="mdi:chevron-right"></ha-icon>` : E}</span>`;
 		return T`<li>${n ? T`<a class="li" href=${n} @click=${(e) => this._internalLink(e, n)}>${o}</a>` : T`<div class="li">${o}</div>`}</li>`;
 	}
@@ -19568,7 +19673,7 @@ var $ = class e extends D {
 		if (d(o ? u : n ? c.t("created.photo_skipped") : ""), this._refresh(!1), o && i) {
 			try {
 				if (await Vf(n, c), !this.isConnected || this.hass?.connection !== i.connection || this._blocked) return;
-				let e = await Am(i, t.id, t.revision, n, (e) => e.image === null);
+				let e = await jm(i, t.id, t.revision, n, (e) => e.image === null);
 				if (!this.isConnected || this.hass?.connection !== i.connection) return;
 				this._base?.id === t.id && this._base.revision < e.revision && !this._formBusy && this._photoUploaded(this._base, e), this._createdPlantId === t.id && d(c.t("created.photo_uploaded"));
 			} catch (e) {
@@ -19584,7 +19689,7 @@ var $ = class e extends D {
 		window.location.reload();
 	}
 	_renderSidebarButton() {
-		return af("ha-menu-button") ? T`<ha-menu-button slot="navigationIcon" .hass=${this.hass} .narrow=${this.narrow}></ha-menu-button>` : !this.narrow && this.hass?.dockedSidebar !== "always_hidden" ? E : T`<ha-icon-button slot="navigationIcon" class="sidebar-toggle" .label=${this.hass?.localize?.("ui.sidebar.sidebar_toggle") || this._l.t("panel.sidebar")} .path=${vm} @click=${() => this.dispatchEvent(new CustomEvent("hass-toggle-menu", {
+		return af("ha-menu-button") ? T`<ha-menu-button slot="navigationIcon" .hass=${this.hass} .narrow=${this.narrow}></ha-menu-button>` : !this.narrow && this.hass?.dockedSidebar !== "always_hidden" ? E : T`<ha-icon-button slot="navigationIcon" class="sidebar-toggle" .label=${this.hass?.localize?.("ui.sidebar.sidebar_toggle") || this._l.t("panel.sidebar")} .path=${ym} @click=${() => this.dispatchEvent(new CustomEvent("hass-toggle-menu", {
 			bubbles: !0,
 			composed: !0
 		}))}></ha-icon-button>`;
@@ -19592,24 +19697,25 @@ var $ = class e extends D {
 	render() {
 		let e = this._l;
 		if (this.hass?.user?.is_admin === !1) return T`<main><div class="panel-content"><p role="alert">${e.t("panel.admin_required")}</p></div></main>`;
-		let t = this.hass?.localize?.("ui.common.menu") || e.t("panel.menu"), n = this._view.kind === "detail" ? this._plantById(this._view.plantId) : void 0, r = this._notificationCount(), i = T`<ha-dropdown-item value="notifications">${e.t("overview.menu_notifications")}<ha-icon slot="icon" icon="mdi:bell-outline"></ha-icon>${r ? T`<span slot="details" class="menu-count">${r}</span>` : E}</ha-dropdown-item>`, a = r && this._view.kind !== "create" && this._view.kind !== "notifications" ? T`<ha-icon-button slot="actionItems" class="header-bell" .label=${e.tn(r, "panel.bell_one", "panel.bell_other")} .path=${hm}
-      @click=${() => this._openNotificationsPage()}></ha-icon-button>` : E, o = this._hasCarePhotos && this._view.kind === "list" ? T`<ha-icon-button slot="actionItems" class="header-timeline" .label=${e.t("timeline.title")} .path=${_m}
-      @click=${() => this._openTimeline()}></ha-icon-button>` : E, s = this._archivedCount && this._view.kind === "list" ? T`<ha-icon-button slot="actionItems" class="header-archive" .label=${e.t("archive.menu")} .path=${gm}
+		let t = this.hass?.localize?.("ui.common.menu") || e.t("panel.menu"), n = this._view.kind === "detail" ? this._plantById(this._view.plantId) : void 0, r = this._notificationCount(), i = T`<ha-dropdown-item value="notifications">${e.t("overview.menu_notifications")}<ha-icon slot="icon" icon="mdi:bell-outline"></ha-icon>${r ? T`<span slot="details" class="menu-count">${r}</span>` : E}</ha-dropdown-item>`, a = r && this._view.kind !== "create" && this._view.kind !== "notifications" ? T`<ha-icon-button slot="actionItems" class="header-bell" .label=${e.tn(r, "panel.bell_one", "panel.bell_other")} .path=${gm}
+      @click=${() => this._openNotificationsPage()}></ha-icon-button>` : E, o = this._hasCarePhotos && this._view.kind === "list" ? T`<ha-icon-button slot="actionItems" class="header-timeline" .label=${e.t("timeline.title")} .path=${vm}
+      @click=${() => this._openTimeline()}></ha-icon-button>` : E, s = this._archivedCount && this._view.kind === "list" ? T`<ha-icon-button slot="actionItems" class="header-archive" .label=${e.t("archive.menu")} .path=${_m}
       @click=${() => {
 			this._formBusy || this._openArchive(null);
 		}}></ha-icon-button>` : E;
 		return T`<main><ha-top-app-bar-fixed class="panel-appbar" .narrow=${this.narrow}>
-       ${this._view.kind === "detail" ? T`<ha-icon-button slot="navigationIcon" class="back" .label=${e.t("detail.back")} .path=${mm} @click=${() => {
-			this._formBusy || this._show({ kind: "list" });
-		}}></ha-icon-button>` : this._view.kind === "notifications" ? T`<ha-icon-button slot="navigationIcon" class="back" .label=${e.t("detail.back")} .path=${mm} @click=${() => this._leaveNotifications()}></ha-icon-button>` : this._view.kind === "timeline" ? T`<ha-icon-button slot="navigationIcon" class="back" .label=${e.t("detail.back")} .path=${mm} @click=${() => this._show({ kind: "list" })}></ha-icon-button>` : this._view.kind === "archive" ? T`<ha-icon-button slot="navigationIcon" class="back" .label=${e.t("detail.back")} .path=${mm} @click=${() => {
-			this._view.kind === "archive" && this._view.plantId && this._archivedCount ? this._openArchive(null, !0) : this._show({ kind: "list" });
-		}}></ha-icon-button>` : this._renderSidebarButton()}
+       ${[
+			"detail",
+			"notifications",
+			"timeline",
+			"archive"
+		].includes(this._view.kind) ? T`<ha-icon-button slot="navigationIcon" class="back" .label=${e.t("detail.back")} .path=${hm} @click=${() => this._back()}></ha-icon-button>` : this._renderSidebarButton()}
        <h1 slot="title" class="page-title" tabindex="-1">${n ? n.name : this._view.kind === "notifications" ? e.t("notifications.title") : this._view.kind === "archive" ? e.t("archive.title") : this._view.kind === "timeline" ? e.t("timeline.title") : "Smart Plants"}</h1>
        ${o}${s}${a}
        <ha-dropdown slot="actionItems" @wa-select=${this._handleMenuAction}>
-         <ha-icon-button slot="trigger" .label=${t} .path=${fm}></ha-icon-button>
+         <ha-icon-button slot="trigger" .label=${t} .path=${pm}></ha-icon-button>
          ${this._view.kind !== "list" && this._view.kind !== "detail" ? T`<ha-dropdown-item value="back-to-overview" ?disabled=${this._formBusy}>${e.t("panel.back_to_overview")}</ha-dropdown-item>` : E}
-         <ha-dropdown-item value="add-plant" ?disabled=${this._blocked}>${e.t("panel.add_plant")}<ha-svg-icon slot="icon" .path=${pm}></ha-svg-icon></ha-dropdown-item>
+         <ha-dropdown-item value="add-plant" ?disabled=${this._blocked}>${e.t("panel.add_plant")}<ha-svg-icon slot="icon" .path=${mm}></ha-svg-icon></ha-dropdown-item>
          ${this._view.kind === "list" || this._view.kind === "detail" ? T`<wa-divider role="separator"></wa-divider>${i}` : E}
          ${this._view.kind === "list" ? T`<ha-dropdown-item value="timeline">${e.t("timeline.title")}<ha-icon slot="icon" icon="mdi:timeline-clock-outline"></ha-icon></ha-dropdown-item>` : E}
          ${this._view.kind === "list" && this._archivedCount ? T`<ha-dropdown-item value="archive">${e.t("archive.menu")}<ha-icon slot="icon" icon="mdi:archive-outline"></ha-icon><span slot="details" class="menu-count">${this._archivedCount}</span></ha-dropdown-item>` : E}
@@ -19632,7 +19738,7 @@ var $ = class e extends D {
       ${this._view.kind === "detail" ? this._renderDetail(this._view.plantId) : E}
       ${this._view.kind === "notifications" ? T`<smart-plants-notifications-page .hass=${this.hass} .l=${e} .plants=${this._plants} .devices=${this._devices} .states=${this._states} .found=${this._notifications}
         @notifications-add=${(e) => this._openNotifications(e.detail.trigger)}></smart-plants-notifications-page>` : E}
-      ${this._view.kind === "timeline" && (!this._loading || this._plants.length) ? T`<smart-plants-timeline .hass=${this.hass} .l=${e} .plants=${this._plants} .photoMeta=${this._photoMeta} .archivedCount=${this._archivedCount} .refresh=${this._readyCount}
+      ${this._view.kind === "timeline" && (!this._loading || this._plants.length) || this._view.kind !== "timeline" && this._timelineKept ? T`<smart-plants-timeline ?hidden=${this._view.kind !== "timeline"} .hass=${this.hass} .l=${e} .plants=${this._plants} .photoMeta=${this._photoMeta} .archivedCount=${this._archivedCount} .refresh=${this._readyCount + this._timelineReads}
         @timeline-open-plant=${(e) => this._openFromTimeline(e.detail)}></smart-plants-timeline>` : E}
       ${this._view.kind === "archive" ? T`<smart-plants-archive .hass=${this.hass} .l=${e} .plantId=${this._view.plantId} .archivedCount=${this._archivedCount}
         @archive-open=${(e) => this._openArchive(e.detail.plantId, e.detail.replace ?? !1)}
@@ -19648,7 +19754,7 @@ var $ = class e extends D {
         <p role="status" aria-live="polite">${this._formBusy ? e.t("panel.busy") : ""}</p></div></ha-top-app-bar-fixed></main>`;
 	}
 };
-um = $, um.styles = [
+dm = $, dm.styles = [
 	H,
 	za,
 	up,
@@ -19656,11 +19762,11 @@ um = $, um.styles = [
 	Sf,
 	Bs,
 	ld
-], um.bundleVersion = Yf(import.meta.url), U([O({ attribute: !1 })], $.prototype, "hass", void 0), U([O({ attribute: !1 })], $.prototype, "panel", void 0), U([O({
+], dm.bundleVersion = Yf(import.meta.url), U([O({ attribute: !1 })], $.prototype, "hass", void 0), U([O({ attribute: !1 })], $.prototype, "panel", void 0), U([O({
 	type: Boolean,
 	reflect: !0
-})], $.prototype, "narrow", void 0), U([O({ attribute: !1 })], $.prototype, "route", void 0), U([k()], $.prototype, "_plants", void 0), U([k()], $.prototype, "_loading", void 0), U([k()], $.prototype, "_error", void 0), U([k()], $.prototype, "_notice", void 0), U([k()], $.prototype, "_view", void 0), U([k()], $.prototype, "_detailSection", void 0), U([k()], $.prototype, "_formBusy", void 0), U([k()], $.prototype, "_capabilities", void 0), U([k()], $.prototype, "_updateAvailable", void 0), U([k()], $.prototype, "_blocked", void 0), U([k()], $.prototype, "_areas", void 0), U([k()], $.prototype, "_entities", void 0), U([k()], $.prototype, "_devices", void 0), U([k()], $.prototype, "_states", void 0), U([k()], $.prototype, "_evaluations", void 0), U([k()], $.prototype, "_health", void 0), U([k()], $.prototype, "_healthError", void 0), U([k()], $.prototype, "_careHistory", void 0), U([k()], $.prototype, "_historyRole", void 0), U([k()], $.prototype, "_historyRange", void 0), U([k()], $.prototype, "_history", void 0), U([k()], $.prototype, "_careError", void 0), U([k()], $.prototype, "_careLoadError", void 0), U([k()], $.prototype, "_careDate", void 0), U([k()], $.prototype, "_careNote", void 0), U([k()], $.prototype, "_careKind", void 0), U([k()], $.prototype, "_careFields", void 0), U([k()], $.prototype, "_careEditingId", void 0), U([k()], $.prototype, "_registryError", void 0), U([k()], $.prototype, "_areaReview", void 0), U([k()], $.prototype, "_overview", void 0), U([k()], $.prototype, "_overviewError", void 0), U([k()], $.prototype, "_statusRead", void 0), U([k()], $.prototype, "_thumbnails", void 0), U([k()], $.prototype, "_photoMeta", void 0), U([k()], $.prototype, "_watering", void 0), U([k()], $.prototype, "_edits", void 0), U([k()], $.prototype, "_conflict", void 0), U([k()], $.prototype, "_allSensors", void 0), U([k()], $.prototype, "_preview", void 0), U([k()], $.prototype, "_provider", void 0), U([k()], $.prototype, "_query", void 0), U([k()], $.prototype, "_results", void 0), U([k()], $.prototype, "_related", void 0), U([k()], $.prototype, "_relatedAllPlants", void 0), U([k()], $.prototype, "_relatedExpanded", void 0), U([k()], $.prototype, "_image", void 0), U([k()], $.prototype, "_imageLoading", void 0), U([k()], $.prototype, "_imageError", void 0), U([k()], $.prototype, "_dialog", void 0), U([k()], $.prototype, "_archivedCount", void 0), U([k()], $.prototype, "_hasCarePhotos", void 0), U([k()], $.prototype, "_readyCount", void 0), U([k()], $.prototype, "_rejected", void 0), U([k()], $.prototype, "_snoozeDraft", void 0), U([k()], $.prototype, "_winterDraft", void 0), U([k()], $.prototype, "_winterChanged", void 0), U([k()], $.prototype, "_winterOpen", void 0), U([k()], $.prototype, "_restEditor", void 0), U([k()], $.prototype, "_taskEditor", void 0), U([k()], $.prototype, "_automateTaskId", void 0), U([k()], $.prototype, "_carePending", void 0), U([k()], $.prototype, "_careTaskId", void 0), U([k()], $.prototype, "_wizardStarted", void 0), U([k()], $.prototype, "_notificationsOpen", void 0), U([k()], $.prototype, "_notifications", void 0), U([k()], $.prototype, "_creationNotice", void 0), U([k()], $.prototype, "_creationPhoto", void 0), U([k()], $.prototype, "_createdPlantId", void 0), U([k()], $.prototype, "_thresholdRole", void 0), U([k()], $.prototype, "_thresholdEdits", void 0), U([k()], $.prototype, "_thresholdBaseline", void 0), U([k()], $.prototype, "_thresholdError", void 0), U([k()], $.prototype, "_thresholdSaved", void 0), U([k()], $.prototype, "_pendingThresholdSwitch", void 0), U([k()], $.prototype, "_sourceRole", void 0), U([k()], $.prototype, "_sourceEdits", void 0), U([k()], $.prototype, "_sourceBaseline", void 0), U([k()], $.prototype, "_sourceError", void 0), U([k()], $.prototype, "_sourceUnavailable", void 0), U([k()], $.prototype, "_sourceSaved", void 0), U([k()], $.prototype, "_pendingSourceSwitch", void 0), U([k()], $.prototype, "_sourceMode", void 0), U([k()], $.prototype, "_moistureMode", void 0), U([k()], $.prototype, "_moistureSourceError", void 0), U([k()], $.prototype, "_expanded", void 0), U([k()], $.prototype, "_opened", void 0), U([k()], $.prototype, "_settingsOpen", void 0), U([k()], $.prototype, "_careFilter", void 0), U([k()], $.prototype, "_careFormOpen", void 0), U([k()], $.prototype, "_careLimit", void 0), U([k()], $.prototype, "_careAsk", void 0), U([k()], $.prototype, "_careFlash", void 0), U([k()], $.prototype, "_careSavedId", void 0), U([k()], $.prototype, "_careAnnounce", void 0), U([k()], $.prototype, "_carePicked", void 0), U([k()], $.prototype, "_careRemoved", void 0), U([k()], $.prototype, "_photoStatus", void 0), U([k()], $.prototype, "_photoAlert", void 0), U([k()], $.prototype, "_photoRetry", void 0), U([k()], $.prototype, "_lowDisk", void 0), U([k()], $.prototype, "_photoDrop", void 0), U([k()], $.prototype, "_formRetry", void 0), U([k()], $.prototype, "_viewer", void 0), U([k()], $.prototype, "_notePending", void 0), U([k()], $.prototype, "_preparing", void 0), U([k()], $.prototype, "_sproutEvent", void 0), U([k()], $.prototype, "_staged", void 0), U([k()], $.prototype, "_review", void 0), U([k()], $.prototype, "_cropping", void 0), U([k()], $.prototype, "_cropWaiting", void 0), U([k()], $.prototype, "_allSourceSensors", void 0);
-function Um(e) {
+})], $.prototype, "narrow", void 0), U([O({ attribute: !1 })], $.prototype, "route", void 0), U([k()], $.prototype, "_plants", void 0), U([k()], $.prototype, "_loading", void 0), U([k()], $.prototype, "_error", void 0), U([k()], $.prototype, "_notice", void 0), U([k()], $.prototype, "_view", void 0), U([k()], $.prototype, "_detailSection", void 0), U([k()], $.prototype, "_formBusy", void 0), U([k()], $.prototype, "_capabilities", void 0), U([k()], $.prototype, "_updateAvailable", void 0), U([k()], $.prototype, "_blocked", void 0), U([k()], $.prototype, "_areas", void 0), U([k()], $.prototype, "_entities", void 0), U([k()], $.prototype, "_devices", void 0), U([k()], $.prototype, "_states", void 0), U([k()], $.prototype, "_evaluations", void 0), U([k()], $.prototype, "_health", void 0), U([k()], $.prototype, "_healthError", void 0), U([k()], $.prototype, "_careHistory", void 0), U([k()], $.prototype, "_historyRole", void 0), U([k()], $.prototype, "_historyRange", void 0), U([k()], $.prototype, "_history", void 0), U([k()], $.prototype, "_careError", void 0), U([k()], $.prototype, "_careLoadError", void 0), U([k()], $.prototype, "_careDate", void 0), U([k()], $.prototype, "_careNote", void 0), U([k()], $.prototype, "_careKind", void 0), U([k()], $.prototype, "_careFields", void 0), U([k()], $.prototype, "_careEditingId", void 0), U([k()], $.prototype, "_registryError", void 0), U([k()], $.prototype, "_areaReview", void 0), U([k()], $.prototype, "_overview", void 0), U([k()], $.prototype, "_overviewError", void 0), U([k()], $.prototype, "_statusRead", void 0), U([k()], $.prototype, "_thumbnails", void 0), U([k()], $.prototype, "_photoMeta", void 0), U([k()], $.prototype, "_watering", void 0), U([k()], $.prototype, "_edits", void 0), U([k()], $.prototype, "_conflict", void 0), U([k()], $.prototype, "_allSensors", void 0), U([k()], $.prototype, "_preview", void 0), U([k()], $.prototype, "_provider", void 0), U([k()], $.prototype, "_query", void 0), U([k()], $.prototype, "_results", void 0), U([k()], $.prototype, "_related", void 0), U([k()], $.prototype, "_relatedAllPlants", void 0), U([k()], $.prototype, "_relatedExpanded", void 0), U([k()], $.prototype, "_image", void 0), U([k()], $.prototype, "_imageLoading", void 0), U([k()], $.prototype, "_imageError", void 0), U([k()], $.prototype, "_dialog", void 0), U([k()], $.prototype, "_archivedCount", void 0), U([k()], $.prototype, "_hasCarePhotos", void 0), U([k()], $.prototype, "_readyCount", void 0), U([k()], $.prototype, "_timelineReads", void 0), U([k()], $.prototype, "_rejected", void 0), U([k()], $.prototype, "_snoozeDraft", void 0), U([k()], $.prototype, "_winterDraft", void 0), U([k()], $.prototype, "_winterChanged", void 0), U([k()], $.prototype, "_winterOpen", void 0), U([k()], $.prototype, "_restEditor", void 0), U([k()], $.prototype, "_taskEditor", void 0), U([k()], $.prototype, "_automateTaskId", void 0), U([k()], $.prototype, "_carePending", void 0), U([k()], $.prototype, "_careTaskId", void 0), U([k()], $.prototype, "_wizardStarted", void 0), U([k()], $.prototype, "_notificationsOpen", void 0), U([k()], $.prototype, "_notifications", void 0), U([k()], $.prototype, "_creationNotice", void 0), U([k()], $.prototype, "_creationPhoto", void 0), U([k()], $.prototype, "_createdPlantId", void 0), U([k()], $.prototype, "_thresholdRole", void 0), U([k()], $.prototype, "_thresholdEdits", void 0), U([k()], $.prototype, "_thresholdBaseline", void 0), U([k()], $.prototype, "_thresholdError", void 0), U([k()], $.prototype, "_thresholdSaved", void 0), U([k()], $.prototype, "_pendingThresholdSwitch", void 0), U([k()], $.prototype, "_sourceRole", void 0), U([k()], $.prototype, "_sourceEdits", void 0), U([k()], $.prototype, "_sourceBaseline", void 0), U([k()], $.prototype, "_sourceError", void 0), U([k()], $.prototype, "_sourceUnavailable", void 0), U([k()], $.prototype, "_sourceSaved", void 0), U([k()], $.prototype, "_pendingSourceSwitch", void 0), U([k()], $.prototype, "_sourceMode", void 0), U([k()], $.prototype, "_moistureMode", void 0), U([k()], $.prototype, "_moistureSourceError", void 0), U([k()], $.prototype, "_expanded", void 0), U([k()], $.prototype, "_opened", void 0), U([k()], $.prototype, "_settingsOpen", void 0), U([k()], $.prototype, "_careFilter", void 0), U([k()], $.prototype, "_careFormOpen", void 0), U([k()], $.prototype, "_careLimit", void 0), U([k()], $.prototype, "_careAsk", void 0), U([k()], $.prototype, "_careFlash", void 0), U([k()], $.prototype, "_careSavedId", void 0), U([k()], $.prototype, "_careAnnounce", void 0), U([k()], $.prototype, "_carePicked", void 0), U([k()], $.prototype, "_careRemoved", void 0), U([k()], $.prototype, "_photoStatus", void 0), U([k()], $.prototype, "_photoAlert", void 0), U([k()], $.prototype, "_photoRetry", void 0), U([k()], $.prototype, "_lowDisk", void 0), U([k()], $.prototype, "_photoDrop", void 0), U([k()], $.prototype, "_formRetry", void 0), U([k()], $.prototype, "_viewer", void 0), U([k()], $.prototype, "_notePending", void 0), U([k()], $.prototype, "_preparing", void 0), U([k()], $.prototype, "_sproutEvent", void 0), U([k()], $.prototype, "_staged", void 0), U([k()], $.prototype, "_review", void 0), U([k()], $.prototype, "_cropping", void 0), U([k()], $.prototype, "_cropWaiting", void 0), U([k()], $.prototype, "_allSourceSensors", void 0);
+function Wm(e) {
 	let t = e.roles ?? {};
 	return Zt.flatMap((e) => {
 		let n = t[e], r = Array.isArray(n?.sources) ? n.sources : [], i = (typeof n?.primary_entity_id == "string" ? n.primary_entity_id : null) ?? (typeof r[0]?.entity_id == "string" ? r[0].entity_id : null);
@@ -19671,4 +19777,4 @@ function Um(e) {
 	});
 }
 customElements.get("smart-plants-panel") || customElements.define("smart-plants-panel", $);
-export { $ as SmartPlantsPanel, Um as retiredSensors };
+export { $ as SmartPlantsPanel, Wm as retiredSensors };
