@@ -188,6 +188,8 @@ interface Conflict { before: PlantRecord; after: PlantRecord; changes: string[] 
 // A note that is created together with its first photo.
 interface PhotoNote { occurredAt: string; text: string }
 const NEW_NOTE = "new-note";
+// A stored time as the care form's time field shows it: local, to the minute.
+const dateTimeInput = (stored: string): string => { const when = new Date(stored); return new Date(when.getTime() - when.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
 // How long Discard waits for the server to say whether a note was stored.
 const DISCARD_LOOKUP_MS = 30_000;
 // How long the thumbnails of an entry just saved with photos may sprout in:
@@ -1251,8 +1253,7 @@ export class SmartPlantsPanel extends LitElement {
   }
   private _editCare(event: CareEvent): void {
     this._careEditingId = event.id; this._careKind = event.kind; this._careNote = typeof event.payload.note === "string" ? event.payload.note : "";
-    const occurred = new Date(event.occurred_at);
-    this._careDate = new Date(occurred.getTime() - occurred.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    this._careDate = dateTimeInput(event.occurred_at);
     const p = event.payload;
     this._careFields = Object.fromEntries(Object.entries(p).map(([key, value]) => [key, value === null || value === undefined ? "" : String(value)]));
     this._careError = ""; this._formGen++;
@@ -1912,7 +1913,9 @@ export class SmartPlantsPanel extends LitElement {
     if ((CARE_DETAIL_FIELDS[this._careKind] ?? []).some(key => !withinChars(fields[key] ?? "", 120))) { this._careError = this._l.t("care.error_details_length"); return; }
     const offset = -date.getTimezoneOffset();
     const suffix = `${offset < 0 ? "-" : "+"}${String(Math.floor(Math.abs(offset) / 60)).padStart(2, "0")}:${String(Math.abs(offset) % 60).padStart(2, "0")}`;
-    const occurredAt = `${this._careDate}:00${suffix}`; const hass = this.hass; this._careError = "";
+    // An entry whose time field wasn't edited keeps its stored time, with its
+    // seconds and time zone.
+    const occurredAt = edited && this._careDate === dateTimeInput(edited.occurred_at) ? edited.occurred_at : `${this._careDate}:00${suffix}`; const hass = this.hass; this._careError = "";
     const taskId = this._careTaskId; const kind = this._careKind;
     const title = taskId ? this._eventTitle(plant, { kind: "task", task_id: taskId }) : this._eventTitle(plant, { kind, task_id: edited?.task_id ?? null });
     // "Upload anyway" for a note that couldn't be created holds for its
