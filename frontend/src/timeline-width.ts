@@ -30,6 +30,8 @@ export class TimelineWidth implements ReactiveController {
   // scrolling pauses: once the width has changed, the old layout no longer
   // tells. Empty at the top of the page, which stays at the top.
   private _places = new Map<string, number>();
+  // The width they were noted at.
+  private _width = 0;
   private _measured = false;
   private _scroller: EventTarget | null = null;
   private _timer: number | undefined;
@@ -70,11 +72,13 @@ export class TimelineWidth implements ReactiveController {
   private readonly _scrolled = (): void => {
     if (!this._seen) return;
     window.clearTimeout(this._timer);
-    this._timer = window.setTimeout(() => { this._places = this._findPlaces(); }, 100);
+    // Hidden, as behind a plant opened from it, the page keeps its places.
+    this._timer = window.setTimeout(() => { if (this._seen?.clientWidth) this._places = this._findPlaces(); }, 100);
   };
   private _findPlaces(): Map<string, number> {
     const places = new Map<string, number>();
     const root = this._seen; if (!root?.clientWidth) return places;
+    this._width = root.clientWidth;
     const scroller = scrollerOf(root);
     this._listen(scroller === document.scrollingElement ? document : scroller);
     if (scroller.scrollTop <= 0) return places;
@@ -87,7 +91,7 @@ export class TimelineWidth implements ReactiveController {
   }
 
   // What brings the page back to where it was, once it has rendered again.
-  private _remember(root: Element): () => void {
+  private _remember(root: Element, refocus = true): () => void {
     const order = entriesOf(root).map(entry => entry.dataset.event!);
     const active = (this._host.renderRoot as ShadowRoot).activeElement as HTMLElement | null;
     const focused = active?.closest<HTMLElement>(".tl-entry[data-event]") ?? null;
@@ -98,7 +102,7 @@ export class TimelineWidth implements ReactiveController {
     return () => {
       const now = this._seen; if (!now) return;
       const rows = new Map(entriesOf(now).map(entry => [entry.dataset.event!, entry]));
-      if (id) {
+      if (id && refocus) {
         const row = rows.get(id);
         const target = (photo ? row?.querySelector<HTMLElement>(`[data-photo="${photo}"]`) : part ? row?.querySelector<HTMLElement>(part) : null) ?? row;
         target?.focus({ preventScroll: true });
@@ -123,8 +127,14 @@ export class TimelineWidth implements ReactiveController {
     const element = this._seen as HTMLElement | null; if (!element?.clientWidth) return;
     const style = getComputedStyle(element);
     const width = element.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
-    const columns = columnsFor(width); if (columns === this.columns) return;
-    if (element.querySelector(".tl-entry") && this._measured) this._restore = this._remember(element);
+    const columns = columnsFor(width); const shown = this._measured && !!element.querySelector(".tl-entry");
+    if (columns === this.columns) {
+      // The same layout in another width: every photo has another height. More
+      // than a scrollbar that came or went.
+      if (shown && this._width && Math.abs(element.clientWidth - this._width) > 24) { this._width = element.clientWidth; this._remember(element, false)(); }
+      return;
+    }
+    if (shown) { this._width = element.clientWidth; this._restore = this._remember(element); }
     this._measured = true; this.columns = columns;
     this._host.requestUpdate();
   }

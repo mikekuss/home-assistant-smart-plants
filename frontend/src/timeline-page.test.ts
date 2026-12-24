@@ -4,7 +4,7 @@ import { ENGLISH } from "./localize.js";
 import { SmartPlantsPanel } from "./panel.js";
 import { FILTER_AT_FIRST, activeFilters, ageLabel, wateringsByPlant } from "./timeline-model.js";
 import type { TimelineFilter } from "./timeline-model.js";
-import { TIMELINE_PAGE, resetTimelineChoice } from "./views/timeline.js";
+import { TIMELINE_PAGE, resetTimelineChoice, timelineChoice } from "./views/timeline.js";
 import type { SmartPlantsTimeline, TimelineOpenDetail } from "./views/timeline.js";
 import { harness, sample, settle } from "./test-helpers.js";
 import type { ArchivedPlantSummary, CareEvent, HomeAssistantLike, PlantRecord } from "./types.js";
@@ -285,6 +285,49 @@ describe("the care timeline page", () => {
     expect(shadow(page).querySelectorAll(".tl-entry")).toHaveLength(60);
     expect(shadow(page).querySelector(".more")).toBeNull();
     expect((shadow(page).activeElement as HTMLElement | null)?.dataset.event).toBe(many[TIMELINE_PAGE]!.id);
+  });
+
+  it("keeps each watering on its own row, or in its day's, when a later page brings other care", async () => {
+    const waterings = Array.from({ length: TIMELINE_PAGE }, (_, i) => entry(10 + i, "fern", "2026-11-20", { kind: "watering", payload: { note: null } }));
+    const b = backend([...waterings, entry(99, "aloe", "2026-11-02")]);
+    const page = await mountPage(b.hass);
+    shadow(page).querySelector<HTMLButtonElement>("button.fbtn")!.click(); await settle(page);
+    box(page, "Waterings without photos").click(); await flushTimers(page);
+    // The page knows from the start that there is a note too.
+    expect(shadow(page).querySelectorAll(".tl-slim")).toHaveLength(1);
+    FakeObserver.show(); for (let i = 0; i < 4; i++) await settle(page);
+    expect(shadow(page).querySelectorAll(".tl-slim")).toHaveLength(1);
+    expect(shadow(page).querySelectorAll(".tl-entry")).toHaveLength(1);
+    box(page, "Note").click(); await flushTimers(page);
+    // Only waterings are left: each has its own row.
+    expect(shadow(page).querySelectorAll(".tl-slim")).toHaveLength(TIMELINE_PAGE);
+  });
+
+  it("keeps what a failed page let show while it tries again", async () => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1136);
+    const b = backend([entry(1, "aloe", "2026-11-28", { photos: [hex(1)] }), ...Array.from({ length: 59 }, (_, i) => entry(10 + i, "fern", "2026-11-20"))], { fail: msg => !!msg.cursor });
+    const page = await mountPage(b.hass);
+    const small = () => shadow(page).querySelectorAll(".tl-lines .tl-entry").length;
+    expect(shadow(page).querySelector(".tl.wide")).not.toBeNull();
+    expect(small()).toBe(0);
+    const more = () => shadow(page).querySelector<HTMLButtonElement>(".more button")!;
+    more().click(); for (let i = 0; i < 3; i++) await settle(page);
+    expect(small()).toBe(TIMELINE_PAGE - 1);
+    more().click(); await page.updateComplete;
+    expect(more().getAttribute("aria-disabled")).toBe("true");
+    expect(small()).toBe(TIMELINE_PAGE - 1);
+  });
+
+  it("shows nothing for another plant while every kind is switched off", async () => {
+    const kinds: CareEvent["kind"][] = ["watering", "fertilizing", "pruning", "repotting", "pest_control", "note", "task"];
+    timelineChoice.filter = { ...FILTER_AT_FIRST, hidden: new Set(kinds) };
+    const b = backend(photoEntries());
+    const page = await mountPage(b.hass);
+    // Asked once, for the kinds there are.
+    expect(b.requests).toHaveLength(1);
+    expect(shadow(page).querySelector(".tl-entry")).toBeNull();
+    expect(shadow(page).querySelector("sp-empty-state")!.heading).toBe("No entries for this selection.");
+    expect(shadow(page).querySelector("button.fbtn")).not.toBeNull();
   });
 
   it("loads the next page by itself when the end of the list comes near", async () => {

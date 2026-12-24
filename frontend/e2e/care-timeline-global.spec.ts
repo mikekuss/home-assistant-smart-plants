@@ -373,3 +373,25 @@ test("reduced motion: no zoom on photos", async ({ page }) => {
   await expect(photo).toBeVisible();
   expect(await photo.evaluate(e => getComputedStyle(e).transitionDuration)).toBe("0s");
 });
+
+test("the timeline comes back to the entry after the window changed on the plant's page, and keeps it at another width", async ({ page }, info) => {
+  await page.goto(`${seeded}&timelinepages`);
+  test.skip(info.project.name !== "desktop", "Resizes a desktop window");
+  await headerButton(page).click();
+  await expect(entries(page)).toHaveCount(50);
+  const entry = entries(page).filter({ hasText: /Growth note 20(?!\d)/ });
+  await entry.evaluate(e => e.scrollIntoView({ block: "center", behavior: "instant" }));
+  // The place is noted once scrolling pauses.
+  await page.waitForTimeout(400);
+  for (const [width, layout] of [[480, 0], [1280, 1], [900, 1]] as const) {
+    await entry.getByRole("button", { name: "Open Garden Fern" }).click();
+    await expect(plantPage(page, "Garden Fern")).toBeVisible();
+    await page.setViewportSize({ width, height: 700 });
+    await page.waitForTimeout(400);
+    await page.goBack();
+    await expect(timelinePage(page).locator(".tl.wide")).toHaveCount(layout);
+    await expect(entry.getByRole("button", { name: "Open Garden Fern" })).toBeFocused();
+    await page.waitForTimeout(400);
+    await expect(entry).toBeInViewport();
+  }
+});

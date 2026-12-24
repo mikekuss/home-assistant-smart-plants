@@ -4,6 +4,7 @@ import { api } from "../api.js";
 import { ENGLISH } from "../localize.js";
 import type { Localizer } from "../localize.js";
 import { entryText } from "../care-photos.js";
+import { detailsOf } from "../timeline-model.js";
 import type { CareEvent, CarePhotos, HomeAssistantLike } from "../types.js";
 import { closeModal, modalClosed, noteModalFocus, openModal } from "../modal.js";
 import { reducedMotion } from "./motion.js";
@@ -74,6 +75,7 @@ export class SpPhotoViewer extends LitElement {
     .meta { display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 16px 0; font-size: 13px; color: #d0d0d0; overflow-wrap: anywhere; }
     .meta sp-plant-photo { --sp-avatar-size: 24px; --sp-avatar-radius: 50%; }
     .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+    .caption .details { display: block; color: #d0d0d0; }
     .meta + .caption { padding-top: 4px; }
     .strip { display: flex; gap: 6px; overflow-x: auto; padding: 8px 16px max(12px, env(safe-area-inset-bottom, 0px)); scrollbar-width: none; }
     .strip::-webkit-scrollbar { display: none; }
@@ -260,6 +262,8 @@ export class SpPhotoViewer extends LitElement {
     const plantId = item.plantId ?? this.plantId; const plantName = item.plantName ?? this.plantName;
     const entry = item.plantName ? l.t("care_photos.entry_plant", { plant: item.plantName, kind: item.kind, date: l.date(event.local_date) }) : entryText(l, event, item.kind);
     const note = typeof event.payload.note === "string" ? event.payload.note : typeof event.payload.text === "string" ? event.payload.text : "";
+    // A timeline's cards cut long details short: here they are in full.
+    const details = this.items ? detailsOf(l, event).join(" · ") : "";
     const shortNote = note.length > ALT_NOTE_MAX ? `${note.slice(0, ALT_NOTE_MAX - 1)}…` : note;
     const alt = shortNote ? l.t("care_photos.alt_note", { index: position, count, entry, note: shortNote }) : l.t("care_photos.alt", { index: position, count, entry });
     return html`<dialog aria-labelledby="viewer-title" aria-describedby="viewer-position"
@@ -286,7 +290,7 @@ export class SpPhotoViewer extends LitElement {
       <div class="foot">
       ${this.items && plantName ? html`<p class="meta">${item.avatar ?? nothing}${item.age && item.ageLabel
         ? html`<span aria-hidden="true">${plantName} · ${item.age}</span><span class="sr-only">${plantName}, ${item.ageLabel}</span>` : item.age ? `${plantName} · ${item.age}` : plantName}</p>` : nothing}
-      ${note || this._error ? html`<p class="caption">${this._error ? html`<span role="alert">${this._error}</span>` : note}</p>` : nothing}
+      ${note || details || this._error ? html`<p class="caption">${this._error ? html`<span role="alert">${this._error}</span>` : html`${details ? html`<span class="details">${details}</span>` : nothing}${note}`}</p>` : nothing}
       ${this.items && count > 1 ? html`<div class="strip" role="group" aria-label=${l.t("care_photos.strip")}>${list.map((other, i) => {
         const otherMeta = this.photos[other.photoId];
         return html`<button type="button" data-index=${String(i)} aria-label=${l.t("care_photos.position", { index: i + 1, count })} aria-current=${i === index ? "true" : "false"}

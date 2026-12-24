@@ -10,7 +10,7 @@ import { repeat } from "lit/directives/repeat.js";
 import type { Localizer } from "../localize.js";
 import { entryText, thumbnailSize } from "../care-photos.js";
 import type { CareEvent, CarePhotos, CarePhotoSize, HomeAssistantLike } from "../types.js";
-import { ageLabel, ageText, dayLabel, groupTimeline, isPlainWatering, isRun, monthLabel, rangeLabel, timelineParts } from "../timeline-model.js";
+import { detailsOf, ageLabel, ageText, dayLabel, groupTimeline, isPlainWatering, isRun, monthLabel, rangeLabel, timelineParts } from "../timeline-model.js";
 import type { TimelineDay, TimelineParts, TimelineRow, TimelineRun } from "../timeline-model.js";
 import { photoTone } from "../photo-tone.js";
 import { CARE_COLORS, CARE_ICONS } from "./plant.js";
@@ -23,12 +23,12 @@ export const timelineStyles = css`
   .tl { padding: 8px 16px 24px; --sp-tl-page: var(--ha-card-background, var(--sp-card)); }
   .tl .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
   .tl > *, .tl-tail > * { --tl-lead: 52px; }
-  .tl .tl-month { position: relative; margin: 0; padding: 0 0 0 var(--tl-lead); border: 0; border-radius: 0; background: none; }
+  .tl .tl-month { position: relative; margin: 0; padding: 0; padding-inline-start: var(--tl-lead); border: 0; border-radius: 0; background: none; }
   .tl-month::before { content: ""; position: absolute; top: 0; bottom: 0; inset-inline-start: 19px; width: 2px; background: var(--tl-line); }
   .tl-month:first-child::before { top: 22px; }
   /* With nothing after it the line runs out. */
   .tl-month:last-child::before { -webkit-mask: linear-gradient(#000 calc(100% - 64px), transparent); mask: linear-gradient(#000 calc(100% - 64px), transparent); }
-  .tl-month-h { position: sticky; top: 0; z-index: 2; margin: 0 0 8px calc(var(--tl-lead) * -1); padding: 8px 0 8px var(--tl-lead); background: var(--sp-tl-page); font-size: 22px; font-weight: 400; line-height: 28px; color: var(--sp-text); }
+  .tl-month-h { position: sticky; top: 0; z-index: 2; margin-block: 0 8px; margin-inline: calc(var(--tl-lead) * -1) 0; padding-block: 8px; padding-inline: var(--tl-lead) 0; background: var(--sp-tl-page); font-size: 22px; font-weight: 400; line-height: 28px; color: var(--sp-text); }
   .tl-month + .tl-month .tl-month-h { margin-top: 0; }
   /* The line passes the heading too, which hides it while it sticks. */
   .tl-month-h::before { content: ""; position: absolute; top: 0; bottom: 0; inset-inline-start: 19px; width: 2px; background: var(--tl-line); }
@@ -44,7 +44,7 @@ export const timelineStyles = css`
   .tl-day { position: relative; min-width: 0; padding-bottom: 14px; }
   .tl-day:has(.photo) { padding-bottom: 24px; }
   .tl-day:last-child { padding-bottom: 0; }
-  .tl-day-h { height: 20px; font-size: 13px; font-weight: 500; line-height: 20px; color: var(--sp-text-secondary); }
+  .tl-day-h { min-height: 20px; font-size: 13px; font-weight: 500; line-height: 20px; color: var(--sp-text-secondary); }
   .tl-day:has(.photo) .tl-day-h { color: var(--sp-text); }
   .tl-age { font-weight: 400; color: var(--sp-text-secondary); }
   .tl-entries { display: flex; flex-direction: column; gap: 6px; }
@@ -79,6 +79,8 @@ export const timelineStyles = css`
   .tl-photos.n4 { grid-template: repeat(3, minmax(0, 1fr)) / minmax(0, 5fr) minmax(0, 2fr); }
   .tl-photos.n3 button:first-child, .tl-photos.n4 button:first-child { grid-row: 1 / -1; }
   .tl-photos button:focus-visible { outline: 3px solid var(--sp-primary); outline-offset: -3px; }
+  /* A second ring inside the first, so it shows on a photo of any colour. */
+  .tl-photos button:focus-visible::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 0 5px var(--ha-card-background, var(--sp-card)); }
   .tl-photos sp-care-photo { transition: transform .3s cubic-bezier(.2, 0, 0, 1); }
   @media (hover: hover) { .tl-photos button:hover sp-care-photo { transform: scale(1.025); } }
   .tl-photos.sprouting button.fresh { animation: sp-sprout-in .5s cubic-bezier(.2, .9, .3, 1.3) backwards; animation-delay: calc(var(--i, 0) * 110ms); }
@@ -120,19 +122,20 @@ export const timelineStyles = css`
   .tl-grid .tl-body { padding: 8px 16px 14px; gap: 0; }
   .tl-cap { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 36px; }
   .tl-cap .tl-who { flex: 1; }
-  .tl-cap .tl-day-h { flex: none; height: auto; color: var(--soft); font-weight: 400; }
+  .tl-cap .tl-day-h { flex: none; color: var(--soft); font-weight: 400; }
   .tl-cap .tl-age { color: inherit; }
   .tl-cap.dated .tl-day-h { flex: 1; min-width: 0; font-size: 15px; font-weight: 500; color: var(--sp-text); }
   .tl-cap.dated .tl-age { font-size: 13px; font-weight: 400; color: var(--soft); }
-  .tl-cap .icon-btn { flex: none; margin: -4px -10px -4px -4px; }
+  .tl-cap .icon-btn { flex: none; margin-block: -4px; margin-inline: -4px -10px; }
   .tl-grid .tl-text { margin: 0; font-size: 14px; line-height: 20px; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
   .tl-text .what { color: var(--soft); }
   .tl-lines { display: flex; flex-direction: column; gap: 4px; }
   .tl.wide .tl-lines .tl-row { --dot: 32px; --glyph: 17px; --fill: 18%; display: grid; grid-template-columns: 128px minmax(0, 1fr); align-items: start; margin: 0; }
-  .tl-lines .tl-day-h { display: flex; align-items: center; height: 40px; font-weight: 400; }
+  .tl-lines .tl-day-h { display: flex; align-items: center; min-height: 40px; font-weight: 400; }
   .tl-lines .tl-row .tl-main { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; width: auto; min-width: 0; margin: 0; padding: 4px 0; background: none; }
   .tl-lines .tl-note { line-height: 32px; }
   .tl-lines .tl-slim .tl-title { font-size: 15px; }
+  .tl-loading { margin: 0; color: var(--sp-text-secondary); }
   @media (prefers-reduced-motion: reduce) {
     .tl-photos sp-care-photo { transition: none; }
     .tl-photos button:hover sp-care-photo { transform: none; }
@@ -171,19 +174,15 @@ export interface TimelineOptions {
   years?: boolean | undefined;
   // Older entries follow that aren't loaded yet.
   more?: boolean | undefined;
+  // Whether plain waterings share a row; by default once the entries are of
+  // more than one kind.
+  fold?: boolean | undefined;
   // The level of the month headings; days are one level below.
   level: number;
   // An entry just saved, highlighted for a moment.
   flash?: string | null | undefined;
   // The photos just added to an entry, which sprout in once.
   sprouting?: { eventId: string | null; photos: ReadonlySet<string> } | undefined;
-}
-
-// What was used and where, without field names: "Liquid fertilizer · 5 mL".
-function detailsOf(l: Localizer, event: CareEvent): string[] {
-  const { note: _note, text: _text, amount, unit, ...rest } = event.payload;
-  const quantity = [typeof amount === "number" ? l.number(amount) : amount, unit].filter(Boolean).join(" ");
-  return [...Object.values(rest).filter(value => value !== null && value !== "").map(String), ...quantity ? [quantity] : []];
 }
 
 function noteOf(event: CareEvent): string {
@@ -293,8 +292,10 @@ function gridCard(o: TimelineOptions, event: CareEvent): TemplateResult {
 
 // A month cut off by the end of what is loaded shows its photos, which grow
 // at their end; the entries below them wait until the month is complete, so
-// nothing on the screen moves when it goes on.
+// nothing on the screen moves when it goes on. With no photo so far either, the
+// month says that it is loading.
 function parts(o: TimelineOptions, month: TimelineParts, complete: boolean): TemplateResult {
+  if (!complete && !month.photos.length) return html`<p class="tl-loading">${o.l.t("timeline.loading")}</p>`;
   const small = complete ? month.small : [];
   return html`${month.photos.length ? html`<ol class="tl-grid" style=${`--cols: ${o.columns}`}>${repeat(month.photos, event => event.id, event => gridCard(o, event))}</ol>` : nothing}
     ${small.length ? html`<ol class="tl-lines">${small.map(item => isRun(item)
@@ -311,9 +312,9 @@ export function renderCareTimeline(o: TimelineOptions): TemplateResult {
   const section = (label: string, month: string, content: TemplateResult) => html`<section class="tl-month" aria-label=${label}>${heading(o.level, "tl-month-h", monthText(label, month.slice(0, 4)))}
       ${content}</section>`;
   if (o.columns) {
-    const months = timelineParts(o.events, o.years ? "year" : "month"); const complete = (index: number) => !o.more || index < months.length - 1;
-    return html`<div class="tl wide">${months.map((month, index) => month.photos.length || complete(index) ? section(o.years ? month.period : monthLabel(o.l, month.period), month.period, parts(o, month, complete(index))) : nothing)}</div>`;
+    const months = timelineParts(o.events, o.years ? "year" : "month", o.fold); const complete = (index: number) => !o.more || index < months.length - 1;
+    return html`<div class="tl wide">${months.map((month, index) => section(o.years ? month.period : monthLabel(o.l, month.period), month.period, parts(o, month, complete(index))))}</div>`;
   }
-  const months = groupTimeline(o.events);
+  const months = groupTimeline(o.events, o.fold);
   return html`<div class="tl">${months.map(month => section(monthLabel(o.l, month.month), month.month, html`<ol class="tl-days">${month.days.map(item => day(o, item))}</ol>`))}</div>`;
 }

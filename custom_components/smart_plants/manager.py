@@ -1340,7 +1340,7 @@ class SmartPlantsManager:
             "care_photos": self.care_photos_for(plant.care_events),
         }
 
-    def care_timeline(
+    def care_timeline(  # noqa: PLR0913
         self,
         *,
         plant_id: str | None = None,

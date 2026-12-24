@@ -75,7 +75,8 @@ test("the timeline stays at the entry in view, with its focus, when the window c
   await entry.locator(".tl-photos button").first().evaluate(photo => photo.scrollIntoView({ block: "center", behavior: "instant" }));
   // The place is noted once scrolling pauses.
   await page.waitForTimeout(400);
-  for (const [width, layout] of [[480, 0], [1280, 1]] as const) {
+  // 900 and 700 have two photos side by side, at different heights.
+  for (const [width, layout] of [[480, 0], [1280, 1], [900, 1], [700, 1], [900, 1]] as const) {
     await page.setViewportSize({ width, height: 420 });
     await expect(page.locator("smart-plants-panel .care-history .tl.wide")).toHaveCount(layout);
     await expect(same.locator(".tl-photos button").first()).toBeInViewport();

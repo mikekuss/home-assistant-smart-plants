@@ -53,9 +53,13 @@ describe("the care timeline on a wide screen", () => {
     }
   });
 
-  it("shows a month nothing of which can be placed yet only once it is complete", () => {
+  it("says that a month is loading while nothing of it can be placed yet", () => {
     const events = [entry(1, "2026-12-09"), entry(2, "2026-11-09")];
-    expect(show(events, true).querySelectorAll(".tl-month")).toHaveLength(1);
-    expect(show(events).querySelectorAll(".tl-month")).toHaveLength(2);
+    const cut = show(events, true);
+    expect(cut.querySelectorAll(".tl-month")).toHaveLength(2);
+    expect(ids(cut)).toEqual(["e1"]);
+    expect(cut.querySelector(".tl-month:last-child .tl-loading")?.textContent).toBe("Loading care entries…");
+    expect(ids(show(events))).toEqual(["e1", "e2"]);
+    expect(show(events).querySelector(".tl-loading")).toBeNull();
   });
 });

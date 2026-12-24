@@ -118,8 +118,8 @@ another chip goes back to the list. Plants without photos show no chip and no ti
   **Edit** and **Delete**.
 - **View photos:** a photo opens the viewer, which pages through every photo of the timeline,
   newest entry first, by button, arrow keys, **Home**, **End** or swiping. Below the photo it shows
-  the plant's age that day and a strip of all photos; select one to jump to it. **⋮** >
-  **Remove photo** keeps the viewer open on the next photo. When the plant's last photo is
+  the plant's age that day, what was used, the note, and a strip of all photos; select one to jump
+  to it. **⋮** > **Remove photo** keeps the viewer open on the next photo. When the plant's last photo is
   removed, the history shows the list again. **Esc** closes the viewer and returns to the photo
   shown last.
 - **Retired plants:** the timeline is read-only, without **⋮** on the entries and without

@@ -39,7 +39,9 @@ export function isPlainWatering(event: CareEvent): boolean {
 // Groups entries (newest first, as the care history holds them) by month
 // and by the day they were recorded on. Folding only helps while more than
 // one kind is shown: a day's plain waterings then become one row, and days
-// with nothing else in a row merge into one range.
+// with nothing else in a row merge into one range. A timeline that loads page
+// by page says itself whether it folds: a later page must not fold the rows
+// already on the screen.
 const foldsWaterings = (events: readonly CareEvent[]): boolean => new Set(events.map(event => event.kind)).size > 1;
 export function groupTimeline(events: readonly CareEvent[], fold = foldsWaterings(events)): TimelineMonth[] {
   const months = new Map<string, Map<string, CareEvent[]>>();
@@ -100,6 +102,13 @@ export function ageText(l: Localizer, acquiredAt: string | null | undefined, dat
   if (!years) return l.t("timeline.age_months", { months: rest });
   if (!rest) return l.t("timeline.age_years", { years });
   return l.t("timeline.age", { years, months: rest });
+}
+
+// What was used and where, without field names: "Liquid fertilizer · 5 mL".
+export function detailsOf(l: Localizer, event: CareEvent): string[] {
+  const { note: _note, text: _text, amount, unit, ...rest } = event.payload;
+  const quantity = [typeof amount === "number" ? l.number(amount) : amount, unit].filter(Boolean).join(" ");
+  return [...Object.values(rest).filter(value => value !== null && value !== "").map(String), ...quantity ? [quantity] : []];
 }
 
 // A photo as the viewer pages through a timeline.
@@ -175,7 +184,7 @@ export interface TimelineParts {
   small: (TimelineDay | TimelineRun)[];
 }
 
-export function timelineParts(events: readonly CareEvent[], by: "month" | "year" = "month"): TimelineParts[] {
+export function timelineParts(events: readonly CareEvent[], by: "month" | "year" = "month", fold = foldsWaterings(events)): TimelineParts[] {
   const periodOf = (date: string) => date.slice(0, by === "year" ? 4 : 7);
   const parts = new Map<string, TimelineParts>();
   for (const event of byDay(events)) {
@@ -184,6 +193,6 @@ export function timelineParts(events: readonly CareEvent[], by: "month" | "year"
     if (!part) { part = { period, photos: [], small: [] }; parts.set(period, part); }
     if (event.photos?.length) part.photos.push(event);
   }
-  for (const { month, days } of groupTimeline(events.filter(event => !event.photos?.length), foldsWaterings(events))) parts.get(periodOf(month))!.small.push(...days);
+  for (const { month, days } of groupTimeline(events.filter(event => !event.photos?.length), fold)) parts.get(periodOf(month))!.small.push(...days);
   return [...parts.values()];
 }
