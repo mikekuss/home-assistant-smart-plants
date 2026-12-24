@@ -1425,6 +1425,7 @@ export const it: LanguageCatalog = {
   "timeline.filter_active_one": "Filtro, {count} attivo",
   "timeline.filter_active_other": "Filtri, {count} attivi",
   "timeline.kinds": "Tipi di cura",
+  "timeline.plain_waterings": "Annaffiature senza foto",
   "timeline.photos_only": "Solo voci con foto",
   "timeline.reset": "Reimposta",
   "timeline.done": "Fatto",

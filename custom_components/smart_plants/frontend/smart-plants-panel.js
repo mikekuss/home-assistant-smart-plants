@@ -1688,6 +1688,7 @@ var z = {
 			...t.plantId ? { plant_id: t.plantId } : {},
 			...t.kinds?.length ? { kinds: [...t.kinds] } : {},
 			...t.withPhotos ? { with_photos: !0 } : {},
+			...t.photoKinds?.length ? { photo_kinds: [...t.photoKinds] } : {},
 			...t.limit ? { limit: t.limit } : {},
 			...n ? { cursor: n } : {}
 		});
@@ -3751,6 +3752,7 @@ var xr = {
 	"timeline.filter_active_one": "Filter, {count} aktiv",
 	"timeline.filter_active_other": "Filter, {count} aktiv",
 	"timeline.kinds": "Pflegearten",
+	"timeline.plain_waterings": "Gießen ohne Fotos",
 	"timeline.photos_only": "Nur Einträge mit Fotos",
 	"timeline.reset": "Zurücksetzen",
 	"timeline.done": "Fertig",
@@ -5218,6 +5220,7 @@ var xr = {
 	"timeline.filter_active_one": "Filter, {count} active",
 	"timeline.filter_active_other": "Filter, {count} active",
 	"timeline.kinds": "Care kinds",
+	"timeline.plain_waterings": "Waterings without photos",
 	"timeline.photos_only": "Only entries with photos",
 	"timeline.reset": "Reset",
 	"timeline.done": "Done",
@@ -6685,6 +6688,7 @@ var xr = {
 	"timeline.filter_active_one": "Filtro, {count} attivo",
 	"timeline.filter_active_other": "Filtri, {count} attivi",
 	"timeline.kinds": "Tipi di cura",
+	"timeline.plain_waterings": "Annaffiature senza foto",
 	"timeline.photos_only": "Solo voci con foto",
 	"timeline.reset": "Reimposta",
 	"timeline.done": "Fatto",
@@ -10103,9 +10107,14 @@ function Pc(e, t, n) {
 		months: s
 	}) : o || s;
 }
-var Fc = ["watering"];
-function Ic(e, t, n) {
-	return t.filter((t) => e.has(t) !== Fc.includes(t)).length + +!!n;
+var Fc = {
+	hidden: /* @__PURE__ */ new Set(),
+	plainWaterings: !1,
+	photos: !1
+};
+function Ic(e, t) {
+	let n = e.plainWaterings && !e.photos && !e.hidden.has("watering") && t.includes("watering");
+	return t.filter((t) => e.hidden.has(t)).length + +!!n + +!!e.photos;
 }
 function Lc(e, t) {
 	let n = /* @__PURE__ */ new Map();
@@ -11903,16 +11912,16 @@ var Nd = d`
   .tl .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
   .tl > *, .tl-tail > * { --tl-lead: 52px; }
   .tl .tl-month { position: relative; margin: 0; padding: 0 0 0 var(--tl-lead); border: 0; border-radius: 0; background: none; }
-  .tl-month::before { content: ""; position: absolute; top: 0; bottom: 0; inset-inline-start: calc(var(--tl-date, 0px) + 19px); width: 2px; background: var(--tl-line); }
+  .tl-month::before { content: ""; position: absolute; top: 0; bottom: 0; inset-inline-start: 19px; width: 2px; background: var(--tl-line); }
   .tl-month:first-child::before { top: 22px; }
   /* With nothing after it the line runs out. */
   .tl-month:last-child::before { -webkit-mask: linear-gradient(#000 calc(100% - 64px), transparent); mask: linear-gradient(#000 calc(100% - 64px), transparent); }
-  .tl-month-h { position: sticky; top: var(--sp-timeline-sticky, 0px); z-index: 2; margin: 0 0 8px calc(var(--tl-lead) * -1); padding: 8px 0 8px var(--tl-lead); background: var(--sp-tl-page); font-size: 22px; font-weight: 400; line-height: 28px; color: var(--sp-text); }
+  .tl-month-h { position: sticky; top: 0; z-index: 2; margin: 0 0 8px calc(var(--tl-lead) * -1); padding: 8px 0 8px var(--tl-lead); background: var(--sp-tl-page); font-size: 22px; font-weight: 400; line-height: 28px; color: var(--sp-text); }
   .tl-month + .tl-month .tl-month-h { margin-top: 0; }
   /* The line passes the heading too, which hides it while it sticks. */
-  .tl-month-h::before { content: ""; position: absolute; top: 0; bottom: 0; inset-inline-start: calc(var(--tl-date, 0px) + 19px); width: 2px; background: var(--tl-line); }
+  .tl-month-h::before { content: ""; position: absolute; top: 0; bottom: 0; inset-inline-start: 19px; width: 2px; background: var(--tl-line); }
   .tl-month:first-child .tl-month-h::before { top: 22px; }
-  .tl-month-h::after { content: ""; position: absolute; top: 16px; inset-inline-start: calc(var(--tl-date, 0px) + 14px); box-sizing: border-box; width: 12px; height: 12px; border: 3px solid var(--sp-primary); border-radius: 50%; background: var(--sp-tl-page); }
+  .tl-month-h::after { content: ""; position: absolute; top: 16px; inset-inline-start: 14px; box-sizing: border-box; width: 12px; height: 12px; border: 3px solid var(--sp-primary); border-radius: 50%; background: var(--sp-tl-page); }
   /* Some languages write months in lower case; as a heading they start tall. */
   .tl-month-h > span { display: inline-block; }
   .tl-month-h > span::first-letter { text-transform: uppercase; }
@@ -11932,7 +11941,7 @@ var Nd = d`
   .tl-entry.photo:not(:last-child) { margin-bottom: 10px; }
 
   /* The circle of the care kind, on the line. */
-  .tl-ic { position: absolute; top: 0; inset-inline-start: calc(var(--tl-lead) * -1 + var(--tl-date, 0px)); display: grid; place-items: center; width: 40px; height: 40px; }
+  .tl-ic { position: absolute; top: 0; inset-inline-start: calc(var(--tl-lead) * -1); display: grid; place-items: center; width: 40px; height: 40px; }
   .tl-ic::before { content: ""; grid-area: 1 / 1; width: var(--dot, 36px); height: var(--dot, 36px); border-radius: 50%; background: color-mix(in srgb, var(--kc, var(--sp-primary)) var(--fill, 18%), var(--sp-tl-page)); box-shadow: 0 0 0 4px var(--sp-tl-page); }
   .tl-ic ha-icon { grid-area: 1 / 1; --mdc-icon-size: var(--glyph, 19px); color: color-mix(in srgb, var(--kc) 62%, var(--sp-text)); }
   .tl-day > .tl-entries > li:first-child > .tl-ic { top: -12px; }
@@ -11950,16 +11959,13 @@ var Nd = d`
   .tl-entry.flash .tl-card, .tl-entry.flash .tl-main { animation: sp-tl-flash 2s ease-out; }
   @keyframes sp-tl-flash { 0%, 35% { box-shadow: 0 0 0 3px var(--sp-primary); } }
   /* One photo keeps close to its own shape; several share an area of 4 to 3. */
-  .tl-photos { display: grid; gap: 3px; min-width: 0; aspect-ratio: 4 / 3; grid-template: repeat(2, minmax(0, 1fr)) / repeat(6, minmax(0, 1fr)); }
-  .tl-photos button { position: relative; display: block; grid-column: span 2; width: 100%; height: 100%; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: 0; overflow: hidden; background: var(--surface); cursor: zoom-in; }
+  .tl-photos { display: grid; gap: 3px; min-width: 0; aspect-ratio: 4 / 3; grid-template-rows: minmax(0, 1fr); }
+  .tl-photos button { position: relative; display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: 0; overflow: hidden; background: var(--surface); cursor: zoom-in; }
   .tl-photos.n1 { aspect-ratio: var(--lead, 1); }
-  .tl-photos.n1 button { grid-area: 1 / 1 / -1 / -1; }
-  .tl-photos.n2 button { grid-area: span 2 / span 3; }
-  .tl-photos.n3 { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+  .tl-photos.n2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tl-photos.n3 { grid-template: repeat(2, minmax(0, 1fr)) / minmax(0, 3fr) minmax(0, 2fr); }
   .tl-photos.n4 { grid-template: repeat(3, minmax(0, 1fr)) / minmax(0, 5fr) minmax(0, 2fr); }
-  .tl-photos.n3 button, .tl-photos.n4 button { grid-column: auto; }
   .tl-photos.n3 button:first-child, .tl-photos.n4 button:first-child { grid-row: 1 / -1; }
-  .tl-photos.n5 button:nth-child(-n+2) { grid-column: span 3; }
   .tl-photos button:focus-visible { outline: 3px solid var(--sp-primary); outline-offset: -3px; }
   .tl-photos sp-care-photo { transition: transform .3s cubic-bezier(.2, 0, 0, 1); }
   @media (hover: hover) { .tl-photos button:hover sp-care-photo { transform: scale(1.025); } }
@@ -12035,11 +12041,11 @@ function Ld(e, t) {
 	return Math.min(1.5, Math.max(.9, n && n.w > 0 && n.h > 0 ? n.w / n.h : 1));
 }
 function Rd(e, t, n) {
-	return n > 1 ? n === 2 || n < 5 && t === 0 ? "thumb2x" : Ws() : typeof window > "u" ? "thumb2x" : Math.min(window.innerWidth, e.columns ? 400 : 480) * window.devicePixelRatio > (e.columns ? 560 : 960) ? "large" : "thumb2x";
+	return n > 1 ? t === 0 || n === 2 ? "thumb2x" : Ws() : typeof window > "u" ? "thumb2x" : Math.min(window.innerWidth, e.columns ? 400 : 480) * window.devicePixelRatio > (e.columns ? 560 : 960) ? "large" : "thumb2x";
 }
 function zd(e, t, n) {
 	let r = e.sprouting?.eventId === t.id ? n.filter((t) => e.sprouting.photos.has(t)) : [], i = e.photoEntry?.(t) ?? Ks(e.l, t, e.title(t)), a = e.plantOf?.(t) ?? e.plantId;
-	return D`<div class=${`tl-photos n${Math.min(n.length, 6)}${r.length ? " sprouting" : ""}`} style=${n.length === 1 ? `--lead: ${Ld(e, n[0]).toFixed(3)}` : ""}>${it(n, (e) => e, (o, s) => {
+	return D`<div class=${`tl-photos n${n.length}${r.length ? " sprouting" : ""}`} style=${n.length === 1 ? `--lead: ${Ld(e, n[0]).toFixed(3)}` : ""}>${it(n, (e) => e, (o, s) => {
 		let c = e.photos[o];
 		return D`<button type="button" class=${r.includes(o) ? "fresh" : ""} style=${`--i: ${Math.max(0, r.indexOf(o))}`} data-photo=${o}
       aria-label=${e.l.t("care_photos.open", {
@@ -12057,7 +12063,6 @@ function Ud(e, t, n, r) {
 		o.length ? "photo" : "tl-row",
 		!o.length && Bd.has(t.kind) ? "major" : "",
 		!o.length && Cc(t) ? "tl-slim" : "",
-		l ? "menu" : "",
 		e.flash === t.id ? "flash" : ""
 	].filter(Boolean).join(" "), d = e.header?.(t), f = a ? D`<p class="tl-note">${a}</p>` : O, p = !!e.columns && !!d && t.kind === "note" && !!a, m = [...d && !p ? [e.title(t)] : [], ...s].join(" · "), h = D`<div class="tl-line">${d ?? D`<span class="tl-title">${e.title(t)}</span>`}${p ? D`<span class="sr-only">${e.title(t)}</span>` : O}${m ? D`<p class="tl-sub">${m}</p>` : O}${c}</div>`, g = l ? D`<div class="tl-top">${h}${l}</div>` : h;
 	if (!o.length) return D`<li class=${u} style=${Hd(t.kind)} data-event=${t.id} data-kind=${t.kind} tabindex="-1">${Vd(t.kind)}${r ?? O}<div class="tl-main">${g}${f}</div></li>`;
@@ -15116,9 +15121,8 @@ var Nm, Pm = "0px 0px 600px 0px", Fm = {
 	scrollMargin: Pm
 }, Im = 150, Lm = 6e4, Rm = Object.keys(fd), Y = {
 	plantId: null,
-	hidden: new Set(Fc),
-	photos: !1
-}, zm = (e, t) => e.plantId === t.plantId && !!e.withPhotos == !!t.withPhotos && (e.kinds ?? []).join() === (t.kinds ?? []).join(), X = class extends k {
+	filter: Fc
+}, zm = (e, t) => e.plantId === t.plantId && !!e.withPhotos == !!t.withPhotos && (e.kinds ?? []).join() === (t.kinds ?? []).join() && (e.photoKinds ?? []).join() === (t.photoKinds ?? []).join(), X = class extends k {
 	constructor(...e) {
 		super(...e), this.plants = [], this.photoMeta = {}, this.archivedCount = 0, this.refresh = 0, this._events = [], this._photos = {}, this._cursor = null, this._facets = null, this._lastFacets = null, this._status = "loading", this._error = "", this._reading = !1, this._outdated = !1, this._more = "idle", this._viewerLoading = !1, this._retired = null, this._retiredMeta = {}, this._avatars = {}, this._filterOpen = !1, this._viewer = null, this._choice = 0, this._width = new of(this), this._loaded = {}, this._due = !1, this._missed = !1, this._allPlants = [], this._plantsById = /* @__PURE__ */ new Map(), this._retiredRead = null, this._request = 0, this._retiredRequest = 0, this._hiddenAt = null, this._left = null, this._viewerReturn = null, this._avatarRequests = /* @__PURE__ */ new Map(), this._visibility = () => {
 			if (document.visibilityState === "hidden") {
@@ -15190,11 +15194,12 @@ var Nm, Pm = "0px 0px 600px 0px", Fm = {
 		return t ? rl(this.l, t) : this.l.t(`care_kind.${e.kind}`);
 	}
 	_query() {
-		let e = Y.hidden.size ? Rm.filter((e) => !Y.hidden.has(e)) : [];
+		let { hidden: e, plainWaterings: t, photos: n } = Y.filter, r = n && (this._facets?.hasPhotos ?? !0);
 		return {
 			plantId: Y.plantId,
-			kinds: e,
-			withPhotos: Y.photos && (this._facets?.hasPhotos ?? !0),
+			kinds: e.size ? Rm.filter((t) => !e.has(t)) : [],
+			withPhotos: r,
+			photoKinds: t || r || e.has("watering") ? [] : ["watering"],
 			limit: 50
 		};
 	}
@@ -15260,7 +15265,7 @@ var Nm, Pm = "0px 0px 600px 0px", Fm = {
 		}
 		this._due = !1;
 		let n = ++this._request;
-		if (this._facets && Y.hidden.size >= Rm.length) {
+		if (this._facets && Y.filter.hidden.size >= Rm.length) {
 			this._loaded = this._query(), this._events = [], this._cursor = null, this._more = "idle", this._reading = !1, this._status = "ready";
 			return;
 		}
@@ -15334,15 +15339,18 @@ var Nm, Pm = "0px 0px 600px 0px", Fm = {
 	_pickPlant(e, t = !0) {
 		e !== Y.plantId && (Y.plantId = e, this._changed(!0), t && this.updateComplete.then(() => this.renderRoot.querySelector("button.pick")?.focus()));
 	}
-	_toggleKind(e, t) {
-		let n = new Set(Y.hidden);
-		t ? n.delete(e) : n.add(e), Y.hidden = n, this._changed();
+	_filter(e) {
+		Y.filter = {
+			...Y.filter,
+			...e
+		}, this._changed();
 	}
-	_togglePhotos(e) {
-		Y.photos = e, this._changed();
+	_toggleKind(e, t) {
+		let n = new Set(Y.filter.hidden);
+		t ? n.delete(e) : n.add(e), this._filter({ hidden: n });
 	}
 	_resetFilters(e = !1) {
-		Y.hidden = new Set(Fc), Y.photos = !1, this._changed(), e && this.updateComplete.then(() => this.renderRoot.querySelector(".fopts input")?.focus());
+		this._filter(Fc), e && this.updateComplete.then(() => this.renderRoot.querySelector(".fopts input")?.focus());
 	}
 	_openFilter() {
 		this._filterOpen = !0, this.updateComplete.then(() => this.renderRoot.querySelector(".fopts input")?.focus());
@@ -15433,16 +15441,20 @@ var Nm, Pm = "0px 0px 600px 0px", Fm = {
     </ha-dropdown>`;
 	}
 	_filterCount() {
-		let e = this._facets ?? this._lastFacets;
-		return Ic(Y.hidden, e?.kinds ?? [], Y.photos && !!e?.hasPhotos);
+		let e = this._facets ?? this._lastFacets, { filter: t } = Y;
+		return Ic({
+			...t,
+			photos: t.photos && !!e?.hasPhotos
+		}, e?.kinds ?? []);
 	}
 	_renderFilterOptions() {
-		let e = this.l, t = this._facets ?? this._lastFacets, n = Rm.filter((e) => t?.kinds.includes(e));
+		let e = this.l, t = this._facets ?? this._lastFacets, n = Rm.filter((e) => t?.kinds.includes(e)), { hidden: r, plainWaterings: i, photos: a } = Y.filter, o = (e) => (t) => e(t.target.checked), s = () => D`<label class="fopt sub"><input type="checkbox" .checked=${i} ?disabled=${r.has("watering") || a && !!t?.hasPhotos}
+      @change=${o((e) => this._filter({ plainWaterings: e }))}>${e.t("timeline.plain_waterings")}</label>`;
 		return D`<div class="fopts">
-      ${n.length ? D`<fieldset><legend>${e.t("timeline.kinds")}</legend>${n.map((t) => D`<label class="fopt" style=${`--kc: ${md[t]}`}><input type="checkbox" .checked=${!Y.hidden.has(t)}
-        @change=${(e) => this._toggleKind(t, e.target.checked)}><ha-icon aria-hidden="true" .icon=${fd[t]}></ha-icon>${e.t(`care_kind.${t}`)}</label>`)}</fieldset>` : O}
-      ${t?.hasPhotos ? D`${n.length ? D`<hr>` : O}<label class="fopt"><input type="checkbox" .checked=${Y.photos}
-        @change=${(e) => this._togglePhotos(e.target.checked)}><ha-icon aria-hidden="true" icon="mdi:image-multiple-outline"></ha-icon>${e.t("timeline.photos_only")}</label>` : O}
+      ${n.length ? D`<fieldset><legend>${e.t("timeline.kinds")}</legend>${n.map((t) => D`<label class="fopt" style=${`--kc: ${md[t]}`}><input type="checkbox" .checked=${!r.has(t)}
+        @change=${o((e) => this._toggleKind(t, e))}><ha-icon aria-hidden="true" .icon=${fd[t]}></ha-icon>${e.t(`care_kind.${t}`)}</label>${t === "watering" ? s() : O}`)}</fieldset>` : O}
+      ${t?.hasPhotos ? D`${n.length ? D`<hr>` : O}<label class="fopt"><input type="checkbox" .checked=${a}
+        @change=${o((e) => this._filter({ photos: e }))}><ha-icon aria-hidden="true" icon="mdi:image-multiple-outline"></ha-icon>${e.t("timeline.photos_only")}</label>` : O}
     </div>`;
 	}
 	_renderFilter() {
@@ -15472,9 +15484,12 @@ var Nm, Pm = "0px 0px 600px 0px", Fm = {
 		if (!t?.kinds.length) return D`<sp-empty-state compact icon="mdi:filter-off-outline" .heading=${e.t("timeline.no_match")}>
         <button slot="actions" type="button" class="btn outline" @click=${() => this._pickPlant(null)}>${e.t("timeline.all_plants")}</button></sp-empty-state>`;
 		let n = () => void this.updateComplete.then(() => this.renderRoot.querySelector("button.fbtn")?.focus());
-		return t.kinds.length === 1 && t.kinds[0] === "watering" && Y.hidden.has("watering") ? D`<sp-empty-state compact .icon=${fd.watering} .heading=${e.t("timeline.only_waterings")}>
+		return t.kinds.length === 1 && t.kinds[0] === "watering" && !t.hasPhotos ? D`<sp-empty-state compact .icon=${fd.watering} .heading=${e.t("timeline.only_waterings")}>
         <button slot="actions" type="button" class="btn outline" @click=${() => {
-			this._toggleKind("watering", !0), n();
+			this._filter({
+				...Fc,
+				plainWaterings: !0
+			}), n();
 		}}>${e.t("timeline.show_waterings")}</button></sp-empty-state>` : D`<sp-empty-state compact icon="mdi:filter-off-outline" .heading=${this._loaded.withPhotos ? e.t("timeline.no_photo_match") : e.t("timeline.no_match")}>
       <button slot="actions" type="button" class="btn outline" @click=${() => {
 			this._resetFilters(), n();
@@ -15574,11 +15589,14 @@ Nm = X, Nm.styles = [
     .fopts legend { padding: 8px 16px 4px; font-size: 13px; font-weight: 500; color: var(--sp-text-secondary); }
     .fopts hr { border: 0; border-top: 1px solid var(--divider-color, #e0e0e0); margin: 6px 0; }
     .pd label.fopt { display: flex; align-items: center; gap: 14px; min-height: 44px; margin: 0; padding: 0 16px; cursor: pointer; font-size: 14px; }
+    .pd label.fopt.sub { padding-inline-start: 50px; }
+    .fopt.sub:has(input:disabled) { opacity: .5; cursor: default; }
     .fopt:hover { background: color-mix(in srgb, var(--sp-text) 5%, transparent); }
     .pd .fopt input { width: 18px; height: 18px; min-height: 18px; margin: 0; padding: 0; flex: none; accent-color: var(--sp-primary); cursor: pointer; }
     .fopt ha-icon { --mdc-icon-size: 20px; color: color-mix(in srgb, var(--sp-primary) 60%, var(--sp-text)); }
     .factions { display: flex; justify-content: flex-end; padding: 6px 12px 4px; }
     sp-care-sheet .fopts legend, sp-care-sheet .pd label.fopt { padding-inline: 0; }
+    sp-care-sheet .pd label.fopt.sub { padding-inline-start: 34px; }
     .pd.sheet-foot { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; }
     /* The text of Reset lines up with the options above. */
     .sheet-foot .btn.text { margin-inline-start: -14px; }
@@ -15601,10 +15619,10 @@ Nm = X, Nm.styles = [
     .more button[aria-disabled="true"] { opacity: .55; cursor: default; }
     .tl-wait .sk-card { display: block; max-width: 420px; border-radius: var(--ha-card-border-radius, 12px); }
     .tl-end { position: relative; display: flex; align-items: center; min-height: 40px; margin: 0; padding: 24px 0 32px var(--tl-lead); font-size: 14px; color: var(--sp-text-secondary); }
-    .tl-end span { position: absolute; inset-inline-start: var(--tl-date, 0px); display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: color-mix(in srgb, var(--sp-success) 15%, var(--primary-background-color, #fafafa)); color: color-mix(in srgb, var(--sp-success) 55%, var(--sp-text)); }
+    .tl-end span { position: absolute; inset-inline-start: 0; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: color-mix(in srgb, var(--sp-success) 15%, var(--primary-background-color, #fafafa)); color: color-mix(in srgb, var(--sp-success) 55%, var(--sp-text)); }
     .tlpage .tl-month:last-child::before { -webkit-mask: none; mask: none; }
     /* The line runs on to the end mark, or to the button for older entries. */
-    .tl-end::before, .more::before { content: ""; position: absolute; top: 0; inset-inline-start: calc(var(--tl-date, 0px) + 19px); width: 2px; height: 24px; background: var(--tl-line); }
+    .tl-end::before, .more::before { content: ""; position: absolute; top: 0; inset-inline-start: 19px; width: 2px; height: 24px; background: var(--tl-line); }
     .more { position: relative; }
     .more::before { height: 100%; -webkit-mask: linear-gradient(#000, transparent); mask: linear-gradient(#000, transparent); }
     .busy { opacity: .6; transition: opacity .15s; }

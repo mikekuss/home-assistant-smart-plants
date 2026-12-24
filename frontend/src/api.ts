@@ -106,6 +106,7 @@ export const api = {
       ...query.plantId ? { plant_id: query.plantId } : {},
       ...query.kinds?.length ? { kinds: [...query.kinds] } : {},
       ...query.withPhotos ? { with_photos: true } : {},
+      ...query.photoKinds?.length ? { photo_kinds: [...query.photoKinds] } : {},
       ...query.limit ? { limit: query.limit } : {},
       ...cursor ? { cursor } : {},
     });

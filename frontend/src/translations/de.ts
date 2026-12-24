@@ -1425,6 +1425,7 @@ export const de: Catalog = {
   "timeline.filter_active_one": "Filter, {count} aktiv",
   "timeline.filter_active_other": "Filter, {count} aktiv",
   "timeline.kinds": "Pflegearten",
+  "timeline.plain_waterings": "Gießen ohne Fotos",
   "timeline.photos_only": "Nur Einträge mit Fotos",
   "timeline.reset": "Zurücksetzen",
   "timeline.done": "Fertig",

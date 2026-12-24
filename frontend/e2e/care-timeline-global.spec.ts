@@ -1,6 +1,5 @@
-import { expect, test, type Page, type TestInfo } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
-import { writeFile } from "node:fs/promises";
+import { expect, test, type Page } from "@playwright/test";
+import { audit, noOverflow } from "./audit.js";
 
 // The care timeline page for all plants in the packaged artifact, with
 // synthetic data: the entry points, the plant chip and the filter, paging,
@@ -19,16 +18,6 @@ const timelinePage = (page: Page) => page.locator("smart-plants-panel smart-plan
 const entries = (page: Page) => timelinePage(page).locator(".tl-entry");
 const headerButton = (page: Page) => page.locator("smart-plants-panel ha-icon-button.header-timeline");
 const filterButton = (page: Page) => timelinePage(page).locator("button.fbtn");
-
-async function audit(page: Page, info: TestInfo, name: string) {
-  const result = await new AxeBuilder({ page }).analyze();
-  const path = info.outputPath(`axe-${name}.json`);
-  await writeFile(path, JSON.stringify(result, null, 2));
-  await info.attach(`axe-${name}`, { path, contentType: "application/json" });
-  process.stdout.write(`AXE ${info.project.name}/${name}: ${result.passes.length} rule passes; ${result.violations.length} violations; ${result.incomplete.length} incomplete (${result.incomplete.map(r => r.id).join(", ") || "none"})\n`);
-  expect(result.violations, `${name}: ${JSON.stringify(result.violations.map(v => ({ id: v.id, nodes: v.nodes.map(n => n.target) })))}`).toEqual([]);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `${name}: no horizontal scroll`).toBe(true);
-}
 
 // Synthetic dark Home Assistant tokens.
 const dark = (page: Page) => page.evaluate(() => {
@@ -84,11 +73,18 @@ test("the filter applies at once, counts what is on, and folds plain waterings",
   const filter = page.getByRole("dialog", { name: "Filter" });
   await expect(filter).toBeVisible();
   // On a phone the options are slotted into the sheet, so they are looked up on the page.
-  const option = (name: string) => timelinePage(page).getByRole("checkbox", { name });
+  const option = (name: string) => timelinePage(page).getByRole("checkbox", { name, exact: true });
   await expect(option("Only entries with photos")).not.toBeChecked();
-  await expect(option("Watering")).not.toBeChecked();
-  if (info.project.name === "mobile") await audit(page, info, "timeline-filter-sheet");
+  // At first only waterings without a photo are left out.
+  await expect(option("Watering")).toBeChecked();
+  const plain = option("Waterings without photos");
+  await expect(plain).not.toBeChecked();
+  await audit(page, info, "timeline-filter");
+  await option("Watering").uncheck();
+  await expect(plain).toBeDisabled();
+  await expect(filterButton(page)).toHaveAccessibleName("Filter, 1 active");
   await option("Watering").check();
+  await plain.check();
   // The waterings of two plants share a row; on a wide screen also those of
   // the days around, whose photos stand above.
   await expect(timelinePage(page).locator(".tl-slim").first()).toHaveText(/(Garden Fern, Office Aloe [23]×|Office Aloe [23]×, Garden Fern)\s*Watering/);
@@ -98,14 +94,14 @@ test("the filter applies at once, counts what is on, and folds plain waterings",
   await expect(timelinePage(page).locator(".badge")).toHaveText("2");
   await timelinePage(page).getByRole("button", { name: "Reset", exact: true }).click();
   await expect(option("Pruning")).toBeChecked();
-  await expect(option("Watering")).not.toBeChecked();
+  await expect(plain).not.toBeChecked();
   if (info.project.name === "mobile") await timelinePage(page).getByRole("button", { name: "Done" }).click();
   else await page.keyboard.press("Escape");
   await expect(filter).toHaveCount(0);
   await expect(filterButton(page)).toBeFocused();
   // Nothing matches: a way back.
   await filterButton(page).click();
-  for (const name of ["Fertilizing", "Pruning", "Repotting", "Pest control", "Note", "Care task"]) if (await option(name).count()) await option(name).uncheck();
+  for (const name of ["Watering", "Fertilizing", "Pruning", "Repotting", "Pest control", "Note", "Care task"]) if (await option(name).count()) await option(name).uncheck();
   await option("Only entries with photos").check();
   await expect(timelinePage(page).getByRole("heading", { name: "No entries with photos for this selection." })).toBeVisible();
   if (info.project.name === "mobile") await timelinePage(page).getByRole("button", { name: "Done" }).click();
@@ -219,12 +215,6 @@ test("an entry deleted and a photo added on the plant show after going back", as
   await page.goto(seeded);
   await headerButton(page).click();
   await expect(entries(page)).toHaveCount(5);
-  // The care logged below is a watering, which doesn't show at first.
-  await filterButton(page).click();
-  await timelinePage(page).getByRole("checkbox", { name: "Watering" }).check();
-  const done = timelinePage(page).getByRole("button", { name: "Done" });
-  if (await done.count()) await done.click(); else await page.keyboard.press("Escape");
-  await expect(timelinePage(page).locator(".tl-slim").first()).toBeVisible();
   const fern = timelinePage(page).getByRole("button", { name: "Open Garden Fern" });
   await fern.click();
   await expect(panel(page).locator(".care-history [data-event].flash")).toBeFocused();
@@ -232,6 +222,7 @@ test("an entry deleted and a photo added on the plant show after going back", as
   const form = panel(page).locator("#care-form");
   await form.locator(".photo-add input[type=file]").setInputFiles({ name: "leaf.png", mimeType: "image/png", buffer: PNG });
   if (info.project.name === "mobile") await page.getByRole("dialog", { name: "Review photos" }).getByRole("button", { name: "Add", exact: true }).click();
+  // It is a watering, which shows at first because it has a photo.
   await form.locator(".care-actions").getByRole("button", { name: "Log care", exact: true }).click();
   await expect(form).toHaveCount(0);
   await panel(page).locator(".back").click();
@@ -339,7 +330,7 @@ test("older entries load while scrolling and with Show older; a failed page offe
   await entries(page).last().scrollIntoViewIfNeeded();
   await expect(entries(page)).toHaveCount(65);
   expect((await harness(page)).timelineRequests.filter(r => r.cursor).length).toBeGreaterThanOrEqual(2);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  await noOverflow(page);
 });
 
 test("the viewer pages across plants and on into the next page", async ({ page }, info) => {

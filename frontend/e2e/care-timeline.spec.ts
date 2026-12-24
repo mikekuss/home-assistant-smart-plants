@@ -1,6 +1,5 @@
-import { expect, test, type Page, type TestInfo } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
-import { writeFile } from "node:fs/promises";
+import { expect, test, type Page } from "@playwright/test";
+import { audit } from "./audit.js";
 
 // The care timeline in the packaged artifact, with synthetic data: the With
 // photos chip turns the care history into a timeline, its entries keep their
@@ -13,16 +12,6 @@ const harness = (page: Page) => page.evaluate(() => (window as unknown as Harnes
 const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name, exact: typeof name === "string" });
 const timeline = (page: Page) => page.locator("smart-plants-panel .care-history .tl");
 const photoButtons = (page: Page) => timeline(page).getByRole("button", { name: /^Open photo / });
-
-async function audit(page: Page, info: TestInfo, name: string) {
-  const result = await new AxeBuilder({ page }).analyze();
-  const path = info.outputPath(`axe-${name}.json`);
-  await writeFile(path, JSON.stringify(result, null, 2));
-  await info.attach(`axe-${name}`, { path, contentType: "application/json" });
-  process.stdout.write(`AXE ${info.project.name}/${name}: ${result.passes.length} rule passes; ${result.violations.length} violations; ${result.incomplete.length} incomplete (${result.incomplete.map(r => r.id).join(", ") || "none"})\n`);
-  expect(result.violations, `${name}: ${JSON.stringify(result.violations.map(v => ({ id: v.id, nodes: v.nodes.map(n => n.target) })))}`).toEqual([]);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `${name}: no horizontal scroll`).toBe(true);
-}
 
 // Synthetic dark Home Assistant tokens, to check the timeline inherits them.
 const dark = (page: Page) => page.evaluate(() => {

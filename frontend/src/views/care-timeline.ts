@@ -17,24 +17,23 @@ import { CARE_COLORS, CARE_ICONS } from "./plant.js";
 import "../components/sp-care-photo.js";
 
 // One line runs from the first month to the last entry. --tl-lead is the room
-// left of the entries: the circles on the line and, where there is space, the
-// dates in a column before it.
+// left of the entries: the circles on the line.
 export const timelineStyles = css`
   .tl, .tl-tail { container: timeline / inline-size; --tl-line: color-mix(in srgb, var(--sp-primary) 30%, var(--divider-color, #e0e0e0)); }
   .tl { padding: 8px 16px 24px; --sp-tl-page: var(--ha-card-background, var(--sp-card)); }
   .tl .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
   .tl > *, .tl-tail > * { --tl-lead: 52px; }
   .tl .tl-month { position: relative; margin: 0; padding: 0 0 0 var(--tl-lead); border: 0; border-radius: 0; background: none; }
-  .tl-month::before { content: ""; position: absolute; top: 0; bottom: 0; inset-inline-start: calc(var(--tl-date, 0px) + 19px); width: 2px; background: var(--tl-line); }
+  .tl-month::before { content: ""; position: absolute; top: 0; bottom: 0; inset-inline-start: 19px; width: 2px; background: var(--tl-line); }
   .tl-month:first-child::before { top: 22px; }
   /* With nothing after it the line runs out. */
   .tl-month:last-child::before { -webkit-mask: linear-gradient(#000 calc(100% - 64px), transparent); mask: linear-gradient(#000 calc(100% - 64px), transparent); }
-  .tl-month-h { position: sticky; top: var(--sp-timeline-sticky, 0px); z-index: 2; margin: 0 0 8px calc(var(--tl-lead) * -1); padding: 8px 0 8px var(--tl-lead); background: var(--sp-tl-page); font-size: 22px; font-weight: 400; line-height: 28px; color: var(--sp-text); }
+  .tl-month-h { position: sticky; top: 0; z-index: 2; margin: 0 0 8px calc(var(--tl-lead) * -1); padding: 8px 0 8px var(--tl-lead); background: var(--sp-tl-page); font-size: 22px; font-weight: 400; line-height: 28px; color: var(--sp-text); }
   .tl-month + .tl-month .tl-month-h { margin-top: 0; }
   /* The line passes the heading too, which hides it while it sticks. */
-  .tl-month-h::before { content: ""; position: absolute; top: 0; bottom: 0; inset-inline-start: calc(var(--tl-date, 0px) + 19px); width: 2px; background: var(--tl-line); }
+  .tl-month-h::before { content: ""; position: absolute; top: 0; bottom: 0; inset-inline-start: 19px; width: 2px; background: var(--tl-line); }
   .tl-month:first-child .tl-month-h::before { top: 22px; }
-  .tl-month-h::after { content: ""; position: absolute; top: 16px; inset-inline-start: calc(var(--tl-date, 0px) + 14px); box-sizing: border-box; width: 12px; height: 12px; border: 3px solid var(--sp-primary); border-radius: 50%; background: var(--sp-tl-page); }
+  .tl-month-h::after { content: ""; position: absolute; top: 16px; inset-inline-start: 14px; box-sizing: border-box; width: 12px; height: 12px; border: 3px solid var(--sp-primary); border-radius: 50%; background: var(--sp-tl-page); }
   /* Some languages write months in lower case; as a heading they start tall. */
   .tl-month-h > span { display: inline-block; }
   .tl-month-h > span::first-letter { text-transform: uppercase; }
@@ -54,7 +53,7 @@ export const timelineStyles = css`
   .tl-entry.photo:not(:last-child) { margin-bottom: 10px; }
 
   /* The circle of the care kind, on the line. */
-  .tl-ic { position: absolute; top: 0; inset-inline-start: calc(var(--tl-lead) * -1 + var(--tl-date, 0px)); display: grid; place-items: center; width: 40px; height: 40px; }
+  .tl-ic { position: absolute; top: 0; inset-inline-start: calc(var(--tl-lead) * -1); display: grid; place-items: center; width: 40px; height: 40px; }
   .tl-ic::before { content: ""; grid-area: 1 / 1; width: var(--dot, 36px); height: var(--dot, 36px); border-radius: 50%; background: color-mix(in srgb, var(--kc, var(--sp-primary)) var(--fill, 18%), var(--sp-tl-page)); box-shadow: 0 0 0 4px var(--sp-tl-page); }
   .tl-ic ha-icon { grid-area: 1 / 1; --mdc-icon-size: var(--glyph, 19px); color: color-mix(in srgb, var(--kc) 62%, var(--sp-text)); }
   .tl-day > .tl-entries > li:first-child > .tl-ic { top: -12px; }
@@ -72,16 +71,13 @@ export const timelineStyles = css`
   .tl-entry.flash .tl-card, .tl-entry.flash .tl-main { animation: sp-tl-flash 2s ease-out; }
   @keyframes sp-tl-flash { 0%, 35% { box-shadow: 0 0 0 3px var(--sp-primary); } }
   /* One photo keeps close to its own shape; several share an area of 4 to 3. */
-  .tl-photos { display: grid; gap: 3px; min-width: 0; aspect-ratio: 4 / 3; grid-template: repeat(2, minmax(0, 1fr)) / repeat(6, minmax(0, 1fr)); }
-  .tl-photos button { position: relative; display: block; grid-column: span 2; width: 100%; height: 100%; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: 0; overflow: hidden; background: var(--surface); cursor: zoom-in; }
+  .tl-photos { display: grid; gap: 3px; min-width: 0; aspect-ratio: 4 / 3; grid-template-rows: minmax(0, 1fr); }
+  .tl-photos button { position: relative; display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: 0; overflow: hidden; background: var(--surface); cursor: zoom-in; }
   .tl-photos.n1 { aspect-ratio: var(--lead, 1); }
-  .tl-photos.n1 button { grid-area: 1 / 1 / -1 / -1; }
-  .tl-photos.n2 button { grid-area: span 2 / span 3; }
-  .tl-photos.n3 { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+  .tl-photos.n2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tl-photos.n3 { grid-template: repeat(2, minmax(0, 1fr)) / minmax(0, 3fr) minmax(0, 2fr); }
   .tl-photos.n4 { grid-template: repeat(3, minmax(0, 1fr)) / minmax(0, 5fr) minmax(0, 2fr); }
-  .tl-photos.n3 button, .tl-photos.n4 button { grid-column: auto; }
   .tl-photos.n3 button:first-child, .tl-photos.n4 button:first-child { grid-row: 1 / -1; }
-  .tl-photos.n5 button:nth-child(-n+2) { grid-column: span 3; }
   .tl-photos button:focus-visible { outline: 3px solid var(--sp-primary); outline-offset: -3px; }
   .tl-photos sp-care-photo { transition: transform .3s cubic-bezier(.2, 0, 0, 1); }
   @media (hover: hover) { .tl-photos button:hover sp-care-photo { transform: scale(1.025); } }
@@ -205,7 +201,7 @@ function leadRatio(o: TimelineOptions, id: string): number {
 // drawn clearly larger than the 640 px one, the small one only in the small
 // places of a collage.
 function photoVariant(o: TimelineOptions, index: number, count: number): CarePhotoSize {
-  if (count > 1) return count === 2 || (count < 5 && index === 0) ? "thumb2x" : thumbnailSize();
+  if (count > 1) return index === 0 || count === 2 ? "thumb2x" : thumbnailSize();
   if (typeof window === "undefined") return "thumb2x";
   return Math.min(window.innerWidth, o.columns ? 400 : 480) * window.devicePixelRatio > (o.columns ? 560 : 960) ? "large" : "thumb2x";
 }
@@ -214,7 +210,7 @@ function photoGrid(o: TimelineOptions, event: CareEvent, ids: readonly string[])
   const fresh = o.sprouting?.eventId === event.id ? ids.filter(id => o.sprouting!.photos.has(id)) : [];
   const entry = o.photoEntry?.(event) ?? entryText(o.l, event, o.title(event));
   const plantId = o.plantOf?.(event) ?? o.plantId;
-  return html`<div class=${`tl-photos n${Math.min(ids.length, 6)}${fresh.length ? " sprouting" : ""}`} style=${ids.length === 1 ? `--lead: ${leadRatio(o, ids[0]!).toFixed(3)}` : ""}>${repeat(ids, id => id, (id, index) => {
+  return html`<div class=${`tl-photos n${ids.length}${fresh.length ? " sprouting" : ""}`} style=${ids.length === 1 ? `--lead: ${leadRatio(o, ids[0]!).toFixed(3)}` : ""}>${repeat(ids, id => id, (id, index) => {
     const meta = o.photos[id];
     return html`<button type="button" class=${fresh.includes(id) ? "fresh" : ""} style=${`--i: ${Math.max(0, fresh.indexOf(id))}`} data-photo=${id}
       aria-label=${o.l.t("care_photos.open", { index: index + 1, count: ids.length, entry })} @click=${(e: Event) => o.onOpen(event, id, e.currentTarget as HTMLElement)}>
@@ -233,7 +229,7 @@ function entryRow(o: TimelineOptions, event: CareEvent, withTime: boolean, when?
   const details = [...event.provenance === "sensor" ? [l.t("care.from_sensor")] : [], ...detailsOf(l, event)];
   const time = withTime ? html`<time datetime=${event.occurred_at}>${l.recordedTime(event.occurred_at)}</time>` : nothing;
   const menu = o.menu?.(event);
-  const classes = ["tl-entry", ids.length ? "photo" : "tl-row", !ids.length && MAJOR.has(event.kind) ? "major" : "", !ids.length && isPlainWatering(event) ? "tl-slim" : "", menu ? "menu" : "", o.flash === event.id ? "flash" : ""].filter(Boolean).join(" ");
+  const classes = ["tl-entry", ids.length ? "photo" : "tl-row", !ids.length && MAJOR.has(event.kind) ? "major" : "", !ids.length && isPlainWatering(event) ? "tl-slim" : "", o.flash === event.id ? "flash" : ""].filter(Boolean).join(" ");
   const header = o.header?.(event);
   const text = note ? html`<p class="tl-note">${note}</p>` : nothing;
   // On a wide timeline a note says for itself what it is; its name is only read out.

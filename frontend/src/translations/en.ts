@@ -1424,6 +1424,7 @@ export const en = {
   "timeline.filter_active_one": "Filter, {count} active",
   "timeline.filter_active_other": "Filter, {count} active",
   "timeline.kinds": "Care kinds",
+  "timeline.plain_waterings": "Waterings without photos",
   "timeline.photos_only": "Only entries with photos",
   "timeline.reset": "Reset",
   "timeline.done": "Done",

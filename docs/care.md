@@ -136,15 +136,15 @@ Retired plants are included until you delete them for good; on a phone their ent
 - **Pick a plant:** the button at the top left shows **All plants** or the plant picked. Retired
   plants follow at the end of its list. With one plant picked, each day shows the plant's age.
 - **Filter:** the filter button at the top right lists the kinds of care that occur and **Only
-  entries with photos**. At first everything shows except waterings, also those with a photo; tick
-  **Watering** to add them. A change applies at once, and the number on the button says how many
-  settings differ from how it starts; **Reset** goes back to that. The plant and the filters stay
-  as picked until the page is loaded again.
-- **Only waterings so far:** the page says so and offers **Show waterings**.
+  entries with photos**. At first everything shows except waterings without a photo; tick
+  **Waterings without photos** to add them, or untick **Watering** to leave out all waterings. A
+  change applies at once, and the number on the button says how many settings differ from how it
+  starts; **Reset** goes back to that. The plant and the filters stay as picked until the page is
+  loaded again.
+- **Only waterings without photos so far:** the page says so and offers **Show waterings**.
 - **Entries without a photo** stay small: the plant, the kind of care, what was used, and the note.
 - **Waterings:** while other kinds show too, waterings without a note or photo share one line per
-  day, such as "Aloe 2×, Fern". Days in a row with nothing else share one line with
-  their dates.
+  day, such as "Aloe 2×, Fern". Days in a row with nothing else share one line with their dates.
 - **Open the plant:** the plant's name on an entry opens its **Care** tab with that entry
   highlighted, or a retired plant's page. Entries can only be edited there. Back, also the
   browser's or phone's, returns to the same place on the timeline, with your changes. If the entry

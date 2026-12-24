@@ -40,7 +40,7 @@ export function isPlainWatering(event: CareEvent): boolean {
 // and by the day they were recorded on. Folding only helps while more than
 // one kind is shown: a day's plain waterings then become one row, and days
 // with nothing else in a row merge into one range.
-export const foldsWaterings = (events: readonly CareEvent[]): boolean => new Set(events.map(event => event.kind)).size > 1;
+const foldsWaterings = (events: readonly CareEvent[]): boolean => new Set(events.map(event => event.kind)).size > 1;
 export function groupTimeline(events: readonly CareEvent[], fold = foldsWaterings(events)): TimelineMonth[] {
   const months = new Map<string, Map<string, CareEvent[]>>();
   for (const event of byDay(events)) {
@@ -140,15 +140,22 @@ export function ageLabel(l: Localizer, acquiredAt: string | null | undefined, da
   return y && m ? l.t("archive.duration_both", { years: y, months: m }) : y || m;
 }
 
-// The kinds the filter leaves out until someone asks for them: waterings are
-// by far the most entries and would bury everything else.
-export const HIDDEN_AT_FIRST: readonly CareEvent["kind"][] = ["watering"];
+// What the filter of the timeline page is set to. Waterings without a photo
+// are by far the most entries and would bury everything else, so they show
+// only once someone asks for them.
+export interface TimelineFilter {
+  hidden: ReadonlySet<CareEvent["kind"]>;
+  plainWaterings: boolean;
+  photos: boolean;
+}
+export const FILTER_AT_FIRST: TimelineFilter = { hidden: new Set(), plainWaterings: false, photos: false };
 
 // How far the filter is from how it starts, for the count on its button: the
-// kinds switched on or off, of those that occur, plus one for "Only entries
-// with photos" while it applies.
-export function activeFilters(hidden: ReadonlySet<string>, available: readonly string[], photos: boolean): number {
-  return available.filter(kind => hidden.has(kind) !== (HIDDEN_AT_FIRST as readonly string[]).includes(kind)).length + (photos ? 1 : 0);
+// kinds switched off, of those that occur, waterings without photos, and
+// "Only entries with photos", which leaves those out again.
+export function activeFilters(filter: TimelineFilter, available: readonly CareEvent["kind"][]): number {
+  const waterings = filter.plainWaterings && !filter.photos && !filter.hidden.has("watering") && available.includes("watering");
+  return available.filter(kind => filter.hidden.has(kind)).length + (waterings ? 1 : 0) + (filter.photos ? 1 : 0);
 }
 
 // "Aloe 2×, Fern" for the plain waterings of several plants, in the order

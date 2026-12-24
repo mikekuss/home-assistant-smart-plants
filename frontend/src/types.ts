@@ -264,7 +264,14 @@ export interface CarePhotoLimits { per_entry: number; per_plant: number; total: 
 // A care entry of the timeline across plants: whose it is, and whether that
 // plant is retired.
 export interface TimelineEvent extends CareEvent { plant_id: string; retired: boolean }
-export interface CareTimelineQuery { plantId?: string | null; kinds?: readonly CareEvent["kind"][]; withPhotos?: boolean; limit?: number }
+export interface CareTimelineQuery {
+  plantId?: string | null;
+  kinds?: readonly CareEvent["kind"][];
+  withPhotos?: boolean;
+  // The kinds of which only entries with a photo are asked for.
+  photoKinds?: readonly CareEvent["kind"][];
+  limit?: number;
+}
 export interface CareTimelinePage {
   events: TimelineEvent[];
   carePhotos: CarePhotos;

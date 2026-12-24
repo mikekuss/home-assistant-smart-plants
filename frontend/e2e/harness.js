@@ -533,7 +533,7 @@ async function respond(message) {
       const all = scope.flatMap(v => v.events.map(e => ({ ...copy(e), plant_id: v.id, retired: v.retired })))
         .sort((a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at) || a.id.localeCompare(b.id));
       const facets = message.cursor ? null : { kinds: [...new Set(all.map(e => e.kind))], has_photos: all.some(e => e.photos?.length) };
-      let list = all.filter(e => (!message.kinds || message.kinds.includes(e.kind)) && (!message.with_photos || e.photos?.length));
+      let list = all.filter(e => (!message.kinds || message.kinds.includes(e.kind)) && (e.photos?.length || !(message.with_photos || message.photo_kinds?.includes(e.kind))));
       if (message.cursor) {
         const [at, id] = message.cursor.split("|"); const t = Date.parse(at);
         list = list.filter(e => Date.parse(e.occurred_at) < t || (Date.parse(e.occurred_at) === t && e.id > id));
