@@ -11,6 +11,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Plants can share a binary moisture sensor in a tray or pond. Choose an expected
   state or set a wet or dry reminder.
 - The admin action `smart_plants.get_care_history` returns a plant’s care events and their origin.
+- **Shed or garage** as a placement.
+
+### Changed
+
+- **Placement and water** is a card of its own on a plant's **Settings** tab, instead of fields
+  under **More details**. Its changes are saved right away.
+- **Does rain reach it?** replaces the rain exposure, for plants on a balcony or patio and
+  outdoors. *Covered outdoor* now shows as **Outdoors** with the answer **No, covered**. Stored
+  values stay as they are until you change them.
+- **Detect waterings** is one switch that shows what applies. By default it is on wherever no
+  rain arrives, now also in winter quarters and under a roof outdoors. For the plants you already
+  have, detection stays on or off as it was.
+- The placement *dormant storage* is called **Winter quarters** in English.
+- The WebSocket API only accepts known values for a placement. A plant that already has another
+  value keeps it.
+
+### Fixed
+
+- A watering you log takes the place of only one detected watering, the closest one, not of two.
+- A watering you log at the same moment as Smart Plants detects it is no longer logged twice.
 
 ## [0.22.0] - 2026-12-24
 

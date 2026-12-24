@@ -471,6 +471,9 @@ export const plantStyles = css`
   .setrow + .setrow { border-top: 1px solid var(--divider-color, #e0e0e0); }
   .setrow-h { font-size: 15px; }
   .setrow-d { font-size: 13px; color: var(--sp-text-secondary); overflow-wrap: anywhere; hyphens: auto; }
+  .setrow > select { width: auto; max-width: 210px; }
+  .setrow > label.setrow-h, .setrow label.setrow-h { display: block; margin: 0; }
+  .pd .setrow .linkbtn { display: block; margin: 0; padding: 4px 0; min-height: 24px; border: 0; background: none; color: color-mix(in srgb, var(--sp-primary) 60%, var(--sp-text)); font: inherit; font-size: 13px; font-weight: 500; text-align: start; cursor: pointer; }
   .setrow-editor { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
   .setrow-editor label { margin: 4px 0; }
   /* After the button rules, which reset margins: header actions stay at the end when they wrap. */
@@ -559,6 +562,7 @@ export const plantStyles = css`
   .pd .seg button { min-height: 32px; height: auto; margin: 0; padding: 4px 12px; border: 0; border-radius: 0; background: transparent; font: inherit; font-size: 13px; color: var(--sp-text-secondary); cursor: pointer; white-space: nowrap; }
   .pd .seg button + button { border-inline-start: 1px solid var(--divider-color, #bdbdbd); }
   .pd .seg button[aria-pressed="true"] { background: color-mix(in srgb, var(--sp-primary) 14%, transparent); color: color-mix(in srgb, var(--sp-primary) 60%, var(--sp-text)); font-weight: 500; }
+  .pd .placement-card .seg button { min-height: 40px; }
   .pd .seg button:focus-visible { outline: 2px solid var(--sp-primary); outline-offset: -2px; }
   .history-message { min-height: 120px; display: grid; place-items: center; text-align: center; }
   /* The placeholder takes the chart's height: the plot, its readout row and the legend. */
@@ -598,6 +602,9 @@ export const plantStyles = css`
     .cols { grid-template-columns: minmax(0, 1fr); }
     .setrow { grid-template-columns: minmax(0, 1fr); }
     .setrow > .btn, .setrow > .row { justify-self: start; margin-inline-start: -12px; }
+    .setrow:has(> .switch) { grid-template-columns: minmax(0, 1fr) auto; }
+    .setrow > select { width: 100%; max-width: none; }
+    .pd .placement-card .seg button { flex: 1; }
     .thr { grid-template-columns: minmax(0, 1fr); }
     .li { padding: 10px 12px; gap: 10px; }
     .pd .rel-group { padding-inline: 12px; }

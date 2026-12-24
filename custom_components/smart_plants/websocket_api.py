@@ -251,6 +251,9 @@ from .manager import (
 )
 from .models import (
     CARE_TASK_INSTRUCTIONS_MAX_LEN,
+    PLACEMENT_EXPOSURES,
+    PLACEMENT_MODES,
+    PLACEMENT_RAIN_EXPOSURES,
     WINTER_THRESHOLD_ROLES,
     ArchivedPlant,
     PlantPlacement,
@@ -494,14 +497,35 @@ def _provider_error(connection: ActiveConnection, msg_id: int, err: Exception) -
     connection.send_error(msg_id, code, message)
 
 
-def _placement_from_msg(value: Any) -> PlantPlacement | None:
-    """Convert an inbound placement payload, mapping ValueError to invalid_format."""
+def _placement_from_msg(
+    value: Any, stored: PlantPlacement | None = None
+) -> PlantPlacement | None:
+    """
+    Convert an inbound placement payload, mapping ValueError to invalid_format.
+
+    Only values Smart Plants knows are accepted. A plant can hold another one
+    from before this was checked; sending ``stored`` back unchanged still
+    works, so the rest of the plant stays editable.
+    """
     if value is None:
         return None
     try:
-        return PlantPlacement.from_storage(value)
+        placement = PlantPlacement.from_storage(value)
     except ValueError as err:
         raise SmartPlantsValidationError(str(err)) from err
+    for field, known in (
+        ("mode", PLACEMENT_MODES),
+        ("exposure", PLACEMENT_EXPOSURES),
+        ("rain_exposure", PLACEMENT_RAIN_EXPOSURES),
+    ):
+        sent = getattr(placement, field)
+        if sent is None or sent in known:
+            continue
+        if stored is None or sent != getattr(stored, field):
+            raise SmartPlantsValidationError(
+                f"plant placement {field} is not a known value"
+            )
+    return placement
 
 
 # --- Command handlers -----------------------------------------------------
@@ -645,7 +669,9 @@ async def _handle_update(
         if "species" in msg:
             kwargs["species"] = _species_from_msg(msg["species"])
         if "placement" in msg:
-            kwargs["placement"] = _placement_from_msg(msg["placement"])
+            kwargs["placement"] = _placement_from_msg(
+                msg["placement"], manager.get_plant(msg["plant_id"]).placement
+            )
         plant = await manager.async_update_plant(msg["plant_id"], **kwargs)
     except Exception as err:  # noqa: BLE001
         _send_manager_error(connection, msg, err)

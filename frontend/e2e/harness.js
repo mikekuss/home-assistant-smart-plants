@@ -643,7 +643,7 @@ async function respond(message) {
       if (state.loseCreateResponse) { state.loseCreateResponse = false; reject("unknown_error"); }
       return hold(message.type, { plant: copy(created) });
     }
-    case "smart_plants/plants/update": return { plant: revise(p, Object.fromEntries(["name", "acquired_at", "placement", "category", "tags", "species"].filter(k => Object.hasOwn(message, k)).map(k => [k, message[k]]))) };
+    case "smart_plants/plants/update": return { plant: revise(p, Object.fromEntries(["name", "acquired_at", "placement", "watering_detection", "category", "tags", "species"].filter(k => Object.hasOwn(message, k)).map(k => [k, message[k]]))) };
     case "smart_plants/plants/set_area": state.devices.find(d => d.identifiers[0][1] === p.id).area_id = message.area_id; return { plant: revise(p, {}) };
     case "smart_plants/moisture/configure": {
       if (message.moisture.sources.some(s => {

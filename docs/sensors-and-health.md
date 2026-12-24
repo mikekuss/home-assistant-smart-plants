@@ -187,9 +187,9 @@ applies. Most plants don't need them, and a plant without winter values doesn't 
 Winter applies to a plant with winter values:
 
 - during its [rest period](care.md#set-a-rest-period), or
-- while its placement is **Dormant storage** (under **More details**).
+- while its placement is **Winter quarters** (under **Placement and water**).
 
-Either one is enough. Dormant storage has no end date: winter values apply until you change
+Either one is enough. Winter quarters have no end date: winter values apply until you change
 the placement.
 
 To add them, open the plant's **Settings** tab, expand **Other targets** and select **Add winter
@@ -216,10 +216,10 @@ the warning follows the suggestion: it only appears when the survival temperatur
 normal soil floor.
 
 While winter values apply, the plant page shows **Winter values until end of** *month* (rest
-period) or **Winter values · dormant storage**. Select it to see what changes, such as
+period) or **Winter values · winter quarters**. Select it to see what changes, such as
 *Temperature 0–35 °C instead of 10–35 °C*. Ranges that use a winter value show a snowflake, and
-the overview and the dashboard card show a snowflake next to the status. A plant in dormant
-storage without winter values that reports *Too cold*, *Soil too cold*, *Low light* or *Needs
+the overview and the dashboard card show a snowflake next to the status. A plant in winter
+quarters without winter values that reports *Too cold*, *Soil too cold*, *Low light* or *Needs
 water* offers **Add winter values** next to the problem.
 
 The problem sensors use the winter values while they apply, so automations keep working

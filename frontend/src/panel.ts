@@ -2,13 +2,14 @@ import { displayField, displayNumber, displayUnit, sourceField } from "./tempera
 import { LitElement, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import type { PropertyValues } from "lit";
+import { live } from "lit/directives/live.js";
 import { repeat } from "lit/directives/repeat.js";
 import { api, ApiError } from "./api.js";
 import type { UpdatePlantInput } from "./api.js";
-import { aggregationLabel, areaEditor, moistureEditor, placementEditor, placementLabel, roleSourcesEditor, selectField, snapshotView, textField, wateringDetectionEditor } from "./editors.js";
+import { aggregationLabel, areaEditor, moistureEditor, placementLabel, roleSourcesEditor, selectField, siteDetailsEditor, snapshotView, textField, wateringDetectionText } from "./editors.js";
 import { createLocalizer, isMessageKey } from "./localize.js";
 import type { Localizer, MessageKey } from "./localize.js";
-import { CO2_STRESS_BUILTIN_DEFAULTS, CO2_STRESS_KEYS, CONDUCTIVITY_STRESS_BUILTIN_DEFAULTS, CONDUCTIVITY_STRESS_KEYS, HUMIDITY_STRESS_BUILTIN_DEFAULTS, HUMIDITY_STRESS_KEYS, LOW_BATTERY_STRESS_BUILTIN_DEFAULTS, LOW_BATTERY_STRESS_KEYS, LOW_LIGHT_STRESS_BUILTIN_DEFAULTS, LOW_LIGHT_STRESS_KEYS, SOIL_TEMPERATURE_STRESS_BUILTIN_DEFAULTS, SOIL_TEMPERATURE_STRESS_KEYS, TEMPERATURE_STRESS_BUILTIN_DEFAULTS, TEMPERATURE_STRESS_KEYS, builtin, canonicalMoisture, co2StressInput, conductivityStressInput, confidenceGloss, confidenceLabel, contributorLabel, effectiveThresholds, humidityStressInput, keys, lowBatteryInput, lowLightInput, manualSpecies, missingMainSensor, moistureInput, moistureRole, plantDevice, problemBinaries, resolveSource, roleSourceConfig, roleSourceInput, roleSourceSpec, ROLE_SOURCE_SPECS, canonicalRoleSources, validateRoleSources, soilTemperatureStressInput, speciesCommonName, tags, temperatureStressInput, validateCo2StressOverrides, validateConductivityStressOverrides, validateHumidityStressOverrides, validateLowBatteryOverrides, validateLowLightOverrides, validateMoisture, validateSoilTemperatureStressOverrides, validateTaxonomy, validateTemperatureStressOverrides, THRESHOLD_RULES, invalidThresholdKeys, moistureTargetErrors } from "./model.js";
+import { CO2_STRESS_BUILTIN_DEFAULTS, CO2_STRESS_KEYS, CONDUCTIVITY_STRESS_BUILTIN_DEFAULTS, CONDUCTIVITY_STRESS_KEYS, HUMIDITY_STRESS_BUILTIN_DEFAULTS, HUMIDITY_STRESS_KEYS, LOW_BATTERY_STRESS_BUILTIN_DEFAULTS, LOW_BATTERY_STRESS_KEYS, LOW_LIGHT_STRESS_BUILTIN_DEFAULTS, LOW_LIGHT_STRESS_KEYS, ROLE_SOURCE_SPECS, SOIL_TEMPERATURE_STRESS_BUILTIN_DEFAULTS, SOIL_TEMPERATURE_STRESS_KEYS, TEMPERATURE_STRESS_BUILTIN_DEFAULTS, TEMPERATURE_STRESS_KEYS, THRESHOLD_RULES, asksForRain, builtin, canonicalMoisture, canonicalRoleSources, co2StressInput, conductivityStressInput, confidenceGloss, confidenceLabel, contributorLabel, detectsWaterings, effectiveThresholds, humidityStressInput, invalidThresholdKeys, keys, lowBatteryInput, lowLightInput, manualSpecies, missingMainSensor, moistureInput, moistureRole, moistureTargetErrors, movedTo, placements, plantDevice, problemBinaries, rainExposure, rainReach, resolveSource, roleSourceConfig, roleSourceInput, roleSourceSpec, shownPlacement, soilTemperatureStressInput, speciesCommonName, tags, temperatureStressInput, validateCo2StressOverrides, validateConductivityStressOverrides, validateHumidityStressOverrides, validateLowBatteryOverrides, validateLowLightOverrides, validateMoisture, validateRoleSources, validateSoilTemperatureStressOverrides, validateTaxonomy, validateTemperatureStressOverrides } from "./model.js";
 import type { ProblemBinaryRole, SourceRole } from "./model.js";
 import "./components/index.js";
 import { fadeIn, reducedMotion } from "./components/motion.js";
@@ -31,7 +32,7 @@ import type { CropApplyDetail } from "./components/sp-photo-crop.js";
 import { sameCrop } from "./crop-geometry.js";
 import type { PhotoCrop } from "./crop-geometry.js";
 import type { CarePhotoResult } from "./api.js";
-import { skeletonStyles, themeFallbacks } from "./components/shared-styles.js";
+import { skeletonStyles, switchStyles, themeFallbacks } from "./components/shared-styles.js";
 import { isDefined } from "./ha-elements.js";
 import { chipText } from "./overview-model.js";
 import { READING_ROLES, ROLE_META, formatValue, isReadingRole, readingLabel, relativeTime } from "./status.js";
@@ -176,7 +177,7 @@ import type { FoundNotification } from "./notifications.js";
 import { RELATED_LIMIT, automationDetail, capRows, relatedAutomations } from "./related-automations.js";
 import type { AutomationRow, RelatedAutomations } from "./related-automations.js";
 import type { PlantOverview } from "./overview-model.js";
-import type { CareEvent, CareHistory, CarePhotoLimits, CareTask, Evaluation, HAArea, HADevice, HAEntity, HAState, HealthEvaluation, HomeAssistantLike, MoistureInput, PanelCapabilities, PanelInfo, PhotoMeta, PlantPlacement, PlantRecord, RoleSourceInput, SpeciesPreview, SpeciesSearchResult } from "./types.js";
+import type { CareEvent, CareHistory, CarePhotoLimits, CareTask, Evaluation, HAArea, HADevice, HAEntity, HAState, HealthEvaluation, HomeAssistantLike, MoistureInput, PanelCapabilities, PanelInfo, PhotoMeta, PlantRecord, RoleSourceInput, SpeciesPreview, SpeciesSearchResult } from "./types.js";
 import type { Thumbnail } from "./views/overview.js";
 import { SPECIES_QUERY_MAX, inputMaxLength, withinChars } from "./text.js";
 import { closeModal, modalClosed, noteModalFocus, openModal } from "./modal.js";
@@ -190,8 +191,8 @@ const TIMELINE_ROUTE = /^\/timeline\/?$/;
 interface TimelineOrigin { plantId: string; eventId: string }
 // The Retired plants list, or one retired plant.
 const RETIRED_ROUTE = /^\/retired(?:\/([^/]+))?\/?$/;
-interface Edits { name: string; acquired: string; placement: PlantPlacement | null; wateringDetection: boolean | null; category: string; tagText: string; area: string; common: string; latin: string; moisture: MoistureInput | null }
-type SaveKind = "identity" | "taxonomy" | "area" | "moisture" | "species";
+interface Edits { name: string; acquired: string; exposure: string | null; container: boolean | null; category: string; tagText: string; area: string; common: string; latin: string; moisture: MoistureInput | null }
+type SaveKind = "identity" | "placement" | "taxonomy" | "area" | "moisture" | "species";
 interface Conflict { before: PlantRecord; after: PlantRecord; changes: string[] }
 // A note that is created together with its first photo.
 interface PhotoNote { occurredAt: string; text: string }
@@ -266,7 +267,7 @@ function stored(key: string): string | null { try { return localStorage.getItem(
 function store(key: string, value: string): void { try { localStorage.setItem(key, value); } catch { /* not persisted */ } }
 
 export class SmartPlantsPanel extends LitElement {
-  static styles = [themeFallbacks, skeletonStyles, styles, plantStyles, carePlanStyles, carePhotoStyles, timelineStyles];
+  static styles = [themeFallbacks, skeletonStyles, styles, switchStyles, plantStyles, carePlanStyles, carePhotoStyles, timelineStyles];
   // The bundle this document is running, taken from the URL it was loaded from.
   static bundleVersion: string | null = loadedBundleVersion(import.meta.url);
   @property({ attribute: false }) public hass?: HomeAssistantLike;
@@ -1010,7 +1011,7 @@ export class SmartPlantsPanel extends LitElement {
   }
   private _beginEdit(plant: PlantRecord): void {
     const m = moistureRole(plant); this._base = structuredClone(plant); this._baseArea = plantDevice(plant, this._devices)?.area_id ?? "";
-    this._edits = { name: plant.name, acquired: plant.acquired_at ?? "", placement: structuredClone(plant.placement), wateringDetection: plant.watering_detection ?? null, category: plant.category ?? "", tagText: plant.tags.join(", "), area: this._baseArea, common: plant.species?.snapshot.common_name ?? "", latin: plant.species?.snapshot.latin_name ?? "", moisture: m ? moistureInput(m) : null };
+    this._edits = { name: plant.name, acquired: plant.acquired_at ?? "", exposure: plant.placement?.exposure ?? null, container: plant.placement?.container ?? null, category: plant.category ?? "", tagText: plant.tags.join(", "), area: this._baseArea, common: plant.species?.snapshot.common_name ?? "", latin: plant.species?.snapshot.latin_name ?? "", moisture: m ? moistureInput(m) : null };
     this._conflict = null; this._areaReview = false; this._targetsChecked = false; this._preview = null; this._results = []; this._provider = "manual"; this._thresholdRole = null; this._thresholdEdits = null; this._thresholdBaseline = null; this._thresholdError = ""; this._pendingThresholdSwitch = null;
     this._sourceRole = null; this._sourceEdits = null; this._sourceBaseline = null; this._sourceError = ""; this._pendingSourceSwitch = null; this._allSourceSensors = false; this._sourceUnavailable = null; this._moistureSourceError = "";
   }
@@ -2565,7 +2566,8 @@ export class SmartPlantsPanel extends LitElement {
     const input: UpdatePlantInput = { plant_id: base.id, expected_revision: base.revision };
     if (kind === "identity") {
       if (!edit.name.trim() || !withinChars(edit.name.trim(), 200) || (edit.acquired && !Number.isFinite(Date.parse(edit.acquired)))) { this._error = this._l.t("error.identity"); return; }
-      Object.assign(input, { name: edit.name.trim(), acquired_at: edit.acquired ? new Date(edit.acquired).toISOString() : null, placement: edit.placement, watering_detection: edit.wateringDetection });
+      Object.assign(input, { name: edit.name.trim(), acquired_at: edit.acquired ? new Date(edit.acquired).toISOString() : null });
+      if (base.placement && (edit.exposure !== base.placement.exposure || edit.container !== base.placement.container)) input.placement = { ...base.placement, exposure: edit.exposure, container: edit.container };
     }
     if (kind === "taxonomy") {
       const error = validateTaxonomy(edit.category, tags(edit.tagText), this._l); if (error) { this._error = error; return; }
@@ -2677,8 +2679,8 @@ export class SmartPlantsPanel extends LitElement {
     const retained: Partial<Edits> = {};
     if (edits.name !== before.name) retained.name = edits.name;
     if (edits.acquired !== (before.acquired_at ?? "")) retained.acquired = edits.acquired;
-    if (JSON.stringify(edits.placement) !== JSON.stringify(before.placement)) retained.placement = edits.placement;
-    if (edits.wateringDetection !== (before.watering_detection ?? null)) retained.wateringDetection = edits.wateringDetection;
+    if (after.placement && edits.exposure !== (before.placement?.exposure ?? null)) retained.exposure = edits.exposure;
+    if (after.placement && edits.container !== (before.placement?.container ?? null)) retained.container = edits.container;
     if (edits.category !== (before.category ?? "")) retained.category = edits.category;
     if (JSON.stringify(tags(edits.tagText)) !== JSON.stringify(before.tags)) retained.tagText = edits.tagText;
     if (edits.area !== this._baseArea) retained.area = edits.area;
@@ -2693,7 +2695,7 @@ export class SmartPlantsPanel extends LitElement {
       for (const k of keys) if (edits.moisture.threshold_overrides[k] !== beforeMoisture.threshold_overrides[k]) merged.threshold_overrides[k] = edits.moisture.threshold_overrides[k];
       retained.moisture = merged;
     }
-    const fields: Record<SaveKind, (keyof Edits)[]> = { identity: ["name", "acquired", "placement", "wateringDetection"], taxonomy: ["category", "tagText"], area: ["area"], species: ["common", "latin"], moisture: ["moisture"] };
+    const fields: Record<SaveKind, (keyof Edits)[]> = { identity: ["name", "acquired", "exposure", "container"], placement: [], taxonomy: ["category", "tagText"], area: ["area"], species: ["common", "latin"], moisture: ["moisture"] };
     if (saved) for (const key of fields[saved]) delete retained[key];
     this._beginEdit(after); this._edit(retained); this._areaReview = areaReview;
     if (sourceRole && sourceEdits && sourceBaseline) {
@@ -3796,11 +3798,11 @@ export class SmartPlantsPanel extends LitElement {
     const draft = this._winterDraft;
     if (draft) this._winterDraft = { ...draft, [role]: { ...draft[role], ...fields } };
   }
-  // Shows where the placement is chosen: Settings, More details.
+  // Shows where the placement is chosen: Settings, Placement and water.
   private _changePlacement(): void {
     if (this._dialog) this._closeDialog();
     this._winterOpen = false;
-    this._goTo("settings", '[data-section="more_details"] select', "more_details");
+    this._goTo("settings", "#placement-select");
   }
   private _setRestFromWinter(plant: PlantRecord): void {
     if (this._dialog) this._closeDialog();
@@ -4136,6 +4138,44 @@ export class SmartPlantsPanel extends LitElement {
       <button type="button" class="btn text sm" aria-expanded=${open ? "true" : "false"} aria-controls=${`setting-${row}-editor`} ?disabled=${forceOpen} @click=${() => open ? this._closeSetting(row) : this._openSetting(row)}>${open ? l.t("settings.close") : action}</button>
       ${open ? html`<div class="setrow-editor" id=${`setting-${row}-editor`}>${editor()}</div>` : nothing}</div>`;
   }
+  // Writes one change of the "Placement and water" card right away. The card
+  // shows the stored values, so a change that isn't saved goes back by itself.
+  private async _savePlacement(part: Pick<UpdatePlantInput, "placement" | "watering_detection">, focus: string): Promise<void> {
+    const hass = this.hass; const base = this._base;
+    if (!hass || !base || this._formBusy || this._blocked || this._conflict) return;
+    const context = this._context;
+    await this._mutate(() => api.update(hass, { plant_id: base.id, expected_revision: base.revision, ...part }), false, "placement");
+    if (context !== this._context) return;
+    await this.updateComplete;
+    const root = this.shadowRoot;
+    // The message about a failed save stands above the plant, out of view here.
+    if (this._error || this._conflict) root?.querySelector<HTMLElement>(".panel-content [role=alert]")?.scrollIntoView?.({ block: "nearest" });
+    // The controls were disabled while saving, which drops the focus.
+    else if (!root?.activeElement) root?.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true });
+  }
+  // Where the plant stands, whether rain reaches it there and whether waterings
+  // are logged from its soil moisture sensor.
+  private _renderPlacementCard(plant: PlantRecord, disabled: boolean) {
+    const l = this._l; const placement = plant.placement; const choice = plant.watering_detection ?? null;
+    const mode = placement ? shownPlacement(placement.mode) : ""; const reach = rainReach(placement);
+    const cap = (text: string) => text.charAt(0).toLocaleUpperCase(l.language) + text.slice(1);
+    const hasSoil = !!moistureRole(plant)?.sources.length; const on = hasSoil && detectsWaterings(choice, placement);
+    const modes = mode && !placements.includes(mode) ? [...placements, mode] : placements;
+    return html`<section class="sp-card placement-card" aria-labelledby="placement-heading"><div class="card-h"><h3 id="placement-heading">${l.t("placement.heading")}</h3></div>
+        <div class="setrow"><label class="setrow-h" for="placement-select">${l.t("placement.label")}</label>
+          <select id="placement-select" ?disabled=${disabled} .value=${live(mode)} @change=${(e: Event) => { const next = (e.target as HTMLSelectElement).value; if (next !== mode) void this._savePlacement({ placement: movedTo(placement, next) }, "#placement-select"); }}>
+            <option value="" ?selected=${!mode}>${l.t("common.not_specified")}</option>
+            ${modes.map(v => html`<option value=${v} ?selected=${v === mode}>${cap(placementLabel(l, v))}</option>`)}</select></div>
+        ${placement && asksForRain(placement.mode) ? html`<div class="setrow"><div><div class="setrow-h" id="rain-label">${l.t("rain.label")}</div>${reach === "unknown" ? html`<div class="setrow-d">${l.t("rain.unanswered")}</div>` : nothing}</div>
+          <div class="seg" role="group" aria-labelledby="rain-label">${(["open", "covered"] as const).map(answer => html`<button type="button" id=${`rain-${answer}`} ?disabled=${disabled} aria-pressed=${reach === answer ? "true" : "false"}
+            @click=${() => { if (reach !== answer) void this._savePlacement({ placement: { ...placement, rain_exposure: rainExposure(answer) } }, `#rain-${answer}`); }}>${l.t(`rain.${answer}`)}</button>`)}</div></div>` : nothing}
+        <div class="setrow"><div><label class="setrow-h" for="detect-waterings">${l.t("watering_detection.label")}</label>
+            <div class="setrow-d" id="detect-waterings-text">${hasSoil ? wateringDetectionText(l, choice, placement) : l.t("watering_detection.no_sensor")}</div>
+            ${hasSoil && choice !== null ? html`<button type="button" class="linkbtn" ?disabled=${disabled} @click=${() => void this._savePlacement({ watering_detection: null }, "#detect-waterings")}>${l.t("watering_detection.follow")}</button>` : nothing}</div>
+          <input id="detect-waterings" class="switch" type="checkbox" role="switch" aria-describedby="detect-waterings-text" ?disabled=${disabled || !hasSoil} .checked=${live(on)}
+            @change=${(e: Event) => { const next = (e.target as HTMLInputElement).checked; void this._savePlacement({ watering_detection: next === detectsWaterings(null, placement) ? null : next }, "#detect-waterings"); }}></div>
+      </section>`;
+  }
   private _renderSettingsTab(plant: PlantRecord) {
     const l = this._l; const edit = this._edits!; const m = moistureRole(plant);
     const disabled = this._formBusy || this._blocked || !!this._conflict;
@@ -4170,6 +4210,7 @@ export class SmartPlantsPanel extends LitElement {
           ${this._provider === "manual" ? html`${textField(l.t("species.common_name"), edit.common, v => this._edit({ common: v }))}${textField(l.t("species.scientific_name"), edit.latin, v => this._edit({ latin: v }))}<p class="small muted">${l.t("species.manual_hint")}</p><div class="actions">${this._saveButton("species", l.t("species.save_manual"))}</div>`
             : html`${textField(l.t("species.search"), this._query, v => { this._query = v; this._providerRequest++; this._results = []; this._preview = null; }, "text", SPECIES_QUERY_MAX)}<div class="actions"><button type="button" @click=${() => void this._searchSpecies()}>${l.t("species.search")}</button></div><ul class="result-list">${this._results.map(r => html`<li><button type="button" @click=${() => void this._previewSpecies(r)}>${r.common_name ?? r.latin_name} · ${r.latin_name}</button><small>${r.attribution}</small></li>`)}</ul><button type="button" @click=${() => { this._provider = "manual"; this._providerRequest++; this._preview = null; }}>${l.t("common.continue_manually")}</button>`}</fieldset>`)}
       </section>
+      ${this._renderPlacementCard(plant, disabled)}
       <section class="sp-card" aria-labelledby="targets-heading"><div class="card-h"><h3 id="targets-heading">${l.t("targets.heading")}</h3></div>
         <div class="card-b">${m && edit.moisture ? html`${targetLine ? html`<p class="small muted">${targetLine}</p>` : nothing}
           <fieldset ?disabled=${disabled}><div class="thr">${keys.map(k => {
@@ -4184,9 +4225,8 @@ export class SmartPlantsPanel extends LitElement {
           : html`<p class="error" role="alert">${l.t("moisture.incompatible")}</p>`}</div></section>
       ${this._renderWinterCard(plant)}
       ${this._expander("other_targets", "mdi:tune-variant", l.t("other_targets.heading"), l.t("other_targets.secondary"), () => this._renderOtherTargets(plant))}
-      ${this._expander("more_details", "mdi:tag-outline", l.t("more_details.heading"), l.t("more_details.secondary"), () => html`
-        <fieldset ?disabled=${disabled}>${placementEditor(l, edit.placement, v => this._edit({ placement: v }))}
-          ${wateringDetectionEditor(l, edit.wateringDetection, edit.placement, v => this._edit({ wateringDetection: v }))}
+      ${this._expander("more_details", "mdi:tag-outline", l.t("more_details.heading"), l.t(plant.placement ? "more_details.secondary_site" : "more_details.secondary"), () => html`
+        <fieldset ?disabled=${disabled}>${plant.placement ? siteDetailsEditor(l, edit.exposure, edit.container, v => this._edit(v)) : nothing}
           <label>${l.t("detail.acquired")}<input type="date" .value=${edit.acquired.slice(0, 10)} @input=${(e: Event) => this._edit({ acquired: (e.target as HTMLInputElement).value })}></label>
           <div class="actions">${this._saveButton("identity", l.t("more_details.save_identity"))}</div></fieldset>
         <fieldset ?disabled=${disabled}>${textField(l.t("taxonomy.category"), edit.category, v => this._edit({ category: v }), "text", 60)}${textField(l.t("taxonomy.tags"), edit.tagText, v => this._edit({ tagText: v }), "text", 2000)}

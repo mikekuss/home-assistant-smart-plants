@@ -28,6 +28,16 @@ DETECTION_BASELINE_MAX_AGE: Final = timedelta(hours=24)
 DETECTION_QUIET: Final = timedelta(hours=6)
 
 
+def watered_near(care_events: Iterable[CareEvent], when: datetime) -> bool:
+    """Return whether a watering is logged within the quiet time of ``when``."""
+    return any(
+        event.kind == "watering"
+        and (occurred := dt_util.parse_datetime(event.occurred_at)) is not None
+        and abs(when - occurred) < DETECTION_QUIET
+        for event in care_events
+    )
+
+
 class WateringDetector:
     """
     Watch the plant's soil moisture for the jump a watering causes.
@@ -111,10 +121,4 @@ class WateringDetector:
             and now - self._last_detected < DETECTION_QUIET
         ):
             return True
-        for event in care_events:
-            if event.kind != "watering":
-                continue
-            occurred = dt_util.parse_datetime(event.occurred_at)
-            if occurred is not None and abs(now - occurred) < DETECTION_QUIET:
-                return True
-        return False
+        return watered_near(care_events, now)

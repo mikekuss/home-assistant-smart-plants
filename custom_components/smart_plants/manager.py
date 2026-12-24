@@ -152,7 +152,7 @@ from .storage import (
     SmartPlantsStore,
     _utcnow_iso,
 )
-from .watering_detector import DETECTION_QUIET
+from .watering_detector import DETECTION_QUIET, watered_near
 from .winter import (
     effective_thresholds,
     winter_config,
@@ -1139,15 +1139,31 @@ class SmartPlantsManager:
 
     async def _async_log_detected_watering(self, plant_id: str, when: datetime) -> None:
         try:
-            await self.async_add_watering(
-                plant_id,
-                expected_revision=None,
-                # Local time in whole seconds, like every other entry, so the
-                # watering's local date is the day it happened.
-                occurred_at=dt_util.as_local(when).replace(microsecond=0).isoformat(),
-                note=None,
-                provenance="sensor",
-            )
+            self._raise_if_unavailable()
+            async with self._mutation_lock:
+                self._raise_if_unavailable()
+                current = self._require_plant(plant_id)
+                # Someone may have logged the same watering by hand since the
+                # reading arrived; that entry wins.
+                logged = watered_near(current.care_events, when)
+                if not logged:
+                    updated, _event = _with_care_event(
+                        current,
+                        kind="watering",
+                        # Local time in whole seconds, like every other entry,
+                        # so the watering's local date is the day it happened.
+                        occurred_at=dt_util.as_local(when)
+                        .replace(microsecond=0)
+                        .isoformat(),
+                        payload={"note": None},
+                        provenance="sensor",
+                        task_id=None,
+                    )
+                    change = await self._async_publish_plant_change(current, updated)
+            if logged:
+                self._discard_detected_watering(plant_id)
+                return
+            await self._dispatch_event(change)
         except Exception as err:  # noqa: BLE001
             # A detected watering is a convenience; failing to save it, for
             # example while the storage is full, must not disturb the sensor.
@@ -1157,12 +1173,17 @@ class SmartPlantsManager:
             if self._closing:
                 return
             # Without the logged watering there is no grace either.
-            controller = self.get_moisture_controller(plant_id)
-            discard = getattr(controller, "discard_detected_watering", None)
-            if callable(discard):
-                discard()
+            self._discard_detected_watering(plant_id)
         else:
             _LOGGER.debug("Logged a watering detected for plant %s", plant_id)
+
+    @callback
+    def _discard_detected_watering(self, plant_id: str) -> None:
+        """End the grace of a detected watering that isn't logged."""
+        controller = self.get_moisture_controller(plant_id)
+        discard = getattr(controller, "discard_detected_watering", None)
+        if callable(discard):
+            discard()
 
     @callback
     def _create_registry_task(self, event: Any) -> None:
@@ -5374,49 +5395,49 @@ def _without_detected_watering(
     current: PlantRecord, event: CareEvent
 ) -> tuple[PlantRecord, CareEvent]:
     """
-    Return the plant without the detected waterings a logged one replaces.
+    Return the plant without the detected watering a logged one replaces.
 
     A watering logged within the detector's quiet time of one Smart Plants
     detected is the same watering, so the logged ``event``, with its time
     and note, takes the detected one's place instead of adding a second.
+    One entry stands for one watering: with two detected waterings in reach,
+    only the one closest in time is replaced, the later one when both are
+    equally close.
     A note the user added to the detected watering moves to ``event`` when
-    that has none of its own; otherwise the note of ``event`` wins. An entry
-    holds one note, so when a second detected watering has one too, that
-    watering stays as it is.
-    The photos of a replaced detected watering move to ``event``, in their
-    order, and the event is returned with them. Photo files and metadata
-    belong to the plant and the photo id, not to the entry, so they stay
-    where they are. A detected watering whose photos no longer fit within
-    ``CARE_PHOTO_MAX_PER_ENTRY`` stays as it is instead of being split.
+    that has none of its own; otherwise the note of ``event`` wins.
+    The photos of the replaced watering move to ``event``, which is returned
+    with them. Photo files and metadata belong to the plant and the photo id,
+    not to the entry, so they stay where they are. A detected watering whose
+    photos no longer fit within ``CARE_PHOTO_MAX_PER_ENTRY`` stays as it is
+    instead of being split.
     """
     when = dt_util.parse_datetime(event.occurred_at)
     if when is None:
         return current, event
-    photos = list(event.photos)
-    moved_note: str | None = None
-    kept: list[CareEvent] = []
-    for existing in current.care_events:
-        if (
-            existing.kind == "watering"
-            and existing.provenance == "sensor"
-            and (detected := dt_util.parse_datetime(existing.occurred_at)) is not None
-            and abs(when - detected) < DETECTION_QUIET
-            # Photos added to a detected watering move to the logged one;
-            # an entry whose photos do not all fit there keeps them.
-            and len(photos) + len(existing.photos) <= CARE_PHOTO_MAX_PER_ENTRY
-            and (event.note or not existing.note or moved_note is None)
-        ):
-            photos.extend(existing.photos)
-            moved_note = moved_note or existing.note
-            continue
-        kept.append(existing)
-    if len(kept) == len(current.care_events):
+    in_reach = [
+        (abs(when - detected), -detected.timestamp(), index)
+        for index, existing in enumerate(current.care_events)
+        if existing.kind == "watering"
+        and existing.provenance == "sensor"
+        and (detected := dt_util.parse_datetime(existing.occurred_at)) is not None
+        and abs(when - detected) < DETECTION_QUIET
+    ]
+    if not in_reach:
         return current, event
-    if moved_note is not None and event.note is None:
-        event = replace(event, payload={**event.payload, "note": moved_note})
-    if len(photos) != len(event.photos):
-        event = _care_event_with_photos(event, tuple(photos))
-    return replace(current, care_events=tuple(kept)), event
+    closest = min(in_reach)[2]
+    replaced = current.care_events[closest]
+    if len(event.photos) + len(replaced.photos) > CARE_PHOTO_MAX_PER_ENTRY:
+        return current, event
+    if event.note is None and replaced.note is not None:
+        event = replace(event, payload={**event.payload, "note": replaced.note})
+    if replaced.photos:
+        event = _care_event_with_photos(event, (*event.photos, *replaced.photos))
+    kept = tuple(
+        existing
+        for index, existing in enumerate(current.care_events)
+        if index != closest
+    )
+    return replace(current, care_events=kept), event
 
 
 def _care_append_changes(current: PlantRecord, event: CareEvent) -> dict[str, Any]:

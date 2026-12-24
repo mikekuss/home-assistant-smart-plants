@@ -161,6 +161,26 @@ The timeline is read again when you open it or go back to it, when the connectio
 when you return to the browser tab after a minute or more. Care logged elsewhere meanwhile doesn't
 show at once.
 
+### Placement and rain
+
+**Settings** > **Placement and water** says where a plant stands. The add-plant wizard asks for
+it in its first step.
+
+| Placement | Does rain reach it? |
+| --- | --- |
+| Indoors, Greenhouse, Shed or garage, Winter quarters | Never |
+| Outdoors | **Yes, open**, unless you choose **No, covered** |
+| Balcony or patio | Unknown until you choose **Yes, open** or **No, covered** |
+| Not specified | Unknown |
+
+Choosing another placement starts the question over. Changes in this card are saved right away.
+
+Earlier versions had a placement *covered outdoor* and a *rain exposure* of none, partial or
+full. They stay stored as they are. *Covered outdoor* shows as **Outdoors** with **No,
+covered**, or **Yes, open** if its rain exposure was full. Outdoors with no rain shows **No,
+covered**. A balcony with full or no rain shows that answer; with partial rain the question is
+still open.
+
 ### Waterings from the soil moisture sensor
 
 Smart Plants can log a watering by itself when nobody presses **Watered**. Where it's on, a
@@ -174,17 +194,19 @@ of the rise:
   the sensor sent it, or repeated it, in the past 24 hours and hasn't passed its **Not updating
   after** time (24 hours by default) since. So 40 % in the morning, no new reading all day, and
   85 % in the evening is a watering. A rise from 40 % to 56 % over five silent hours counts too.
-- A watering logged in the 6 hours before, by hand or by Smart Plants, wins, so a watering is
-  never logged twice. The soil settling after a watering doesn't log another one either.
-- A watering you log within 6 hours of one Smart Plants detected takes its place with your time
-  and note instead of adding a second one. This holds for **Watered** in the panel and on the
-  card, the **Watered** button entity and the `smart_plants.log_care` action. If you had added
-  a note to the detected watering and your entry has none, your entry keeps that note; if both
-  have one, yours wins. Photos added to the detected watering move to your entry. A detected
-  watering stays as it is when its photos would take your entry past 4 photos, or when your
-  entry already took over the note of another one. **Undo** after such a replacement removes
-  your entry, with the note and photos it took over, and doesn't bring the detected one back,
-  so the plant has no watering logged for that time.
+- A watering that is already in the care history wins when it is less than 6 hours away from the
+  rise, before or after it, whoever logged it. So a watering is never logged twice, and the soil
+  settling after a watering doesn't log another one.
+- A watering you log less than 6 hours before or after one Smart Plants detected takes its place
+  with your time and note instead of adding a second one. If two detected waterings are that
+  close, only the closest one is replaced, or the later one when both are equally close. This
+  holds for **Watered** in the panel and on the card, the **Watered** button entity and the
+  `smart_plants.log_care` action. If you had added a note to the detected watering and your
+  entry has none, your entry keeps that note; if both have one, yours wins. Photos added to the
+  detected watering move to your entry. A detected watering stays as it is when its photos would
+  take your entry past 4 photos. **Undo** after such a replacement removes your entry, with the
+  note and photos it took over, and doesn't bring the detected one back, so the plant has no
+  watering logged for that time.
 - The care history marks the entry *from sensor*. It has no note until you add one, and
   its `provenance` is `sensor` in the WebSocket API. Edit or delete it like any other entry.
 - With several sensors, the value can jump without any water when a sensor drops out, comes
@@ -194,18 +216,21 @@ of the rise:
   is paused and resumed, it starts from the first reading it gets, so a watering in between is
   only logged when that reading still shows the soil from before.
 
-Outdoors, rain raises the soil moisture just the same, so the **Placement** of the plant
-decides by default:
+Rain raises the soil moisture just the same, so by default the plant's
+[placement](#placement-and-rain) decides:
 
-- **On** for an indoor plant and in a greenhouse.
-- **Off** in the other placements, and for a plant without a placement.
-- **Off** for plants that existed before Smart Plants could detect waterings, whatever their
-  placement, because it writes to the care history by itself.
+- **On** where no rain arrives.
+- **Off** where rain arrives, and while it's unknown whether it does.
 
-To choose for one plant, open **Settings** > **More details** and set **Detect waterings** to
-**On** or **Off**. **Follow placement** goes back to the default and
-says what it means for the plant right now. A retired plant keeps this choice when you restore
-it. The add-plant wizard asks for the placement in its first step.
+The **Detect waterings** switch in the **Placement and water** card on the plant's **Settings**
+tab shows what applies and why. Use it to choose differently for one plant. If you turn it on
+where rain arrives, rain counts as a watering there too. Once a plant has its own choice, it
+keeps it when you change the placement; **Follow the placement again** lets the placement decide.
+A retired plant keeps its choice when you restore it.
+
+An update never turns detection on for a plant you already have. Plants from before Smart Plants
+could detect waterings, and plants where detection was off but would be on by the rules above,
+have it off as their own choice.
 
 Each plant keeps up to 256 entries. Beyond that, Smart Plants removes the oldest watering
 first, then the oldest note, then the oldest entry that isn't the latest of its type. All
