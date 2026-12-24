@@ -21,6 +21,7 @@ import { cardReason, chipText, secondaryReadings, wateredText } from "../overvie
 import { relativeTime } from "../status.js";
 import { localDate } from "../care-plan.js";
 import { snoozeChipText } from "../snooze.js";
+import { wateringRest } from "../watering-rest.js";
 import { PHOTO_MAX_ATTEMPTS, photoRetryAt } from "../photo-retry.js";
 import { DOMAIN, plantDevices, plantView } from "./plant-state.js";
 import type { CardHassData, CardPlant, PlantView } from "./plant-state.js";
@@ -174,7 +175,11 @@ export class SmartPlantsPlantCardContent extends LitElement {
     this._syncPhoto();
   }
 
-  private get _l(): Localizer { return createLocalizer(this.hass); }
+  private get _l(): Localizer {
+    // Card readings and thresholds already share the entity's unit.
+    return createLocalizer(this.hass ? { ...this.hass, config: {} } : undefined);
+  }
+  private get _timeZone(): string | undefined { return typeof this.hass?.config?.time_zone === "string" ? this.hass.config.time_zone : undefined; }
   private get _admin(): boolean { return this.hass?.user?.is_admin === true; }
 
   private _plant(): CardPlant | null {
@@ -362,7 +367,7 @@ export class SmartPlantsPlantCardContent extends LitElement {
     const chip = chipText(l, o);
     const reason = paused ? l.t("plant_card.paused") : cardReason(l, o);
     const now = Date.now();
-    const timeZone = typeof this.hass?.config?.time_zone === "string" ? this.hass.config.time_zone : undefined;
+    const timeZone = this._timeZone;
     const snoozed = paused ? null : snoozeChipText(l, o.snoozed_until, localDate(new Date(now).toISOString(), timeZone) ?? "", timeZone, now);
     const canOpen = this._admin || plant.moreInfoEntity !== null;
     const label = l.t(this._admin ? "plant_card.open_label" : "plant_card.details_label", { name: plant.name });
@@ -399,7 +404,7 @@ export class SmartPlantsPlantCardContent extends LitElement {
     }
     if (!moisture && !others.length) return nothing;
     return html`<div class="readings">
-      ${moisture ? html`<sp-moisture-bar .value=${moisture.value} .range=${moisture.range} .state=${moisture.state} .l=${l}></sp-moisture-bar>` : nothing}
+      ${moisture ? html`<sp-moisture-bar .value=${moisture.value} .range=${moisture.range} .state=${moisture.state} .checkedFrom=${wateringRest(l, o, this._timeZone)} .l=${l}></sp-moisture-bar>` : nothing}
       ${others.length ? html`<div class="chips">${others.map(([role, r]) => html`<sp-reading-chip .role=${role} .value=${r.value} .unit=${r.unit} .state=${r.state} .range=${r.range} .l=${l}></sp-reading-chip>`)}</div>` : nothing}
     </div>`;
   }

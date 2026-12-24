@@ -63,10 +63,10 @@ describe("overview view", () => {
     expect(qa(ended, ".card sp-snooze-chip")).toHaveLength(0);
   });
   it("puts plants that need attention first and can sort by name or group by area", async () => {
-    const el = await mountView();
-    expect(cardNames(el)).toEqual(["Basil", "Monstera", "Peace Lily"]);
+    const el = await mountView({ plants: [basil, monstera, { ...lily, name: "Arum" }] });
+    expect(cardNames(el)).toEqual(["Basil", "Monstera", "Arum"]);
     q(el, "ha-dropdown")!.dispatchEvent(new CustomEvent("wa-select", { detail: { item: { value: "name" } } })); await settle(el);
-    expect(cardNames(el)).toEqual(["Basil", "Monstera", "Peace Lily"]);
+    expect(cardNames(el)).toEqual(["Arum", "Basil", "Monstera"]);
     expect(q(el, "button.pill")!.textContent).toContain("Name");
     expect(q(el, 'ha-dropdown-item[value="name"]')!.hasAttribute("checked")).toBe(true);
     expect(q(el, 'ha-dropdown-item[value="attention"]')!.hasAttribute("checked")).toBe(false);
@@ -195,6 +195,28 @@ describe("panel watering from the overview", () => {
     expect(h.calls.find(c => c.type === "smart_plants/care/delete")).toMatchObject({ plant_id: planted.id, expected_revision: 2, event_id: "evt-1" });
     expect(toasts[1]!.message).toBe("Watering removed for Aloe");
   });
+  it("accepts the note a logged watering takes over from the detected one it replaces, and offers Undo", async () => {
+    let current: PlantRecord | null = null;
+    const { el, h, planted } = await mountPanel(msg => {
+      if (msg.type === "smart_plants/plants/list" && current) return { plants: [current] };
+      if (msg.type === "smart_plants/care/add_watering") {
+        const reply = wateringReply(planted, msg, "evt-1"); const event = { ...reply.event, payload: { note: "Bottom watered" } };
+        current = { ...reply.plant, care_events: [event] }; return { ...reply, plant: current, event };
+      }
+      if (msg.type === "smart_plants/care/delete") { current = { ...planted, revision: Number(msg.expected_revision) + 1, care_events: [] }; return { plant: current, summary: { watering_count: 0, last_watered_at: null, last_watered_local_date: null } }; }
+      return undefined;
+    });
+    const toasts: { message: string; action?: { text: string; action: () => void } }[] = [];
+    el.addEventListener("hass-notification", e => toasts.push((e as CustomEvent).detail));
+    waterButton(el).click();
+    await vi.waitFor(() => { expect(toasts).toHaveLength(1); });
+    expect(toasts[0]!.message).toBe("Watering logged for Aloe");
+    expect(el.shadowRoot!.querySelector("p.error")).toBeNull();
+    toasts[0]!.action!.action();
+    await vi.waitFor(() => { expect(toasts).toHaveLength(2); });
+    expect(h.calls.find(c => c.type === "smart_plants/care/delete")).toMatchObject({ event_id: "evt-1" });
+    expect(toasts[1]!.message).toBe("Watering removed for Aloe");
+  });
   it("retries once with the refreshed revision after a conflict", async () => {
     let attempts = 0;
     const { el, h, planted } = await mountPanel(msg => {
@@ -203,12 +225,13 @@ describe("panel watering from the overview", () => {
         if (attempts === 1) return Promise.reject({ code: "revision_conflict", message: "changed" });
         return wateringReply(planted, msg, "evt-2");
       }
+      if (msg.type === "smart_plants/plants/list" && attempts) return { plants: [{ ...planted, revision: planted.revision + 3 }] };
       return undefined;
     });
     waterButton(el).click();
     await vi.waitFor(() => { expect(h.calls.filter(c => c.type === "smart_plants/care/add_watering")).toHaveLength(2); });
-    expect(h.calls.filter(c => c.type === "smart_plants/care/add_watering")).toHaveLength(2);
-    expect(panelText(el)).not.toContain("changed elsewhere");
+    expect(h.calls.filter(c => c.type === "smart_plants/care/add_watering").map(c => c.expected_revision)).toEqual([planted.revision, planted.revision + 3]);
+    expect(panelText(el)).not.toContain("changed somewhere else");
   });
   it("shows an error when watering fails for another reason", async () => {
     const { el } = await mountPanel(msg => msg.type === "smart_plants/care/add_watering" ? Promise.reject({ code: "not_found", message: "gone" }) : undefined);

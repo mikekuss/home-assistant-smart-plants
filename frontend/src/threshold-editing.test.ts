@@ -55,12 +55,14 @@ async function mountDetail(plant: PlantRecord, entities: HAEntity[], states: Rec
     return undefined;
   });
   const el = new SmartPlantsPanel();
+  const toasts: string[] = [];
+  el.addEventListener("hass-notification", e => toasts.push((e as CustomEvent<{ message: string }>).detail.message));
   el.hass = h.hass;
   document.body.append(el);
   await settle(el);
   await click(el, plant.name);
   await click(el, "Settings");
-  return { el, calls: h.calls };
+  return { el, calls: h.calls, toasts };
 }
 
 describe("temperature-stress override helpers", () => {
@@ -138,10 +140,7 @@ describe("temperature stress threshold editor UI", () => {
     await click(el, "Edit thresholds");
     const form = el.shadowRoot!.querySelector("#temperature_stress-editor")!;
     const inputs = [...form.querySelectorAll("input[type='number']")] as HTMLInputElement[];
-    const map = Object.fromEntries(inputs.map(i => [(i.closest("label")?.textContent ?? "").trim(), i.value]));
-    expect(map).toEqual(expect.objectContaining({}));
-    expect(inputs.some(i => i.value === "5")).toBe(true);
-    expect(inputs.some(i => i.value === "7")).toBe(true);
+    expect(inputs.slice(0, 2).map(i => i.value)).toEqual(["5", "7"]);
   });
 
   it("rejects invalid input before issuing a WebSocket call", async () => {
@@ -184,12 +183,12 @@ describe("temperature stress threshold editor UI", () => {
     const entities = [stressEntity("temperature_stress")];
     const states = { [`binary_sensor.smart_plants_${PLANT_ID}_temperature_stress`]: stressState("temperature_stress", "off") };
     const updated = withTemperatureRole({ cold_threshold_celsius: 5, cold_clear_celsius: 7 });
-    const { el } = await mountDetail(withTemperatureRole(), entities, states, msg => msg.type === "smart_plants/roles/set_threshold_overrides" ? { plant: { ...updated, revision: 2 } } : undefined);
+    const { el, toasts } = await mountDetail(withTemperatureRole(), entities, states, msg => msg.type === "smart_plants/roles/set_threshold_overrides" ? { plant: { ...updated, revision: 2 } } : undefined);
     await click(el, "Edit thresholds");
     await click(el, "Save thresholds");
     expect(el.shadowRoot!.querySelector("#temperature_stress-editor")).toBeNull();
-    const notice = [...el.shadowRoot!.querySelectorAll("p.notice")].find(n => n.textContent?.includes("Temperature stress thresholds saved."));
-    expect(notice).toBeDefined();
+    expect(toasts).toEqual(["Temperature stress thresholds saved."]);
+    expect(el.shadowRoot!.querySelector("p.notice")).toBeNull();
   });
 
   it("Cancel closes the form without issuing a WebSocket call", async () => {
@@ -296,8 +295,7 @@ describe("humidity stress threshold editor UI", () => {
     const { el } = await mountDetail(plant, entities, states);
     await click(el, "Edit thresholds");
     const inputs = [...el.shadowRoot!.querySelectorAll("#humidity_stress-editor input[type='number']")] as HTMLInputElement[];
-    expect(inputs.some(i => i.value === "15")).toBe(true);
-    expect(inputs.some(i => i.value === "20")).toBe(true);
+    expect(inputs.slice(0, 2).map(i => i.value)).toEqual(["15", "20"]);
   });
 
   it("rejects invalid humidity input before issuing a WebSocket call", async () => {
@@ -338,12 +336,12 @@ describe("humidity stress threshold editor UI", () => {
     const entities = [stressEntity("humidity_stress")];
     const states = { [`binary_sensor.smart_plants_${PLANT_ID}_humidity_stress`]: stressState("humidity_stress", "off") };
     const updated = withHumidityRole({ dry_threshold_percent: 15, dry_clear_percent: 20 });
-    const { el } = await mountDetail(withHumidityRole(), entities, states, msg => msg.type === "smart_plants/roles/set_threshold_overrides" ? { plant: { ...updated, revision: 2 } } : undefined);
+    const { el, toasts } = await mountDetail(withHumidityRole(), entities, states, msg => msg.type === "smart_plants/roles/set_threshold_overrides" ? { plant: { ...updated, revision: 2 } } : undefined);
     await click(el, "Edit thresholds");
     await click(el, "Save thresholds");
     expect(el.shadowRoot!.querySelector("#humidity_stress-editor")).toBeNull();
-    const notice = [...el.shadowRoot!.querySelectorAll("p.notice")].find(n => n.textContent?.includes("Humidity stress thresholds saved."));
-    expect(notice).toBeDefined();
+    expect(toasts).toEqual(["Humidity stress thresholds saved."]);
+    expect(el.shadowRoot!.querySelector("p.notice")).toBeNull();
   });
 
   it("keeps the temperature and humidity editors independent", async () => {
@@ -435,8 +433,7 @@ describe("conductivity stress threshold editor UI", () => {
     const { el } = await mountDetail(plant, entities, states);
     await click(el, "Edit thresholds");
     const inputs = [...el.shadowRoot!.querySelectorAll("#conductivity_stress-editor input[type='number']")] as HTMLInputElement[];
-    expect(inputs.some(i => i.value === "400")).toBe(true);
-    expect(inputs.some(i => i.value === "550")).toBe(true);
+    expect(inputs.slice(0, 2).map(i => i.value)).toEqual(["400", "550"]);
   });
 
   it("rejects invalid conductivity input before issuing a WebSocket call", async () => {
@@ -477,12 +474,12 @@ describe("conductivity stress threshold editor UI", () => {
     const entities = [stressEntity("conductivity_stress")];
     const states = { [`binary_sensor.smart_plants_${PLANT_ID}_conductivity_stress`]: stressState("conductivity_stress", "off") };
     const updated = withConductivityRole({ low_threshold_micro_siemens_per_cm: 400, low_clear_micro_siemens_per_cm: 550 });
-    const { el } = await mountDetail(withConductivityRole(), entities, states, msg => msg.type === "smart_plants/roles/set_threshold_overrides" ? { plant: { ...updated, revision: 2 } } : undefined);
+    const { el, toasts } = await mountDetail(withConductivityRole(), entities, states, msg => msg.type === "smart_plants/roles/set_threshold_overrides" ? { plant: { ...updated, revision: 2 } } : undefined);
     await click(el, "Edit thresholds");
     await click(el, "Save thresholds");
     expect(el.shadowRoot!.querySelector("#conductivity_stress-editor")).toBeNull();
-    const notice = [...el.shadowRoot!.querySelectorAll("p.notice")].find(n => n.textContent?.includes("Conductivity stress thresholds saved."));
-    expect(notice).toBeDefined();
+    expect(toasts).toEqual(["Conductivity stress thresholds saved."]);
+    expect(el.shadowRoot!.querySelector("p.notice")).toBeNull();
   });
 
   it("keeps the conductivity editor single-active alongside temperature and humidity", async () => {
@@ -576,8 +573,7 @@ describe("co2 stress threshold editor UI", () => {
     const { el } = await mountDetail(plant, entities, states);
     await click(el, "Edit thresholds");
     const inputs = [...el.shadowRoot!.querySelectorAll("#co2_stress-editor input[type='number']")] as HTMLInputElement[];
-    expect(inputs.some(i => i.value === "3000")).toBe(true);
-    expect(inputs.some(i => i.value === "2500")).toBe(true);
+    expect(inputs.slice(0, 2).map(i => i.value)).toEqual(["3000", "2500"]);
   });
 
   it("rejects invalid co2 input (ordering) before issuing a WebSocket call", async () => {
@@ -634,12 +630,12 @@ describe("co2 stress threshold editor UI", () => {
     const entities = [stressEntity("co2_stress")];
     const states = { [`binary_sensor.smart_plants_${PLANT_ID}_co2_stress`]: stressState("co2_stress", "off") };
     const updated = withCo2Role({ threshold_ppm: 3000, clear_ppm: 2500 });
-    const { el } = await mountDetail(withCo2Role(), entities, states, msg => msg.type === "smart_plants/roles/set_threshold_overrides" ? { plant: { ...updated, revision: 2 } } : undefined);
+    const { el, toasts } = await mountDetail(withCo2Role(), entities, states, msg => msg.type === "smart_plants/roles/set_threshold_overrides" ? { plant: { ...updated, revision: 2 } } : undefined);
     await click(el, "Edit thresholds");
     await click(el, "Save thresholds");
     expect(el.shadowRoot!.querySelector("#co2_stress-editor")).toBeNull();
-    const notice = [...el.shadowRoot!.querySelectorAll("p.notice")].find(n => n.textContent?.includes("CO2 stress thresholds saved."));
-    expect(notice).toBeDefined();
+    expect(toasts).toEqual(["CO2 stress thresholds saved."]);
+    expect(el.shadowRoot!.querySelector("p.notice")).toBeNull();
   });
 
   it("keeps the co2 editor single-active alongside temperature, humidity, and conductivity", async () => {
@@ -744,8 +740,7 @@ describe("soil temperature stress threshold editor UI", () => {
     const { el } = await mountDetail(plant, entities, states);
     await click(el, "Edit thresholds");
     const inputs = [...el.shadowRoot!.querySelectorAll("#soil_temperature_stress-editor input[type='number']")] as HTMLInputElement[];
-    expect(inputs.some(i => i.value === "8")).toBe(true);
-    expect(inputs.some(i => i.value === "11")).toBe(true);
+    expect(inputs.slice(0, 2).map(i => i.value)).toEqual(["8", "11"]);
   });
 
   it("rejects invalid soil temperature input before issuing a WebSocket call", async () => {
@@ -787,12 +782,12 @@ describe("soil temperature stress threshold editor UI", () => {
     const entities = [stressEntity("soil_temperature_stress")];
     const states = { [`binary_sensor.smart_plants_${PLANT_ID}_soil_temperature_stress`]: stressState("soil_temperature_stress", "off") };
     const updated = withSoilTemperatureRole({ cold_threshold_celsius: 8, cold_clear_celsius: 11 });
-    const { el } = await mountDetail(withSoilTemperatureRole(), entities, states, msg => msg.type === "smart_plants/roles/set_threshold_overrides" ? { plant: { ...updated, revision: 2 } } : undefined);
+    const { el, toasts } = await mountDetail(withSoilTemperatureRole(), entities, states, msg => msg.type === "smart_plants/roles/set_threshold_overrides" ? { plant: { ...updated, revision: 2 } } : undefined);
     await click(el, "Edit thresholds");
     await click(el, "Save thresholds");
     expect(el.shadowRoot!.querySelector("#soil_temperature_stress-editor")).toBeNull();
-    const notice = [...el.shadowRoot!.querySelectorAll("p.notice")].find(n => n.textContent?.includes("Soil temperature stress thresholds saved."));
-    expect(notice).toBeDefined();
+    expect(toasts).toEqual(["Soil temperature stress thresholds saved."]);
+    expect(el.shadowRoot!.querySelector("p.notice")).toBeNull();
   });
 
   it("keeps the soil temperature editor single-active alongside the four other editors", async () => {
@@ -893,8 +888,7 @@ describe("low battery threshold editor UI", () => {
     const { el } = await mountDetail(plant, entities, states);
     await click(el, "Edit thresholds");
     const inputs = [...el.shadowRoot!.querySelectorAll("#low_battery-editor input[type='number']")] as HTMLInputElement[];
-    expect(inputs.some(i => i.value === "15")).toBe(true);
-    expect(inputs.some(i => i.value === "30")).toBe(true);
+    expect(inputs.slice(0, 2).map(i => i.value)).toEqual(["15", "30"]);
   });
 
   it("rejects invalid low battery input (ordering) before issuing a WebSocket call", async () => {
@@ -951,12 +945,12 @@ describe("low battery threshold editor UI", () => {
     const entities = [stressEntity("low_battery")];
     const states = { [`binary_sensor.smart_plants_${PLANT_ID}_low_battery`]: stressState("low_battery", "off") };
     const updated = withBatteryRole({ threshold_percent: 15, clear_percent: 30 });
-    const { el } = await mountDetail(withBatteryRole(), entities, states, msg => msg.type === "smart_plants/roles/set_threshold_overrides" ? { plant: { ...updated, revision: 2 } } : undefined);
+    const { el, toasts } = await mountDetail(withBatteryRole(), entities, states, msg => msg.type === "smart_plants/roles/set_threshold_overrides" ? { plant: { ...updated, revision: 2 } } : undefined);
     await click(el, "Edit thresholds");
     await click(el, "Save thresholds");
     expect(el.shadowRoot!.querySelector("#low_battery-editor")).toBeNull();
-    const notice = [...el.shadowRoot!.querySelectorAll("p.notice")].find(n => n.textContent?.includes("Low battery thresholds saved."));
-    expect(notice).toBeDefined();
+    expect(toasts).toEqual(["Low battery thresholds saved."]);
+    expect(el.shadowRoot!.querySelector("p.notice")).toBeNull();
   });
 
   it("keeps the low battery editor single-active alongside every other editor", async () => {
@@ -1058,8 +1052,7 @@ describe("low light threshold editor UI", () => {
     const { el } = await mountDetail(plant, entities, states);
     await click(el, "Edit thresholds");
     const inputs = [...el.shadowRoot!.querySelectorAll("#low_light-editor input[type='number']")] as HTMLInputElement[];
-    expect(inputs.some(i => i.value === "600")).toBe(true);
-    expect(inputs.some(i => i.value === "900")).toBe(true);
+    expect(inputs.slice(0, 2).map(i => i.value)).toEqual(["600", "900"]);
   });
 
   it("rejects invalid low light input (ordering) before issuing a WebSocket call", async () => {
@@ -1116,12 +1109,12 @@ describe("low light threshold editor UI", () => {
     const entities = [stressEntity("low_light")];
     const states = { [`binary_sensor.smart_plants_${PLANT_ID}_low_light`]: stressState("low_light", "off") };
     const updated = withIlluminanceRole({ target_lux: 600, clear_lux: 900 });
-    const { el } = await mountDetail(withIlluminanceRole(), entities, states, msg => msg.type === "smart_plants/roles/set_threshold_overrides" ? { plant: { ...updated, revision: 2 } } : undefined);
+    const { el, toasts } = await mountDetail(withIlluminanceRole(), entities, states, msg => msg.type === "smart_plants/roles/set_threshold_overrides" ? { plant: { ...updated, revision: 2 } } : undefined);
     await click(el, "Edit thresholds");
     await click(el, "Save thresholds");
     expect(el.shadowRoot!.querySelector("#low_light-editor")).toBeNull();
-    const notice = [...el.shadowRoot!.querySelectorAll("p.notice")].find(n => n.textContent?.includes("Low light thresholds saved."));
-    expect(notice).toBeDefined();
+    expect(toasts).toEqual(["Low light thresholds saved."]);
+    expect(el.shadowRoot!.querySelector("p.notice")).toBeNull();
   });
 
   it("keeps the low light editor single-active alongside all six other editors", async () => {

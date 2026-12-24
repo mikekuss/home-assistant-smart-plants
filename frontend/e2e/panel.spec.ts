@@ -3,6 +3,8 @@ import AxeBuilder from "@axe-core/playwright";
 import { readFile, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import type { Evaluation, HADevice, HAEntity, HAState, PlantRecord } from "../src/types.js";
+import { noOverflow } from "./audit.js";
+import { origin } from "./origin.js";
 
 // Type-only imports cannot load application source in the browser. All behavior
 // below is exercised through accessible controls in the packaged ESM artifact.
@@ -241,9 +243,6 @@ async function photo(page: Page, label: string, width = 160) {
   }, width);
   await page.getByLabel(label, { exact: true }).setInputFiles({ name: "plant.png", mimeType: "image/png", buffer: Buffer.from(data!, "base64") });
 }
-async function noOverflow(page: Page) {
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
-}
 async function audit(page: Page, info: TestInfo, name: string, scroll: "top" | "end" = "top", underBar: ReadonlySet<string> = new Set()) {
   // Start from the top of the scrolled content so no control is half hidden
   // under its scroll edge, where axe cannot determine the text contrast.
@@ -395,7 +394,7 @@ test.beforeEach(async ({ page }) => {
   await page.route("**/*", async route => {
     const target = new URL(route.request().url());
     const allowed = [url, "/frontend/e2e/harness.js", "/custom_components/smart_plants/frontend/smart-plants-panel.js"];
-    if (target.origin === "http://127.0.0.1:4179" && allowed.includes(target.pathname)) await route.continue();
+    if (target.origin === origin && allowed.includes(target.pathname)) await route.continue();
     else { throw new Error(`Unmocked browser request: ${target.href}`); }
   });
   await page.routeWebSocket("**/*", () => { throw new Error("Real WebSocket IO is forbidden in the artifact harness"); });
@@ -434,14 +433,14 @@ test("overview prioritizes plant summaries with compact filters and native-style
       const header = root.querySelector("ha-top-app-bar-fixed")!.shadowRoot!.querySelector(".top-app-bar")!.getBoundingClientRect();
       const title = root.querySelector(".page-title")!.getBoundingClientRect();
       const content = root.querySelector(".panel-content")!.getBoundingClientRect();
-      return { leftInset: header.left - host.left, rightInset: host.right - header.right, barHeight: header.height, titleVisible: title.left >= header.left && title.right <= header.right, contentTop: content.top, scrollWidth: document.documentElement.scrollWidth, clientWidth: document.documentElement.clientWidth, appBarWidth: appBar.width };
+      return { leftInset: header.left - host.left, rightInset: host.right - header.right, barHeight: header.height, titleVisible: title.left >= header.left && title.right <= header.right, contentTop: content.top, appBarWidth: appBar.width };
     });
     expect(layout.leftInset, `header left edge at ${width}px`).toBeCloseTo(0, 0);
     expect(layout.rightInset, `header right edge at ${width}px`).toBeCloseTo(0, 0);
     expect(layout.barHeight, `native bar height at ${width}px`).toBe(56);
     expect(layout.titleVisible, `title within native bar at ${width}px`).toBe(true);
     expect(layout.appBarWidth, `app bar width at ${width}px`).toBeCloseTo(width - (width >= 768 ? 240 : 0), 0);
-    expect(layout.scrollWidth, `horizontal overflow at ${width}px`).toBeLessThanOrEqual(layout.clientWidth);
+    await noOverflow(page, `${width}px`);
   }
   await expect(page.getByRole("heading", { name: "Smart Plants", exact: true })).toBeVisible();
   await expect(page.locator("smart-plants-panel ha-top-app-bar-fixed .top-app-bar")).toHaveCSS("border-bottom-style", "solid");
@@ -645,8 +644,10 @@ test("a newly created plant can assign and save non-moisture sources from backen
   const editor = page.locator("smart-plants-panel section.picker div#temperature-sources-editor");
   await expect(editor).toBeVisible();
   await editor.getByRole("combobox", { name: "Add air temperature sensor", exact: true }).selectOption("sensor.living_temp");
+  // Home Assistant shows the toast; the harness only sees its event.
+  const toast = page.evaluate(() => new Promise<string>(resolve => document.addEventListener("hass-notification", e => resolve((e as CustomEvent<{ message: string }>).detail.message), { once: true })));
   await editor.getByRole("button", { name: "Save temperature sensors", exact: true }).click();
-  await expect(page.getByText("Temperature sensors saved.", { exact: true })).toBeVisible();
+  expect(await toast).toBe("Temperature sensors saved.");
   await expect(row("Temperature")).toContainText("1 sensor · Average");
   await expect(page.locator("smart-plants-panel section.sp-card", { hasText: "Assigned sensors" })).toContainText("Living room temperature");
   expect((await messages(page, "roles/set_sources"))[0]).toMatchObject({ plant_id: stored.id, expected_revision: 1, role: "temperature", sources: [{ entity_id: "sensor.living_temp", registry_id: id(104) }] });
@@ -732,7 +733,11 @@ test("invalid thresholds and staleness block writes; inherit restores attributed
   await expect(page.getByLabel("Needs water below", { exact: true })).toHaveAttribute("placeholder", "20");
   await page.getByLabel("Needs water below", { exact: true }).fill("50");
   await button(page, "Save targets").click();
-  await expect(page.getByRole("alert")).toContainText("Effective moisture thresholds");
+  // The error sits at the field, which gets focus and names it for screen readers.
+  const min = page.getByLabel("Needs water below", { exact: true });
+  await expect(min).toBeFocused(); await expect(min).toBeInViewport();
+  await expect(min).toHaveAttribute("aria-invalid", "true");
+  await expect(min).toHaveAccessibleDescription(/Must be lower than “Ideal”/);
   expect(await messages(page, "moisture/configure")).toHaveLength(0);
   await page.getByLabel("Needs water below", { exact: true }).fill("");
   await show(page, "Sensors");

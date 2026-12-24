@@ -1,13 +1,15 @@
 import { defineConfig } from "@playwright/test";
+import { origin } from "./e2e/origin.js";
 
 export default defineConfig({
   testDir: "./e2e",
-  fullyParallel: false,
+  // Every test has its own page and the harness server only serves files.
+  fullyParallel: true,
   retries: 0,
-  workers: 1,
+  workers: 4,
   reporter: [["line"], ["html", { outputFolder: "playwright-report", open: "never" }]],
   use: {
-    baseURL: "http://127.0.0.1:4179",
+    baseURL: origin,
     browserName: "chromium",
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
@@ -21,7 +23,7 @@ export default defineConfig({
   ],
   webServer: {
     command: "node scripts/serve-harness.mjs",
-    url: "http://127.0.0.1:4179/frontend/e2e/harness.html",
+    url: `${origin}/frontend/e2e/harness.html`,
     reuseExistingServer: false,
   },
 });

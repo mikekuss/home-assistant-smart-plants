@@ -867,6 +867,7 @@ describe("care photo edge cases", () => {
     let fail = true;
     FakeXhr.onSend = xhr => { if (fail) { fail = false; xhr.respond(413, "<html>too large</html>"); } else uploadReply(xhr); };
     const panel = await mount(h);
+    const toasts: string[] = []; panel.addEventListener("hass-notification", e => toasts.push((e as CustomEvent<{ message: string }>).detail.message));
     await click(panel, "Aloe"); await click(panel, "Care");
     await click(panel, "Edit note");
     const text = root(panel).querySelector<HTMLInputElement>("#care-form input[type=text]")!;
@@ -874,6 +875,7 @@ describe("care photo edge cases", () => {
     await pick(panel, [webp()]);
     await click(panel, "Save"); await flush(); await settle(panel);
     // Nothing changed: the note keeps its text, and the form its edit.
+    expect(toasts).toEqual([]);
     expect(h.calls.some(c => c.type === "smart_plants/care/edit")).toBe(false);
     expect(plant.care_events![0]!.payload).toEqual({ text: "Old text" });
     expect(root(panel).querySelector("#care-form .photo-alert")?.textContent).toContain("The photo is larger than your proxy allows");
@@ -881,6 +883,7 @@ describe("care photo edge cases", () => {
     expect(root(panel).querySelector<HTMLInputElement>("#care-form input[type=text]")!.value).toBe("");
     await click(panel, "Retry upload"); await flush(); await settle(panel); await flush(); await settle(panel);
     expect(h.calls.filter(c => c.type === "smart_plants/care/edit")).toHaveLength(1);
+    expect(toasts).toEqual(["Saved"]);
   });
 });
 
@@ -1115,6 +1118,25 @@ describe("leaving with photos not saved", () => {
 });
 
 describe("saving an edit", () => {
+  it("keeps the entry's stored time when only photos are added, and a new one when it is edited", async () => {
+    fakeXhr();
+    // Seconds and an offset the browser doesn't have.
+    const stored = "2026-09-20T23:40:37+05:45";
+    const { h, plant, uploadReply } = photoBackend([careEvent({ occurred_at: stored, local_date: "2026-09-20" })]);
+    FakeXhr.onSend = uploadReply;
+    const panel = await mount(h);
+    await click(panel, "Aloe"); await click(panel, "Care"); await click(panel, "Add photos");
+    await pick(panel, [webp()]); await click(panel, "Save"); await flush(); await settle(panel); await flush(); await settle(panel);
+    const edits = () => h.calls.filter(c => c.type === "smart_plants/care/edit").map(c => c.occurred_at);
+    expect(edits()).toEqual([stored]);
+    expect(plant.care_events![0]).toMatchObject({ occurred_at: stored, local_date: "2026-09-20" });
+    expect(plant.care_events![0]!.photos).toHaveLength(1);
+    await click(panel, "Edit repotting");
+    const when = root(panel).querySelector<HTMLInputElement>("#care-form input[type=datetime-local]")!;
+    when.value = "2026-09-19T08:15"; when.dispatchEvent(new Event("input")); await settle(panel);
+    await click(panel, "Save"); await flush(); await settle(panel);
+    expect(edits()[1]).toMatch(/^2026-09-19T08:15:00[+-]\d\d:\d\d$/);
+  });
   it("retries once after a revision conflict and shows another admin's change", async () => {
     vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
     let first = true;

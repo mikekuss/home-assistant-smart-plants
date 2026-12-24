@@ -1,6 +1,7 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { writeFile } from "node:fs/promises";
+import { origin } from "./origin.js";
 
 // Browser/axe accessibility matrix for the Sensors tab: assigned sensors, the
 // sensor lists per reading and "Several sensors for one reading". Runs desktop and mobile via the Playwright projects.
@@ -52,7 +53,7 @@ test.beforeEach(async ({ page }) => {
   await page.route("**/*", async route => {
     const target = new URL(route.request().url());
     const allowed = ["/frontend/e2e/harness.html", "/frontend/e2e/harness.js", "/custom_components/smart_plants/frontend/smart-plants-panel.js"];
-    if (target.origin === "http://127.0.0.1:4179" && allowed.includes(target.pathname)) await route.continue();
+    if (target.origin === origin && allowed.includes(target.pathname)) await route.continue();
     else throw new Error(`Unmocked browser request: ${target.href}`);
   });
   await page.routeWebSocket("**/*", () => { throw new Error("Real WebSocket IO is forbidden in the sensors a11y harness"); });
@@ -92,8 +93,10 @@ test("temperature editor: open, filtered picker, add, save, axe", async ({ page 
   expect(options.some(o => o.includes("sensor.soil"))).toBe(false);
   await picker.selectOption("sensor.living_temp");
   await audit(page, info, "sensors-editor-open");
+  // Home Assistant shows the toast; the harness only sees its event.
+  const toast = page.evaluate(() => new Promise<string>(resolve => document.addEventListener("hass-notification", e => resolve((e as CustomEvent<{ message: string }>).detail.message), { once: true })));
   await editor.getByRole("button", { name: "Save temperature sensors", exact: true }).click();
-  await expect(page.getByText("Temperature sensors saved.", { exact: true })).toBeVisible();
+  expect(await toast).toBe("Temperature sensors saved.");
   await expect(roleRow(page, "Temperature")).toContainText("1 sensor");
   await expect(page.locator("smart-plants-panel section", { hasText: "Assigned sensors" })).toContainText("Living room temperature");
 });

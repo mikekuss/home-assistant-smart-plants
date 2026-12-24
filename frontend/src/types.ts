@@ -303,6 +303,10 @@ export interface RoleMetadata {
 export interface HomeAssistantLike {
   auth?: {
     accessToken?: string;
+    // Whether the token's time is over, and how to get a new one, which then
+    // replaces `accessToken`.
+    expired?: boolean;
+    refreshAccessToken?(): Promise<unknown>;
   };
   connection: {
     sendMessagePromise<T = unknown>(msg: Record<string, unknown>): Promise<T>;
@@ -322,7 +326,7 @@ export interface HomeAssistantLike {
   };
   // Core configuration; the panel reads the Home Assistant time zone so care
   // dates match the dates the backend computes.
-  config?: { time_zone?: unknown };
+  config?: { time_zone?: unknown; unit_system?: { temperature?: string } };
   // "docked", "auto" or "always_hidden"; with "always_hidden" the sidebar
   // opens from a menu button even on wide screens.
   dockedSidebar?: string;

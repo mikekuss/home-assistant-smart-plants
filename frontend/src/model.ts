@@ -1,3 +1,4 @@
+import { temperatureLimits } from "./temperature.js";
 import { ENGLISH, isMessageKey } from "./localize.js";
 import type { Localizer, MessageKey } from "./localize.js";
 import type { HADevice, HAEntity, HAState, MoistureInput, MoistureRoleConfig, PlantPlacement, PlantRecord, PlantSpecies, RoleSourceConfig, RoleSourceInput, SensorSource, SpeciesSnapshot } from "./types.js";
@@ -135,14 +136,14 @@ export function validateTemperatureStressOverrides(input: TemperatureStressInput
   const parsed: Partial<Record<TemperatureStressKey, number | null>> = {};
   for (const key of TEMPERATURE_STRESS_KEYS) {
     const result = parseTemperatureStressField(input[key]);
-    if (result === "invalid") return { values: {} as Record<TemperatureStressKey, number | null>, error: l.t("threshold_error.temperature_stress") };
+    if (result === "invalid") return { values: {} as Record<TemperatureStressKey, number | null>, error: l.t("threshold_error.temperature_stress", temperatureLimits(l, false)) };
     parsed[key] = result;
   }
   const values = parsed as Record<TemperatureStressKey, number | null>;
   const eff = (k: TemperatureStressKey) => values[k] ?? defaults[k]!;
   const ct = eff("cold_threshold_celsius"), cc = eff("cold_clear_celsius"), hc = eff("hot_clear_celsius"), ht = eff("hot_threshold_celsius");
   if (!(ct < cc && cc < hc && hc < ht) || cc - ct < _TEMP_MIN_HYST || ht - hc < _TEMP_MIN_HYST || hc - cc < _TEMP_MIN_STABLE) {
-    return { values, error: l.t("threshold_error.temperature_stress") };
+    return { values, error: l.t("threshold_error.temperature_stress", temperatureLimits(l, false)) };
   }
   return { values, error: null };
 }
@@ -361,14 +362,14 @@ export function validateSoilTemperatureStressOverrides(input: SoilTemperatureStr
   const parsed: Partial<Record<SoilTemperatureStressKey, number | null>> = {};
   for (const key of SOIL_TEMPERATURE_STRESS_KEYS) {
     const result = parseSoilTemperatureStressField(input[key]);
-    if (result === "invalid") return { values: {} as Record<SoilTemperatureStressKey, number | null>, error: l.t("threshold_error.soil_temperature_stress") };
+    if (result === "invalid") return { values: {} as Record<SoilTemperatureStressKey, number | null>, error: l.t("threshold_error.soil_temperature_stress", temperatureLimits(l, true)) };
     parsed[key] = result;
   }
   const values = parsed as Record<SoilTemperatureStressKey, number | null>;
   const eff = (k: SoilTemperatureStressKey) => values[k] ?? SOIL_TEMPERATURE_STRESS_BUILTIN_DEFAULTS[k];
   const ct = eff("cold_threshold_celsius"), cc = eff("cold_clear_celsius"), hc = eff("hot_clear_celsius"), ht = eff("hot_threshold_celsius");
   if (!(ct < cc && cc < hc && hc < ht) || cc - ct < _SOIL_TEMP_MIN_HYST || ht - hc < _SOIL_TEMP_MIN_HYST || hc - cc < _SOIL_TEMP_MIN_STABLE) {
-    return { values, error: l.t("threshold_error.soil_temperature_stress") };
+    return { values, error: l.t("threshold_error.soil_temperature_stress", temperatureLimits(l, true)) };
   }
   return { values, error: null };
 }
@@ -476,6 +477,36 @@ export function lowLightInput(persisted: Partial<Record<LowLightStressKey, numbe
   }
   return out;
 }
+// How the values of each threshold editor relate: from the lowest to the
+// highest, with the smallest gap between neighbours. The validators above
+// check the same rules; this names the fields that break them.
+export interface ThresholdRule { readonly parse: (raw: string) => number | null | "invalid"; readonly steps: readonly (readonly [string, string, number])[] }
+export const THRESHOLD_RULES: Partial<Record<ProblemBinaryRole, ThresholdRule>> = {
+  temperature_stress: { parse: parseTemperatureStressField, steps: [["cold_threshold_celsius", "cold_clear_celsius", _TEMP_MIN_HYST], ["cold_clear_celsius", "hot_clear_celsius", _TEMP_MIN_STABLE], ["hot_clear_celsius", "hot_threshold_celsius", _TEMP_MIN_HYST]] },
+  humidity_stress: { parse: parseHumidityStressField, steps: [["dry_threshold_percent", "dry_clear_percent", _HUM_MIN_HYST], ["dry_clear_percent", "damp_clear_percent", _HUM_MIN_STABLE], ["damp_clear_percent", "damp_threshold_percent", _HUM_MIN_HYST]] },
+  conductivity_stress: { parse: parseConductivityStressField, steps: [["low_threshold_micro_siemens_per_cm", "low_clear_micro_siemens_per_cm", _COND_MIN_HYST], ["low_clear_micro_siemens_per_cm", "high_clear_micro_siemens_per_cm", _COND_MIN_STABLE], ["high_clear_micro_siemens_per_cm", "high_threshold_micro_siemens_per_cm", _COND_MIN_HYST]] },
+  co2_stress: { parse: parseCo2StressField, steps: [["clear_ppm", "threshold_ppm", _CO2_MIN_HYST]] },
+  soil_temperature_stress: { parse: parseSoilTemperatureStressField, steps: [["cold_threshold_celsius", "cold_clear_celsius", _SOIL_TEMP_MIN_HYST], ["cold_clear_celsius", "hot_clear_celsius", _SOIL_TEMP_MIN_STABLE], ["hot_clear_celsius", "hot_threshold_celsius", _SOIL_TEMP_MIN_HYST]] },
+  low_battery: { parse: parseLowBatteryField, steps: [["threshold_percent", "clear_percent", _LOW_BATTERY_MIN_HYST]] },
+  low_light: { parse: parseLowLightField, steps: [["target_lux", "clear_lux", _LOW_LIGHT_MIN_HYST]] },
+};
+// The fields a threshold editor's error is about: those with a value that is
+// no number or out of bounds, else those of a pair that is too close or in the
+// wrong order. A blank field of such a pair inherits its value, so only the
+// other one is named.
+export function invalidThresholdKeys(rule: ThresholdRule, input: Record<string, string>, defaults: Record<string, number>): string[] {
+  const parsed = Object.fromEntries(Object.entries(input).map(([key, raw]) => [key, rule.parse(raw)]));
+  const unreadable = Object.keys(parsed).filter(key => parsed[key] === "invalid");
+  if (unreadable.length) return unreadable;
+  const value = (key: string) => (parsed[key] ?? defaults[key]) as number;
+  const invalid = new Set<string>();
+  for (const [lower, upper, gap] of rule.steps) {
+    if (value(upper) - value(lower) >= gap) continue;
+    const own = [lower, upper].filter(key => parsed[key] !== null);
+    for (const key of own.length ? own : [lower, upper]) invalid.add(key);
+  }
+  return Object.keys(input).filter(key => invalid.has(key));
+}
 export function effectiveThresholds(plant: PlantRecord, role: ProblemBinaryRole, entities: HAEntity[], states: Record<string, HAState>, l: Localizer = ENGLISH): ThresholdReading[] {
   const uniqueId = `smart_plants:${plant.id}:${role}`;
   const entry = entities.find(e => e.unique_id === uniqueId && e.platform === "smart_plants");
@@ -536,6 +567,33 @@ export function validateMoisture(m: MoistureInput, defaults: typeof builtin, l: 
   const v = keys.map(k => m.threshold_overrides[k] ?? defaults[k]);
   if (v.some(n => !Number.isInteger(n) || n < 1 || n > 99) || !(v[0] < v[1] && v[1] < v[2] && v[2] - v[0] >= 4)) return l.t("validation.moisture_thresholds");
   return null;
+}
+// What is wrong with the soil moisture targets a plant would have, by field, in
+// words that fit under the field. Of two values that clash, the one the user
+// set is named; when both are the user's, the outer one.
+export type MoistureTargetErrors = Partial<Record<typeof keys[number], string>>;
+export function moistureTargetErrors(overrides: MoistureInput["threshold_overrides"], defaults: typeof builtin, l: Localizer = ENGLISH): MoistureTargetErrors {
+  const value = (k: typeof keys[number]) => overrides[k] ?? defaults[k];
+  const own = (k: typeof keys[number]) => overrides[k] !== null;
+  const errors: MoistureTargetErrors = {};
+  for (const k of keys) if (!Number.isInteger(value(k)) || value(k) < 1 || value(k) > 99) errors[k] = l.t("targets.error_number");
+  if (Object.keys(errors).length) return errors;
+  const [min, target, max] = [value("min"), value("target"), value("max")];
+  const below = (field: MessageKey, limit: number) => l.t("targets.error_below", { field: l.t(field), value: l.percent(limit) });
+  const above = (field: MessageKey, limit: number) => l.t("targets.error_above", { field: l.t(field), value: l.percent(limit) });
+  if (min >= target) {
+    if (own("min") || !own("target")) errors.min = below("targets.ideal", target);
+    else errors.target = above("targets.needs_water", min);
+  }
+  if (target >= max) {
+    if (own("max") || !own("target")) errors.max = above("targets.ideal", target);
+    else errors.target ??= below("targets.too_wet", max);
+  }
+  if (!Object.keys(errors).length && max - min < 4) {
+    if (min + 4 <= 99 && (own("max") || !own("min"))) errors.max = l.t("targets.error_at_least", { value: l.percent(min + 4) });
+    else errors.min = l.t("targets.error_at_most", { value: l.percent(max - 4) });
+  }
+  return errors;
 }
 // The species' common name in the panel language. The provider's display name
 // is usually English, so other languages use the provider's first name for

@@ -1,6 +1,7 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { writeFile } from "node:fs/promises";
+import { origin } from "./origin.js";
 
 // Browser/axe checks for the Care plan card, the care task editor and the
 // Automate sheet. Runs desktop and mobile via the Playwright projects. Data is
@@ -33,7 +34,7 @@ test.beforeEach(async ({ page }) => {
   await page.route("**/*", async route => {
     const target = new URL(route.request().url());
     const allowed = ["/frontend/e2e/harness.html", "/frontend/e2e/harness.js", "/custom_components/smart_plants/frontend/smart-plants-panel.js"];
-    if (target.origin === "http://127.0.0.1:4179" && allowed.includes(target.pathname)) await route.continue();
+    if (target.origin === origin && allowed.includes(target.pathname)) await route.continue();
     else throw new Error(`Unmocked browser request: ${target.href}`);
   });
   await page.routeWebSocket("**/*", () => { throw new Error("Real WebSocket IO is forbidden in the care plan harness"); });
@@ -275,4 +276,20 @@ test("a forecast task says when the forecast ends early", async ({ page }, info)
   await expect(plan).toContainText("Due · forecast 1 °C");
   await expect(plan).toContainText("Forecast only until");
   await audit(page, info, "forecast-short");
+});
+
+test("winter care suggestions, edits and reset points use the configured unit", async ({ page }, info) => {
+  await openReading(page, info, "&fahrenheit");
+  await page.locator("smart-plants-panel .care-plan").getByRole("button", { name: "Add task", exact: true }).click();
+  await expect(dialog(page).locator(".suggestions")).toContainText("Grows above 41 °F");
+  await dialogButton(page, "Add winter protection").click();
+  const value = dialog(page).getByRole("textbox", { name: "Value °F", exact: true });
+  await expect(value).toHaveValue("41");
+  await value.fill("32");
+  await dialog(page).getByRole("button", { name: /More options/ }).click();
+  await dialog(page).getByRole("textbox", { name: "Due again after above °F", exact: true }).fill("50");
+  await dialogButton(page, "Add task").click();
+  await expect(dialog(page)).toHaveCount(0);
+  const created = (await harnessMessages(page)).find(m => m.type === "smart_plants/care_tasks/create");
+  expect(created).toMatchObject({ schedule: { value: 0, unit: "°C", reset_value: 10 } });
 });

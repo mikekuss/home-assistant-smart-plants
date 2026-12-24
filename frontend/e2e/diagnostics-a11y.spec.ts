@@ -1,6 +1,7 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { writeFile } from "node:fs/promises";
+import { origin } from "./origin.js";
 
 // Deferred browser/axe accessibility matrix for the seven-role threshold-editing
 // surface. Every scan runs desktop and mobile via the Playwright projects.
@@ -86,7 +87,7 @@ test.beforeEach(async ({ page }) => {
   await page.route("**/*", async route => {
     const target = new URL(route.request().url());
     const allowed = ["/frontend/e2e/harness.html", "/frontend/e2e/harness.js", "/custom_components/smart_plants/frontend/smart-plants-panel.js"];
-    if (target.origin === "http://127.0.0.1:4179" && allowed.includes(target.pathname)) await route.continue();
+    if (target.origin === origin && allowed.includes(target.pathname)) await route.continue();
     else { throw new Error(`Unmocked browser request: ${target.href}`); }
   });
   await page.routeWebSocket("**/*", () => { throw new Error("Real WebSocket IO is forbidden in the diagnostics a11y harness"); });
@@ -134,6 +135,9 @@ for (const spec of EDITORS) {
     const err = editor.getByRole("alert");
     await expect(err).toBeVisible();
     await expect(err).toContainText("Check the values");
+    await expect(field).toBeFocused();
+    await expect(field).toHaveAttribute("aria-invalid", "true");
+    await expect(field).toHaveAccessibleDescription(/Check the values/);
     // Keyboard reach: per-field Inherit button and Save primary must be tabbable.
     const inherit = editor.getByRole("button", { name: "Inherit", exact: true }).first();
     await expect(inherit).toBeVisible();

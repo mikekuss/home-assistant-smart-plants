@@ -12,6 +12,30 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   filtered by plant, kind of care and photos. Waterings are left out until you tick them in the
   filter. A button in the header opens it once a care entry has a photo.
 
+### Fixed
+
+- The panel shows and takes temperatures in Home Assistant's unit, also in °F: air and soil
+  readings, history, species ranges, thresholds, winter values and care tasks. Saving an
+  unchanged value keeps it exactly.
+- A yearly care task with a long range of months, such as January to December, no longer skips a
+  year: a Done or **Skip this time** near the end of one range doesn't count for the next one too.
+- Logging a watering that takes the place of one Smart Plants detected keeps the note you had
+  added to the detected one, unless the new entry has its own note.
+- The *Retired* and *Restored* notes in the care history show the local date. Shortly after
+  midnight they could show the day before.
+- In the 24 hours after a watering, when *Needs water* and *Too wet* stay off, the panel and the
+  dashboard card no longer say that soil moisture outside its target is in range. They show the
+  reading in a neutral color and say when it is checked again.
+- Retiring or deleting a plant no longer shows for a moment that the plant wasn't found.
+- Invalid soil moisture targets show the error at the field to correct, in plain words, and the
+  field gets focus. The other thresholds also mark the field to correct and move focus to it.
+- **Saved** appears as a short message at the bottom, as after **Watered**, instead of a bar at
+  the top that was out of view or moved the page.
+- Adding photos to a care entry, or editing it without changing its time, keeps the stored time
+  with its seconds and time zone. The entry could move to another day before.
+- Photos load and upload again after the panel was open in a background tab for a long time,
+  instead of failing because the sign-in had expired.
+
 ## [0.21.0] - 2026-12-22
 
 ### Added
