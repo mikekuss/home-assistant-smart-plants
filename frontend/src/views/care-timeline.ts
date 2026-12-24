@@ -71,11 +71,17 @@ export const timelineStyles = css`
   .tl-row .tl-main { border-radius: 10px; }
   .tl-entry.flash .tl-card, .tl-entry.flash .tl-main { animation: sp-tl-flash 2s ease-out; }
   @keyframes sp-tl-flash { 0%, 35% { box-shadow: 0 0 0 3px var(--sp-primary); } }
-  .tl-photos { display: grid; gap: 3px; min-width: 0; grid-template-columns: repeat(var(--rest, 1), minmax(0, 1fr)); }
-  .tl-photos button { position: relative; display: block; width: 100%; height: auto; min-width: 0; min-height: 0; aspect-ratio: 1; padding: 0; border: 0; border-radius: 0; overflow: hidden; background: var(--surface); cursor: zoom-in; }
-  .tl-photos button:first-child { grid-column: 1 / -1; aspect-ratio: max(var(--lead, 1), .9); }
-  .tl-photos.n2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .tl-photos.n2 button:first-child { grid-column: auto; aspect-ratio: 1; }
+  /* One photo keeps close to its own shape; several share an area of 4 to 3. */
+  .tl-photos { display: grid; gap: 3px; min-width: 0; aspect-ratio: 4 / 3; grid-template: repeat(2, minmax(0, 1fr)) / repeat(6, minmax(0, 1fr)); }
+  .tl-photos button { position: relative; display: block; grid-column: span 2; width: 100%; height: 100%; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: 0; overflow: hidden; background: var(--surface); cursor: zoom-in; }
+  .tl-photos.n1 { aspect-ratio: var(--lead, 1); }
+  .tl-photos.n1 button { grid-area: 1 / 1 / -1 / -1; }
+  .tl-photos.n2 button { grid-area: span 2 / span 3; }
+  .tl-photos.n3 { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+  .tl-photos.n4 { grid-template: repeat(3, minmax(0, 1fr)) / minmax(0, 5fr) minmax(0, 2fr); }
+  .tl-photos.n3 button, .tl-photos.n4 button { grid-column: auto; }
+  .tl-photos.n3 button:first-child, .tl-photos.n4 button:first-child { grid-row: 1 / -1; }
+  .tl-photos.n5 button:nth-child(-n+2) { grid-column: span 3; }
   .tl-photos button:focus-visible { outline: 3px solid var(--sp-primary); outline-offset: -3px; }
   .tl-photos sp-care-photo { transition: transform .3s cubic-bezier(.2, 0, 0, 1); }
   @media (hover: hover) { .tl-photos button:hover sp-care-photo { transform: scale(1.025); } }
@@ -114,10 +120,7 @@ export const timelineStyles = css`
   .tl-grid + .tl-lines { margin-top: 20px; }
   .tl.wide .tl-grid .tl-entry { padding: 0; margin: 0; }
   .tl-grid .tl-card { --tint: 16%; height: 100%; }
-  .tl-grid .tl-photos { position: relative; display: block; }
-  .tl-grid .tl-photos button:first-child { aspect-ratio: 4 / 3; }
-  .tl-count { position: absolute; inset-block-end: 8px; inset-inline-end: 8px; display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: 12px; background: rgba(0, 0, 0, .6); color: #fff; font-size: 12px; font-weight: 500; line-height: 24px; pointer-events: none; }
-  .tl-count ha-icon { --mdc-icon-size: 14px; }
+  .tl-grid .tl-photos { aspect-ratio: 4 / 3; }
   .tl-grid .tl-body { padding: 8px 16px 14px; gap: 0; }
   .tl-cap { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 36px; }
   .tl-cap .tl-who { flex: 1; }
@@ -192,31 +195,31 @@ function noteOf(event: CareEvent): string {
   return typeof note === "string" && note.trim() ? note : typeof text === "string" && text.trim() ? text : "";
 }
 
-// Width to height of the leading photo as the card shows it: close to the
+// Width to height of an entry's only photo as a phone shows it: close to the
 // photo's own, without extremes that would leave no room for the text.
-function leadRatio(o: TimelineOptions, ids: readonly string[]): number {
-  const meta = o.photos[ids[0]!];
-  const ratio = meta && meta.w > 0 && meta.h > 0 ? meta.w / meta.h : 1;
-  return ids.length === 1 ? Math.min(1.5, Math.max(0.8, ratio)) : Math.min(1.3, Math.max(0.8, ratio));
+function leadRatio(o: TimelineOptions, id: string): number {
+  const meta = o.photos[id];
+  return Math.min(1.5, Math.max(0.9, meta && meta.w > 0 && meta.h > 0 ? meta.w / meta.h : 1));
 }
-// The large copy where the leading photo is drawn clearly larger than the
-// 640 px one.
-function leadVariant(columns = 0): CarePhotoSize {
+// The copy that is sharp where the photo stands: the large one where it is
+// drawn clearly larger than the 640 px one, the small one only in the small
+// places of a collage.
+function photoVariant(o: TimelineOptions, index: number, count: number): CarePhotoSize {
+  if (count > 1) return count === 2 || (count < 5 && index === 0) ? "thumb2x" : thumbnailSize();
   if (typeof window === "undefined") return "thumb2x";
-  return Math.min(window.innerWidth, columns ? 400 : 480) * window.devicePixelRatio > (columns ? 560 : 960) ? "large" : "thumb2x";
+  return Math.min(window.innerWidth, o.columns ? 400 : 480) * window.devicePixelRatio > (o.columns ? 560 : 960) ? "large" : "thumb2x";
 }
 
 function photoGrid(o: TimelineOptions, event: CareEvent, ids: readonly string[]): TemplateResult {
   const fresh = o.sprouting?.eventId === event.id ? ids.filter(id => o.sprouting!.photos.has(id)) : [];
   const entry = o.photoEntry?.(event) ?? entryText(o.l, event, o.title(event));
-  const lead = leadVariant(o.columns); const small = thumbnailSize();
   const plantId = o.plantOf?.(event) ?? o.plantId;
-  return html`<div class=${`tl-photos n${Math.min(ids.length, 4)}${fresh.length ? " sprouting" : ""}`} style=${`--lead: ${leadRatio(o, ids).toFixed(3)}; --rest: ${Math.max(1, ids.length - 1)}`}>${repeat(o.columns ? ids.slice(0, 1) : ids, id => id, (id, index) => {
+  return html`<div class=${`tl-photos n${Math.min(ids.length, 6)}${fresh.length ? " sprouting" : ""}`} style=${ids.length === 1 ? `--lead: ${leadRatio(o, ids[0]!).toFixed(3)}` : ""}>${repeat(ids, id => id, (id, index) => {
     const meta = o.photos[id];
     return html`<button type="button" class=${fresh.includes(id) ? "fresh" : ""} style=${`--i: ${Math.max(0, fresh.indexOf(id))}`} data-photo=${id}
       aria-label=${o.l.t("care_photos.open", { index: index + 1, count: ids.length, entry })} @click=${(e: Event) => o.onOpen(event, id, e.currentTarget as HTMLElement)}>
-      <sp-care-photo .hass=${o.hass} .plantId=${plantId} .eventId=${event.id} .photoId=${id} .version=${meta?.v ?? ""} .thumbhash=${meta?.thumbhash ?? null} .variant=${index ? small : lead}></sp-care-photo></button>`;
-  })}${o.columns && ids.length > 1 ? html`<span class="tl-count" aria-hidden="true"><ha-icon icon="mdi:image-multiple-outline"></ha-icon>${o.l.number(ids.length)}</span>` : nothing}</div>`;
+      <sp-care-photo .hass=${o.hass} .plantId=${plantId} .eventId=${event.id} .photoId=${id} .version=${meta?.v ?? ""} .thumbhash=${meta?.thumbhash ?? null} .variant=${photoVariant(o, index, ids.length)}></sp-care-photo></button>`;
+  })}</div>`;
 }
 
 // Care that changes the plant itself.
@@ -279,7 +282,7 @@ function day(o: TimelineOptions, item: TimelineDay | TimelineRun): TemplateResul
   return html`<li class="tl-day">${dayHeading(o, item)}<ul class="tl-entries">${rows}</ul></li>`;
 }
 
-// An entry in the grid: its photo, whose it is and when, and what was done.
+// An entry in the grid: its photos, whose it is and when, and what was done.
 // On the page of one plant the date takes the place of its name.
 function gridCard(o: TimelineOptions, event: CareEvent): TemplateResult {
   const ids = event.photos!; const header = o.header?.(event); const note = noteOf(event);
@@ -287,7 +290,7 @@ function gridCard(o: TimelineOptions, event: CareEvent): TemplateResult {
   // A note says for itself what it is.
   const what = [...!(event.kind === "note" && note) ? [o.title(event)] : [], ...event.provenance === "sensor" ? [o.l.t("care.from_sensor")] : [], ...detailsOf(o.l, event)].join(" · ");
   const when = heading(o.level + 1, "tl-day-h", dateText(o, shortDay(o.l, event.local_date), event.local_date));
-  return html`<li class=${`tl-entry photo${o.flash === event.id ? " flash" : ""}`} style=${tone ? `--tone: ${tone}` : ""} data-event=${event.id} data-kind=${event.kind} data-photos=${ids.join(" ")} tabindex="-1">
+  return html`<li class=${`tl-entry photo${o.flash === event.id ? " flash" : ""}`} style=${tone ? `--tone: ${tone}` : ""} data-event=${event.id} data-kind=${event.kind} tabindex="-1">
     <div class="tl-card">${photoGrid(o, event, ids)}<div class="tl-body"><div class=${`tl-cap${header ? "" : " dated"}`}>${header ?? nothing}${when}${o.menu?.(event) ?? nothing}</div>
       ${what || note ? html`<p class="tl-text">${what ? html`<span class="what">${what}${note ? " · " : ""}</span>` : nothing}${note}</p>` : nothing}</div></div></li>`;
 }

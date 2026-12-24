@@ -107,10 +107,9 @@ location or camera data. Only administrators can see, add and remove care photos
 
 Once a plant has an entry with photos, the chip **With photos** in its **Care history** shows those
 entries as a timeline instead of a list: along a line, newest first. A photo lends its card its
-colour. On a phone the entries follow each other by month and day, each marked with the icon of its
-kind of care; an entry with several photos shows the first one large and the others below it. On a
-wide screen the photos of a year stand side by side, one per entry with the number of photos if
-there are more, so you can see the plant grow. Each day's date shows how old the plant was then, for
+colour; several photos of an entry share its card. On a phone the entries follow each other by month
+and day, each marked with the icon of its kind of care. On a wide screen the entries of a year stand
+side by side, so you can see the plant grow. Each day's date shows how old the plant was then, for
 example "Sat, Dec 5 · 1 y 3 m", counted from **Date acquired** in the plant's settings; without that
 date the age is left out. On a phone a time shows when a day has more than one entry. **All** or
 another chip goes back to the list. Plants without photos show no chip and no timeline.

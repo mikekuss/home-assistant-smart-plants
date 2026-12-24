@@ -20,7 +20,6 @@ import { sheetLayout } from "../components/sp-care-sheet.js";
 import "../components/sp-photo-viewer.js";
 import type { ViewerCloseDetail, ViewerItem } from "../components/sp-photo-viewer.js";
 import { CARE_COLORS, CARE_ICONS, plantStyles } from "./plant.js";
-import { photoButton } from "../photo-button.js";
 import { renderCareTimeline, timelineStyles } from "./care-timeline.js";
 import { HIDDEN_AT_FIRST, activeFilters, ageLabel, ageText, mergeEntries, timelinePhotos, wateringsByPlant } from "../timeline-model.js";
 import { TimelineWidth, scrollerOf } from "../timeline-width.js";
@@ -492,7 +491,7 @@ export class SmartPlantsTimeline extends LitElement {
     this._viewer = null; const target = this._viewerReturn; this._viewerReturn = null;
     if (this._due) this._reread();
     void this.updateComplete.then(() => {
-      const shown = photoId ? photoButton(this.renderRoot, photoId) : null;
+      const shown = photoId ? this.renderRoot?.querySelector<HTMLElement>(`.tl [data-photo="${photoId}"]`) : null;
       (shown ?? (target?.isConnected ? target : null) ?? this.renderRoot.querySelector<HTMLElement>("button.pick"))?.focus();
     });
   }

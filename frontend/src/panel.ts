@@ -20,7 +20,6 @@ import { carePhotoStyles, renderPhotoPicker, renderRecentThumb, renderThumbGrid 
 import type { PickedPhoto } from "./views/care-photos.js";
 import "./components/sp-photo-viewer.js";
 import type { PhotoRemoveDetail, ViewerCloseDetail, ViewerItem } from "./components/sp-photo-viewer.js";
-import { photoButton } from "./photo-button.js";
 import { renderCareTimeline, timelineStyles } from "./views/care-timeline.js";
 import { TimelineWidth } from "./timeline-width.js";
 import { ageLabel, ageText, timelinePhotos } from "./timeline-model.js";
@@ -1973,7 +1972,7 @@ export class SmartPlantsPanel extends LitElement {
     const target = this._viewerReturn; this._viewerReturn = null;
     void this.updateComplete.then(() => {
       const root = this.shadowRoot;
-      const shown = timeline && photoId ? photoButton(root, photoId) : null;
+      const shown = timeline && photoId ? root?.querySelector<HTMLElement>(`.tl [data-photo="${photoId}"]`) : null;
       (shown ?? (target?.isConnected ? target : null) ?? root?.querySelector<HTMLElement>("#care-heading") ?? root?.querySelector<HTMLElement>("h1"))?.focus();
     });
   }

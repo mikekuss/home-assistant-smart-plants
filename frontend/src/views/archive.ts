@@ -20,7 +20,6 @@ import { carePhotoStyles, renderThumbGrid } from "./care-photos.js";
 import { photoCount } from "../care-photos.js";
 import "../components/sp-photo-viewer.js";
 import type { ViewerItem } from "../components/sp-photo-viewer.js";
-import { photoButton } from "../photo-button.js";
 import { renderCareTimeline, timelineStyles } from "./care-timeline.js";
 import { TimelineWidth } from "../timeline-width.js";
 import { ageLabel, ageText, timelinePhotos } from "../timeline-model.js";
@@ -338,7 +337,7 @@ export class SmartPlantsArchive extends LitElement {
         this._viewer = null; const target = this._viewerReturn; this._viewerReturn = null;
         const photoId = items ? e.detail?.photoId : null;
         void this.updateComplete.then(() => {
-          const shown = photoId ? photoButton(this.renderRoot, photoId) : null;
+          const shown = photoId ? this.renderRoot?.querySelector<HTMLElement>(`.tl [data-photo="${photoId}"]`) : null;
           (shown ?? (target?.isConnected ? target : null))?.focus();
         });
       }}></sp-photo-viewer>`;

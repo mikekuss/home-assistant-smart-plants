@@ -100,7 +100,7 @@ export class TimelineWidth implements ReactiveController {
       const rows = new Map(entriesOf(now).map(entry => [entry.dataset.event!, entry]));
       if (id) {
         const row = rows.get(id);
-        const target = (photo ? row?.querySelector<HTMLElement>(`[data-photo="${CSS.escape(photo)}"]`) ?? row?.querySelector<HTMLElement>(".tl-photos button") : part ? row?.querySelector<HTMLElement>(part) : null) ?? row;
+        const target = (photo ? row?.querySelector<HTMLElement>(`[data-photo="${photo}"]`) : part ? row?.querySelector<HTMLElement>(part) : null) ?? row;
         target?.focus({ preventScroll: true });
         // A menu's button takes focus once the menu around it has rendered.
         const root = this._host.renderRoot as ShadowRoot;
