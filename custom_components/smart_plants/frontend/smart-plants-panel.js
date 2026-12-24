@@ -11973,7 +11973,7 @@ var Pd = d`
   .tl-photos.n3 button:first-child, .tl-photos.n4 button:first-child { grid-row: 1 / -1; }
   .tl-photos button:focus-visible { outline: 3px solid var(--sp-primary); outline-offset: -3px; }
   /* A second ring inside the first, so it shows on a photo of any colour. */
-  .tl-photos button:focus-visible::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 0 5px var(--ha-card-background, var(--sp-card)); }
+  .tl-photos button:focus-visible::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 0 3px var(--sp-primary), inset 0 0 0 5px var(--ha-card-background, var(--sp-card)); }
   .tl-photos sp-care-photo { transition: transform .3s cubic-bezier(.2, 0, 0, 1); }
   @media (hover: hover) { .tl-photos button:hover sp-care-photo { transform: scale(1.025); } }
   .tl-photos.sprouting button.fresh { animation: sp-sprout-in .5s cubic-bezier(.2, .9, .3, 1.3) backwards; animation-delay: calc(var(--i, 0) * 110ms); }
