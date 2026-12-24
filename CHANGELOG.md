@@ -6,6 +6,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- **Care timeline** in the overview's menu shows the care of all plants, retired ones included,
+  filtered by plant, kind of care and photos. At first it leaves out waterings without a photo;
+  the filter adds them. A button in the header opens it once a care entry has a photo.
+
+### Changed
+
+- A plant's care timeline shows larger photos, all photos of an entry together on one card in the
+  photo's colors. On a wide screen the entries of a year stand side by side.
+
 ### Fixed
 
 - The panel shows and takes temperatures in Home Assistant's unit, also in °F: air and soil
@@ -30,10 +41,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Photos load and upload again after the panel was open in a background tab for a long time,
   instead of failing because the sign-in had expired.
 - Back in the browser and Android's back gesture close the open care form, photo review, crop
-  editor or photo viewer instead of leaving the page. Unsaved text and photos are only dropped
+  editor or photo viewer, and on a phone the care timeline's filter, instead of leaving the page. Unsaved text and photos are only dropped
   after a question, and a running upload goes on.
-- **Photo removed**, and the error when a photo can't be removed, show inside the photo viewer
-  while it is open. They were hidden behind it.
+- **Photo removed**, and errors such as a photo that can't be removed or a lost connection, show
+  inside the photo viewer while it is open. They were hidden behind it.
 
 ## [0.21.0] - 2026-12-22
 

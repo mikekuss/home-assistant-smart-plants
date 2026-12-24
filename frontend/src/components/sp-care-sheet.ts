@@ -27,7 +27,8 @@ const FOCUSABLE = "button, input:not([type=hidden]), select, textarea, a[href], 
 // on-screen keyboard. The `overlay` slot covers the frame, for a question
 // such as "Discard?".
 // Escape, a tap on the backdrop, the close button, a swipe down on the
-// sheet's top and Back in the browser ask to close with `sheet-close-request`; the page decides.
+// sheet's top and Back in the browser ask to close with
+// `sheet-close-request`; the page decides.
 // While `locked`, the close button is disabled and a swipe springs back.
 // The browser may close the dialog by itself, for example after Escape was
 // pressed several times in a row; it is opened again at once and asks to

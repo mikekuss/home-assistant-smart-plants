@@ -1,10 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
+import { audit } from "./audit.js";
 
 // Back in the browser, as Android's back gesture, with a layer open in the
 // packaged artifact: the care form, the photo review, the crop view and the
 // photo viewer close one by one, and nothing is left behind in the browser's
 // history. Also the short messages inside the photo viewer.
-type HarnessWindow = { __smartPlantsHarness: { unexpected: string[]; holdNext: Record<string, boolean>; release(key: string): void } };
+type HarnessWindow = { __smartPlantsHarness: { unexpected: string[]; holdNext: Record<string, boolean>; release(key: string): void; emit(name: string): void } };
 
 const url = "/frontend/e2e/harness.html";
 const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name, exact: typeof name === "string" });
@@ -213,7 +214,7 @@ test("a reload with the form open starts without a stray entry", async ({ page }
   await onCare(page, address);
 });
 
-test("a removed photo is confirmed inside the viewer, a failed removal too", async ({ page }) => {
+test("a removed photo is confirmed inside the viewer, a failed removal too", async ({ page }, info) => {
   page.on("dialog", d => void d.accept());
   await page.addInitScript(() => { (window as unknown as { toasts: string[] }).toasts = []; window.addEventListener("hass-notification", e => (window as unknown as { toasts: string[] }).toasts.push((e as CustomEvent<{ message: string }>).detail.message)); });
   const toasts = () => page.evaluate(() => (window as unknown as { toasts: string[] }).toasts);
@@ -240,8 +241,116 @@ test("a removed photo is confirmed inside the viewer, a failed removal too", asy
   expect(box.y + box.height).toBeLessThanOrEqual(stage.y + stage.height);
   expect(box.x).toBeGreaterThanOrEqual(16);
   expect(await toasts()).toEqual([]);
+  await audit(page, info, "viewer-message");
   await remove(); await expect(viewer(page).getByText("Photo 1 of 1", { exact: true })).toBeVisible();
   await remove(); await expect(viewer(page)).toHaveCount(0);
   await expect.poll(toasts).toEqual(["Photo removed"]);
   await expect.poll(() => layer(page)).toBe(0);
+});
+
+// The care timeline of all plants, whose viewer sits in the page's own shadow root.
+const timelinePage = (page: Page) => page.locator("smart-plants-panel smart-plants-timeline");
+const plantTitle = (page: Page) => page.getByRole("heading", { level: 1, name: "Office Aloe" });
+const jump = (page: Page, delta: number) => page.evaluate(n => history.go(n), delta);
+async function openTimelinePage(page: Page) {
+  await page.goto(`${url}?seed&carephotos&timeline&globaltimeline`);
+  await page.locator("smart-plants-panel ha-icon-button.header-timeline").click();
+  await expect(timelinePage(page).locator(".tl-entry")).toHaveCount(5);
+}
+// From the timeline to a plant's form with a photo that isn't saved.
+async function formFromTimeline(page: Page, phone: boolean) {
+  await openTimelinePage(page);
+  await timelinePage(page).getByRole("button", { name: "Open Office Aloe" }).last().click();
+  await expect(plantTitle(page)).toBeVisible();
+  const address = page.url();
+  await openForm(page);
+  await sheet(page).locator(".photo-add input[type=file]").setInputFiles({ name: "leaf.png", mimeType: "image/png", buffer: PNG });
+  if (phone) await page.getByRole("dialog", { name: "Review photos" }).getByRole("button", { name: "Add", exact: true }).click();
+  await expect(sheet(page).getByRole("img", { name: "Photo 1, not uploaded yet" })).toBeVisible();
+  await expect.poll(() => layer(page)).toBe(1);
+  return address;
+}
+
+test("Back in the care timeline's photo viewer closes only the viewer", async ({ page }) => {
+  await openTimelinePage(page); const address = page.url();
+  await timelinePage(page).getByRole("button", { name: /^Open photo / }).first().click();
+  const open = timelinePage(page).locator("sp-photo-viewer");
+  await expect(open.getByText(/^Photo 1 of /)).toBeVisible();
+  await expect.poll(() => layer(page)).toBe(1);
+  await open.getByRole("button", { name: "Next photo" }).click();
+  await expect(open.getByText(/^Photo 2 of /)).toBeVisible();
+  await back(page);
+  await expect(open).toHaveCount(0);
+  await expect(timelinePage(page).locator(".tl-entry")).toHaveCount(5);
+  await expect.poll(() => layer(page)).toBe(0);
+  expect(page.url()).toBe(address);
+  expect(new URL(address).pathname).toBe("/smart-plants/timeline");
+  // The next Back leaves the timeline, as it did before.
+  await back(page);
+  await expect(timelinePage(page)).toHaveCount(0);
+});
+
+test("a lost connection shows inside the care timeline's photo viewer", async ({ page }) => {
+  await openTimelinePage(page);
+  await timelinePage(page).getByRole("button", { name: /^Open photo / }).first().click();
+  const open = timelinePage(page).locator("sp-photo-viewer");
+  await expect(open.getByText(/^Photo 1 of /)).toBeVisible();
+  await page.evaluate(() => (window as unknown as HarnessWindow).__smartPlantsHarness.emit("disconnected"));
+  await expect(open.getByRole("alert")).toBeVisible();
+  await expect(open.getByRole("alert")).toHaveText(/\w/);
+  // Gone once the connection is back.
+  await page.evaluate(() => (window as unknown as HarnessWindow).__smartPlantsHarness.emit("ready"));
+  await expect(open.getByRole("alert")).toHaveCount(0);
+});
+
+test("Back closes the care timeline's filter on a phone", async ({ page }, info) => {
+  test.skip(info.project.name !== "mobile", "the filter is a sheet on phones only");
+  await openTimelinePage(page); const address = page.url();
+  await timelinePage(page).locator("button.fbtn").click();
+  const filter = page.getByRole("dialog", { name: "Filter" });
+  await expect(filter).toBeVisible();
+  await expect.poll(() => layer(page)).toBe(1);
+  await back(page);
+  await expect(filter).toHaveCount(0);
+  await expect(timelinePage(page).locator(".tl-entry")).toHaveCount(5);
+  await expect.poll(() => layer(page)).toBe(0);
+  expect(page.url()).toBe(address);
+});
+
+test("a form opened on a plant from the timeline: Back closes the form first, then returns to the entry", async ({ page }, info) => {
+  const address = await formFromTimeline(page, info.project.name === "mobile");
+  await back(page);
+  const ask = sheet(page).locator(".care-ask");
+  await expect(ask).toBeVisible();
+  await ask.locator(".keep").click();
+  await expect(ask).toHaveCount(0);
+  await expect.poll(() => layer(page)).toBe(1);
+  expect(page.url()).toBe(address);
+  await back(page);
+  await ask.getByRole("button", { name: "Discard", exact: true }).click();
+  await expect(sheet(page)).toHaveCount(0);
+  await expect.poll(() => layer(page)).toBe(0);
+  await expect(plantTitle(page)).toBeVisible();
+  await back(page);
+  await expect(timelinePage(page)).toBeVisible();
+  await expect(timelinePage(page).getByRole("button", { name: "Open Office Aloe" }).last()).toBeFocused();
+});
+
+test("Back over two entries at once asks, and no keeps the plant and the form", async ({ page }, info) => {
+  const address = await formFromTimeline(page, info.project.name === "mobile");
+  const questions: string[] = [];
+  page.once("dialog", d => { questions.push(d.message()); void d.dismiss(); });
+  await jump(page, -2);
+  await expect.poll(() => questions).toHaveLength(1);
+  await expect(sheet(page).getByRole("img", { name: "Photo 1, not uploaded yet" })).toBeVisible();
+  // The form has its entry again, so the next Back asks about the form.
+  await expect.poll(() => layer(page)).toBe(1);
+  expect(page.url()).toBe(address);
+  await back(page);
+  await sheet(page).locator(".care-ask").getByRole("button", { name: "Discard", exact: true }).click();
+  await expect(sheet(page)).toHaveCount(0);
+  await expect.poll(() => layer(page)).toBe(0);
+  await expect(plantTitle(page)).toBeVisible();
+  await back(page);
+  await expect(timelinePage(page)).toBeVisible();
 });
