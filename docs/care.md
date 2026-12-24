@@ -141,8 +141,8 @@ Retired plants are included until you delete them for good; on a phone their ent
   entries with photos**. At first everything shows except waterings without a photo; tick
   **Waterings without photos** to add them, or untick **Watering** to leave out all waterings. A
   change applies at once, and the number on the button says how many settings differ from how it
-  starts; **Reset** goes back to that. The plant and the filters stay as picked until the page is
-  loaded again.
+  starts; **Reset** goes back to that. On a phone the filter is a sheet, which Back closes too.
+  The plant and the filters stay as picked until the page is loaded again.
 - **Only waterings without photos so far:** the page says so and offers **Show waterings**.
 - **Entries without a photo** stay small: the plant, the kind of care, what was used, and the note.
 - **Waterings:** while other kinds show too, waterings without a note or photo share one line per

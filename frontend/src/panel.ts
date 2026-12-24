@@ -1035,6 +1035,7 @@ export class SmartPlantsPanel extends LitElement {
     const origin = this._timelineOrigin;
     const behind = !!origin && (view.kind === "detail" || view.kind === "archive" ? view.plantId === origin.plantId : view.kind === "notifications" ? view.from === origin.plantId : view.kind === "list" && force);
     if (!behind) this._timelineOrigin = null;
+    if (view.kind !== "timeline" && this._view.kind === "timeline") this.shadowRoot?.querySelector("smart-plants-timeline")?.leave();
     this._timelineKept = view.kind === "timeline" || (behind && this._timelineKept);
     this._context++; this._closeDialog(); this._formBusy = false; this._notificationsOpen = false; this._notificationsReturn = null;
     if (view.kind !== "detail") this._resetCarePhotos();
@@ -1186,10 +1187,12 @@ export class SmartPlantsPanel extends LitElement {
     history.pushState(data, "", path);
     window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
   }
-  // The open photo viewer: the plant's, or the one of the care timeline.
+  // The open photo viewer: the plant's, or the one inside the care timeline's
+  // or a retired plant's page.
   private _photoViewer(): HTMLElementTagNameMap["sp-photo-viewer"] | null {
     const root = this.shadowRoot;
-    return root?.querySelector("sp-photo-viewer") ?? root?.querySelector("smart-plants-timeline")?.shadowRoot?.querySelector("sp-photo-viewer") ?? null;
+    const pages = [this, ...root?.querySelectorAll("smart-plants-timeline, smart-plants-archive") ?? []];
+    return pages.map(page => page.shadowRoot?.querySelector("sp-photo-viewer")).find(viewer => viewer) ?? null;
   }
   // Shows Home Assistant's toast, with an optional action such as Undo. The
   // toast would be behind the open photo viewer, so the viewer says it; only

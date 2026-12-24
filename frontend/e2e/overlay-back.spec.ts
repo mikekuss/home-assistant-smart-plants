@@ -183,8 +183,8 @@ test("going back from another page passes over the entry of a form left open", a
   await page.waitForTimeout(50);
   expect(new URL(page.url()).pathname).toBe("/lovelace");
   await back(page);
+  await expect.poll(() => page.url()).toBe(address);
   await expect.poll(() => layer(page)).toBe(0);
-  expect(page.url()).toBe(address);
 });
 
 test("Back closes the photo viewer, also after paging", async ({ page }) => {
@@ -303,6 +303,25 @@ test("a lost connection shows inside the care timeline's photo viewer", async ({
   await expect(open.getByRole("alert")).toHaveCount(0);
 });
 
+test("a retired plant's photo viewer closes on Back and shows a lost connection", async ({ page }) => {
+  await openTimelinePage(page);
+  // The seeded retired plant has no photo of its own.
+  await page.evaluate(() => { const state = (window as unknown as { __smartPlantsHarness: { archived: { id: string; events: Record<string, unknown>[] }[]; plants: { care_events: { photos?: string[] }[] }[] } }).__smartPlantsHarness; state.archived[0]!.events[0]!.photos = state.plants[0]!.care_events.find(e => e.photos)!.photos; });
+  await timelinePage(page).getByRole("button", { name: "Open Old Basil" }).first().click();
+  const archive = page.locator("smart-plants-panel smart-plants-archive"); const open = archive.locator("sp-photo-viewer");
+  await expect(archive).toContainText("Old Basil"); const address = page.url();
+  await archive.getByRole("button", { name: /^Open photo / }).first().click();
+  await expect(open.getByText(/^Photo 1 of /)).toBeVisible();
+  await expect.poll(() => layer(page)).toBe(1);
+  await page.evaluate(() => (window as unknown as HarnessWindow).__smartPlantsHarness.emit("disconnected"));
+  await expect(open.getByRole("alert")).toHaveText(/\w/);
+  await back(page);
+  await expect(open).toHaveCount(0);
+  await expect.poll(() => layer(page)).toBe(0);
+  expect(page.url()).toBe(address);
+  await expect(archive).toContainText("Old Basil");
+});
+
 test("Back closes the care timeline's filter on a phone", async ({ page }, info) => {
   test.skip(info.project.name !== "mobile", "the filter is a sheet on phones only");
   await openTimelinePage(page); const address = page.url();
@@ -353,4 +372,25 @@ test("Back over two entries at once asks, and no keeps the plant and the form", 
   await expect(plantTitle(page)).toBeVisible();
   await back(page);
   await expect(timelinePage(page)).toBeVisible();
+});
+
+test("jumping from the care timeline's photo viewer back to a plant leaves no viewer behind", async ({ page }) => {
+  await openTimelinePage(page);
+  await timelinePage(page).getByRole("button", { name: "Open Office Aloe" }).last().click();
+  await expect(plantTitle(page)).toBeVisible();
+  // To the timeline again as a new entry, as from Home Assistant's sidebar.
+  await page.evaluate(() => { history.pushState(null, "", "/smart-plants/timeline"); window.dispatchEvent(new CustomEvent("location-changed")); });
+  await expect(timelinePage(page)).toBeVisible();
+  await timelinePage(page).getByRole("button", { name: /^Open photo / }).first().click();
+  await expect.poll(() => layer(page)).toBe(1);
+  await jump(page, -2);
+  await expect(plantTitle(page)).toBeVisible();
+  await expect(timelinePage(page).locator("sp-photo-viewer")).toHaveCount(0);
+  // The plant's page can be used, and its form is the only layer.
+  await openForm(page);
+  await expect.poll(() => layer(page)).toBe(1);
+  await back(page);
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(plantTitle(page)).toBeVisible();
+  await expect.poll(() => layer(page)).toBe(0);
 });

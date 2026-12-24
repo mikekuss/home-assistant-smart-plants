@@ -80,6 +80,12 @@ describe("layers in the browser history", () => {
     vi.stubGlobal("location", { href: `${before}elsewhere` });
     fake.at = 0; window.dispatchEvent(new PopStateEvent("popstate")); await wait();
     expect(form.back).not.toHaveBeenCalled(); expect(fake.at).toBe(0);
+    // The page stays after a question and puts the address back, a while later.
+    vi.stubGlobal("location", { href: before });
+    fake.pushState(null); window.dispatchEvent(new CustomEvent("location-changed")); await wait();
+    expect(fake.entries).toEqual([null, null, { smartPlantsLayer: 1 }]); expect(fake.at).toBe(2);
+    fake.back(); await wait();
+    expect(form.back).toHaveBeenCalledOnce();
   });
   it("keeps the panel's own marks on the entry, not Home Assistant's, and the scroll position", async () => {
     fake.replaceState({ smartPlantsPlace: "a", root: true, opensDialog: true });

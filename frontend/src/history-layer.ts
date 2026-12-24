@@ -77,9 +77,8 @@ function moved(): void {
   if (asking) return;
   if (stepping !== undefined) { clearTimeout(stepping); stepping = undefined; sync(); return; }
   if (depth() >= layers.length) { sync(); return; }
-  // Another page: the panel follows the address, and the layers go with it,
-  // unless it stays after a question and puts the address back.
-  if (location.href !== address) { setTimeout(() => { if (location.href === address) sync(); }); return; }
+  // Another page: the panel follows the address, and the layers go with it.
+  if (location.href !== address) return;
   asking = true;
   try { layers.at(-1)!.back(); }
   // The page removes a layer that closes within its next update.
@@ -87,6 +86,10 @@ function moved(): void {
 }
 
 window.addEventListener("popstate", moved);
+// The panel stayed after a question and put the address back, on an entry
+// without the layers. Home Assistant may take a moment to hand it the address
+// that Back led to, so this waits for the change itself.
+window.addEventListener("location-changed", () => { if (layers.length && location.href === address) queueSync(); });
 // A reload with a layer open.
 if (depth()) sync();
 
