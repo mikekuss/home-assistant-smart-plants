@@ -31,8 +31,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - A watering you log takes the place of only one detected watering, the closest one, not of two.
 - A watering you log at the same moment as Smart Plants detects it is no longer logged twice.
-- On a plant's **Settings** tab, the text buttons under the **Plant** card's rows on phones and
-  **Reset to defaults** line up with the text above them.
+- On a plant's **Settings** tab, the text buttons of the **Plant** card and **Reset to defaults**
+  line up with the texts and fields around them.
 
 ## [0.22.0] - 2026-12-24
 

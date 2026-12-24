@@ -12032,6 +12032,8 @@ var af = d`
   .setrow + .setrow { border-top: 1px solid var(--divider-color, #e0e0e0); }
   .setrow-h { font-size: 15px; }
   .setrow-d { font-size: 13px; color: var(--sp-text-secondary); overflow-wrap: anywhere; hyphens: auto; }
+  /* A text button's label ends where a select or switch does; its padding hangs out. */
+  .pd .setrow > .btn.text, .setrow > .row { margin-inline-end: -14px; max-width: calc(100% + 14px); }
   .setrow > select { width: auto; max-width: 210px; }
   .setrow > label.setrow-h, .setrow label.setrow-h { display: block; margin: 0; }
   .pd .setrow .linkbtn { display: block; margin: 0; padding: 4px 0; min-height: 24px; border: 0; background: none; color: color-mix(in srgb, var(--sp-primary) 60%, var(--sp-text)); font: inherit; font-size: 13px; font-weight: 500; text-align: start; cursor: pointer; }
@@ -12165,7 +12167,7 @@ var af = d`
     .setrow { grid-template-columns: minmax(0, 1fr); }
     .setrow > .btn, .setrow > .row { justify-self: start; }
     /* Below its text, a text button's label lines up with it; the padding hangs out. */
-    .pd .setrow > .btn.text, .setrow > .row { margin-inline-start: -14px; }
+    .pd .setrow > .btn.text, .setrow > .row { margin-inline: -14px 0; }
     .setrow:has(> .switch) { grid-template-columns: minmax(0, 1fr) auto; }
     .setrow > select { width: 100%; max-width: none; }
     .pd .placement-card .seg button { flex: 1; }

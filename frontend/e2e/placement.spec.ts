@@ -68,19 +68,21 @@ test("the card lines up with the cards around it", async ({ page }, info) => {
   expect(placementCard).toEqual(manageCard);
 });
 
-test("text buttons below a text line up with it", async ({ page }, info) => {
+test("text buttons line up with the texts and fields around them", async ({ page }, info) => {
   await openSettings(page, "Garden Fern");
   const lefts = await page.evaluate(() => {
     const root = document.querySelector("smart-plants-panel")!.shadowRoot!;
     // Where the label starts, not the button with its padding.
-    const label = (element: Element) => { const range = document.createRange(); range.selectNode([...element.childNodes].find(node => node.nodeType === Node.TEXT_NODE && node.textContent!.trim())!); return Math.round(range.getBoundingClientRect().left); };
+    const label = (element: Element) => { const range = document.createRange(); range.selectNode([...element.childNodes].find(node => node.nodeType === Node.TEXT_NODE && node.textContent!.trim())!); return range.getBoundingClientRect(); };
     const rows = [...root.querySelector("#setting-name")!.closest("section")!.querySelectorAll(".setrow")];
     return {
-      rows: rows.map(row => [label(row.querySelector(".setrow-h")!), label(row.querySelector(".btn.text")!)]),
-      targets: [Math.round(root.querySelector(".thr input")!.getBoundingClientRect().left), label(root.querySelector(".targets-actions .btn.text")!)],
+      rows: rows.map(row => [label(row.querySelector(".setrow-h")!).left, label(row.querySelector(".btn.text")!).left].map(Math.round)),
+      targets: [Math.round(root.querySelector(".thr input")!.getBoundingClientRect().left), Math.round(label(root.querySelector(".targets-actions .btn.text")!).left)],
+      ends: [root.querySelector("#placement-select")!.getBoundingClientRect(), ...rows.map(row => label(row.querySelector(".btn.text")!))].map(box => Math.round(box.right)),
     };
   });
   expect(lefts.targets[1]).toBe(lefts.targets[0]);
   expect(lefts.rows).toHaveLength(4);
   if (info.project.name === "mobile") for (const [text, button] of lefts.rows) expect(button).toBe(text);
+  else for (const end of lefts.ends) expect(end).toBe(lefts.ends[0]);
 });
