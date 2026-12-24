@@ -102,7 +102,7 @@ describe("placement and water card", () => {
     await c.flip();
     expect(c.writes.at(-1)).toEqual({ watering_detection: true });
     expect(c.toggle().checked).toBe(true); expect(c.card().textContent).toContain("Rain counts as a watering here too.");
-    await c.press("Follow the placement again");
+    await c.press("Use the default for this placement");
     expect(c.writes.at(-1)).toEqual({ watering_detection: null });
     expect(c.toggle().checked).toBe(false); expect(c.card().querySelector(".linkbtn")).toBeNull();
     await c.flip(); await c.flip();
@@ -111,8 +111,17 @@ describe("placement and water card", () => {
   it("offers the way back for a plant that has detection off since an update", async () => {
     const c = await open(plantAt(at("dormant_storage"), false));
     expect(c.toggle().checked).toBe(false);
-    await c.press("Follow the placement again");
+    await c.press("Use the default for this placement");
     expect(c.writes).toEqual([{ watering_detection: null }]); expect(c.toggle().checked).toBe(true);
+  });
+  it("offers the default only while an own choice differs from it, and keeps the choice stored", async () => {
+    const c = await open(plantAt(at("outdoor"), false));
+    expect(c.toggle().checked).toBe(false); expect(c.card().querySelector(".linkbtn")).toBeNull();
+    await c.choose("indoor");
+    expect(c.writes).toHaveLength(1); expect(c.writes[0]).not.toHaveProperty("watering_detection");
+    expect(c.toggle().checked).toBe(false); expect(c.card().querySelector(".linkbtn")?.textContent).toBe("Use the default for this placement");
+    const on = await open(plantAt(at("indoor"), true));
+    expect(on.toggle().checked).toBe(true); expect(on.card().querySelector(".linkbtn")).toBeNull();
   });
   it("can't be switched without a soil moisture sensor", async () => {
     const c = await open(plantAt(at("indoor"), null, false));

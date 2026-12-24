@@ -126,7 +126,7 @@ export const en = {
   "watering_detection.off_unanswered": "Off until you say whether rain reaches it.",
   "watering_detection.off_no_placement": "Off until you choose a placement.",
   "watering_detection.no_sensor": "Needs a soil moisture sensor.",
-  "watering_detection.follow": "Follow the placement again",
+  "watering_detection.use_default": "Use the default for this placement",
   "exposure.label": "Sun exposure",
   "exposure.full_sun": "full sun",
   "exposure.partial_sun": "partial sun",

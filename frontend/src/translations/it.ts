@@ -127,7 +127,7 @@ export const it: LanguageCatalog = {
   "watering_detection.off_unanswered": "Disattivato finché non indichi se ci arriva la pioggia.",
   "watering_detection.off_no_placement": "Disattivato finché non scegli una posizione.",
   "watering_detection.no_sensor": "Richiede un sensore di umidità del terreno.",
-  "watering_detection.follow": "Segui di nuovo la posizione",
+  "watering_detection.use_default": "Usa il valore predefinito per questa posizione",
   "exposure.label": "Esposizione al sole",
   "exposure.full_sun": "pieno sole",
   "exposure.partial_sun": "sole parziale",

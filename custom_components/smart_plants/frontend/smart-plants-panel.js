@@ -2512,17 +2512,17 @@ var Cr = {
 	"rain.label": "Kommt Regen hin?",
 	"rain.open": "Ja, offen",
 	"rain.covered": "Nein, überdacht",
-	"rain.unanswered": "Noch offen",
+	"rain.unanswered": "Noch nicht angegeben",
 	"watering_detection.label": "Gießen erkennen",
 	"watering_detection.on": "Springt die Bodenfeuchte hoch, wird Gießen eingetragen.",
 	"watering_detection.on_rain": "Springt die Bodenfeuchte hoch, wird Gießen eingetragen. Regen zählt hier auch als Gießen.",
 	"watering_detection.on_unknown": "Springt die Bodenfeuchte hoch, wird Gießen eingetragen. Regen könnte hier auch als Gießen zählen.",
 	"watering_detection.off": "Gießen wird nicht automatisch eingetragen.",
 	"watering_detection.off_rain": "Aus, weil Regen hier als Gießen zählen würde.",
-	"watering_detection.off_unanswered": "Aus, solange offen ist, ob Regen hinkommt.",
+	"watering_detection.off_unanswered": "Aus, bis du angibst, ob Regen hinkommt.",
 	"watering_detection.off_no_placement": "Aus, solange kein Standort gewählt ist.",
 	"watering_detection.no_sensor": "Braucht einen Bodenfeuchtesensor.",
-	"watering_detection.follow": "Wieder dem Standort folgen",
+	"watering_detection.use_default": "Standard für diesen Standort nutzen",
 	"exposure.label": "Sonneneinstrahlung",
 	"exposure.full_sun": "volle Sonne",
 	"exposure.partial_sun": "Halbschatten",
@@ -4011,7 +4011,7 @@ var Cr = {
 	"watering_detection.off_unanswered": "Off until you say whether rain reaches it.",
 	"watering_detection.off_no_placement": "Off until you choose a placement.",
 	"watering_detection.no_sensor": "Needs a soil moisture sensor.",
-	"watering_detection.follow": "Follow the placement again",
+	"watering_detection.use_default": "Use the default for this placement",
 	"exposure.label": "Sun exposure",
 	"exposure.full_sun": "full sun",
 	"exposure.partial_sun": "partial sun",
@@ -5500,7 +5500,7 @@ var Cr = {
 	"watering_detection.off_unanswered": "Disattivato finché non indichi se ci arriva la pioggia.",
 	"watering_detection.off_no_placement": "Disattivato finché non scegli una posizione.",
 	"watering_detection.no_sensor": "Richiede un sensore di umidità del terreno.",
-	"watering_detection.follow": "Segui di nuovo la posizione",
+	"watering_detection.use_default": "Usa il valore predefinito per questa posizione",
 	"exposure.label": "Esposizione al sole",
 	"exposure.full_sun": "pieno sole",
 	"exposure.partial_sun": "sole parziale",
@@ -20412,7 +20412,7 @@ var $ = class i extends k {
 		this._error || this._conflict ? a?.querySelector(".panel-content [role=alert]")?.scrollIntoView?.({ block: "nearest" }) : a?.activeElement || a?.querySelector(t)?.focus({ preventScroll: !0 });
 	}
 	_renderPlacementCard(e, t) {
-		let n = this._l, r = e.placement, i = e.watering_detection ?? null, a = r ? zr(r.mode) : "", o = Vr(r), s = (e) => e.charAt(0).toLocaleUpperCase(n.language) + e.slice(1), c = !!V(e)?.sources.length, l = c && Wr(i, r), u = a && !Rr.includes(a) ? [...Rr, a] : Rr;
+		let n = this._l, r = e.placement, i = e.watering_detection ?? null, a = r ? zr(r.mode) : "", o = Vr(r), s = (e) => e.charAt(0).toLocaleUpperCase(n.language) + e.slice(1), c = !!V(e)?.sources.length, l = c && Wr(i, r), u = Wr(null, r), d = a && !Rr.includes(a) ? [...Rr, a] : Rr;
 		return D`<section class="sp-card placement-card" aria-labelledby="placement-heading"><div class="card-h"><h3 id="placement-heading">${n.t("placement.heading")}</h3></div>
         <div class="setrow"><label class="setrow-h" for="placement-select">${n.t("placement.label")}</label>
           <select id="placement-select" ?disabled=${t} .value=${it(a)} @change=${(e) => {
@@ -20420,7 +20420,7 @@ var $ = class i extends k {
 			t !== a && this._savePlacement({ placement: Hr(r, t) }, "#placement-select");
 		}}>
             <option value="" ?selected=${!a}>${n.t("common.not_specified")}</option>
-            ${u.map((e) => D`<option value=${e} ?selected=${e === a}>${s(Ha(n, e))}</option>`)}</select></div>
+            ${d.map((e) => D`<option value=${e} ?selected=${e === a}>${s(Ha(n, e))}</option>`)}</select></div>
         ${r && Br(r.mode) ? D`<div class="setrow"><div><div class="setrow-h" id="rain-label">${n.t("rain.label")}</div>${o === "unknown" ? D`<div class="setrow-d">${n.t("rain.unanswered")}</div>` : O}</div>
           <div class="seg" role="group" aria-labelledby="rain-label">${["open", "covered"].map((e) => D`<button type="button" id=${`rain-${e}`} ?disabled=${t} aria-pressed=${o === e ? "true" : "false"}
             @click=${() => {
@@ -20431,11 +20431,11 @@ var $ = class i extends k {
 		}}>${n.t(`rain.${e}`)}</button>`)}</div></div>` : O}
         <div class="setrow"><div><label class="setrow-h" for="detect-waterings">${n.t("watering_detection.label")}</label>
             <div class="setrow-d" id="detect-waterings-text">${c ? Ja(n, i, r) : n.t("watering_detection.no_sensor")}</div>
-            ${c && i !== null ? D`<button type="button" class="linkbtn" ?disabled=${t} @click=${() => void this._savePlacement({ watering_detection: null }, "#detect-waterings")}>${n.t("watering_detection.follow")}</button>` : O}</div>
+            ${c && i !== null && i !== u ? D`<button type="button" class="linkbtn" ?disabled=${t} @click=${() => void this._savePlacement({ watering_detection: null }, "#detect-waterings")}>${n.t("watering_detection.use_default")}</button>` : O}</div>
           <input id="detect-waterings" class="switch" type="checkbox" role="switch" aria-describedby="detect-waterings-text" ?disabled=${t || !c} .checked=${it(l)}
             @change=${(e) => {
 			let t = e.target.checked;
-			this._savePlacement({ watering_detection: t === Wr(null, r) ? null : t }, "#detect-waterings");
+			this._savePlacement({ watering_detection: t === u ? null : t }, "#detect-waterings");
 		}}></div>
       </section>`;
 	}

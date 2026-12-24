@@ -40,10 +40,10 @@ test("placement, rain and detection follow each other and keep the keyboard focu
   await expect(detect(page)).not.toBeChecked();
   await expect(detect(page)).toBeFocused();
   expect(await lastUpdate(page)).toMatchObject({ watering_detection: false });
-  await card(page).getByRole("button", { name: "Follow the placement again" }).click();
+  await card(page).getByRole("button", { name: "Use the default for this placement" }).click();
   await expect(detect(page)).toBeChecked();
   await expect(detect(page)).toBeFocused();
-  await expect(card(page).getByRole("button", { name: "Follow the placement again" })).toHaveCount(0);
+  await expect(card(page).getByRole("button", { name: "Use the default for this placement" })).toHaveCount(0);
 
   await placement(page).selectOption("outdoor");
   await expect(answer(page, "Yes, open")).toHaveAttribute("aria-pressed", "true");

@@ -225,8 +225,9 @@ Rain raises the soil moisture just the same, so by default the plant's
 The **Detect waterings** switch in the **Placement and water** card on the plant's **Settings**
 tab shows what applies and why. Use it to choose differently for one plant. If you turn it on
 where rain arrives, rain counts as a watering there too. Once a plant has its own choice, it
-keeps it when you change the placement; **Follow the placement again** lets the placement decide.
-A retired plant keeps its choice when you restore it.
+keeps it when you change the placement. While that choice differs from the default, **Use the
+default for this placement** goes back to it. A retired plant keeps its choice when you restore
+it.
 
 An update never turns detection on for a plant you already have. Plants from before Smart Plants
 could detect waterings, and plants where detection was off but would be on by the rules above,

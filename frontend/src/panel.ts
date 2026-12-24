@@ -4160,6 +4160,7 @@ export class SmartPlantsPanel extends LitElement {
     const mode = placement ? shownPlacement(placement.mode) : ""; const reach = rainReach(placement);
     const cap = (text: string) => text.charAt(0).toLocaleUpperCase(l.language) + text.slice(1);
     const hasSoil = !!moistureRole(plant)?.sources.length; const on = hasSoil && detectsWaterings(choice, placement);
+    const byDefault = detectsWaterings(null, placement);
     const modes = mode && !placements.includes(mode) ? [...placements, mode] : placements;
     return html`<section class="sp-card placement-card" aria-labelledby="placement-heading"><div class="card-h"><h3 id="placement-heading">${l.t("placement.heading")}</h3></div>
         <div class="setrow"><label class="setrow-h" for="placement-select">${l.t("placement.label")}</label>
@@ -4171,9 +4172,9 @@ export class SmartPlantsPanel extends LitElement {
             @click=${() => { if (reach !== answer) void this._savePlacement({ placement: { ...placement, rain_exposure: rainExposure(answer) } }, `#rain-${answer}`); }}>${l.t(`rain.${answer}`)}</button>`)}</div></div>` : nothing}
         <div class="setrow"><div><label class="setrow-h" for="detect-waterings">${l.t("watering_detection.label")}</label>
             <div class="setrow-d" id="detect-waterings-text">${hasSoil ? wateringDetectionText(l, choice, placement) : l.t("watering_detection.no_sensor")}</div>
-            ${hasSoil && choice !== null ? html`<button type="button" class="linkbtn" ?disabled=${disabled} @click=${() => void this._savePlacement({ watering_detection: null }, "#detect-waterings")}>${l.t("watering_detection.follow")}</button>` : nothing}</div>
+            ${hasSoil && choice !== null && choice !== byDefault ? html`<button type="button" class="linkbtn" ?disabled=${disabled} @click=${() => void this._savePlacement({ watering_detection: null }, "#detect-waterings")}>${l.t("watering_detection.use_default")}</button>` : nothing}</div>
           <input id="detect-waterings" class="switch" type="checkbox" role="switch" aria-describedby="detect-waterings-text" ?disabled=${disabled || !hasSoil} .checked=${live(on)}
-            @change=${(e: Event) => { const next = (e.target as HTMLInputElement).checked; void this._savePlacement({ watering_detection: next === detectsWaterings(null, placement) ? null : next }, "#detect-waterings"); }}></div>
+            @change=${(e: Event) => { const next = (e.target as HTMLInputElement).checked; void this._savePlacement({ watering_detection: next === byDefault ? null : next }, "#detect-waterings"); }}></div>
       </section>`;
   }
   private _renderSettingsTab(plant: PlantRecord) {
