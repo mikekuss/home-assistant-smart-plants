@@ -478,6 +478,7 @@ export const plantStyles = css`
   .setrow-editor label { margin: 4px 0; }
   /* After the button rules, which reset margins: header actions stay at the end when they wrap. */
   .pd .card-h > :not(h2, h3) { margin-inline-start: auto; }
+  .pd .targets-actions > .btn.text { margin-inline-start: -14px; }
   .setrow-editor .actions, .card-b .actions { margin-top: 4px; }
   .thr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
   .thr label { margin: 0; }
@@ -601,7 +602,9 @@ export const plantStyles = css`
     .kr:nth-child(n+3) { border-top: 1px solid var(--divider-color, #e0e0e0); }
     .cols { grid-template-columns: minmax(0, 1fr); }
     .setrow { grid-template-columns: minmax(0, 1fr); }
-    .setrow > .btn, .setrow > .row { justify-self: start; margin-inline-start: -12px; }
+    .setrow > .btn, .setrow > .row { justify-self: start; }
+    /* Below its text, a text button's label lines up with it; the padding hangs out. */
+    .pd .setrow > .btn.text, .setrow > .row { margin-inline-start: -14px; }
     .setrow:has(> .switch) { grid-template-columns: minmax(0, 1fr) auto; }
     .setrow > select { width: 100%; max-width: none; }
     .pd .placement-card .seg button { flex: 1; }

@@ -67,3 +67,20 @@ test("the card lines up with the cards around it", async ({ page }, info) => {
   if (info.project.name === "mobile") { placementCard!.end = 0; manageCard!.end = 0; }
   expect(placementCard).toEqual(manageCard);
 });
+
+test("text buttons below a text line up with it", async ({ page }, info) => {
+  await openSettings(page, "Garden Fern");
+  const lefts = await page.evaluate(() => {
+    const root = document.querySelector("smart-plants-panel")!.shadowRoot!;
+    // Where the label starts, not the button with its padding.
+    const label = (element: Element) => { const range = document.createRange(); range.selectNode([...element.childNodes].find(node => node.nodeType === Node.TEXT_NODE && node.textContent!.trim())!); return Math.round(range.getBoundingClientRect().left); };
+    const rows = [...root.querySelector("#setting-name")!.closest("section")!.querySelectorAll(".setrow")];
+    return {
+      rows: rows.map(row => [label(row.querySelector(".setrow-h")!), label(row.querySelector(".btn.text")!)]),
+      targets: [Math.round(root.querySelector(".thr input")!.getBoundingClientRect().left), label(root.querySelector(".targets-actions .btn.text")!)],
+    };
+  });
+  expect(lefts.targets[1]).toBe(lefts.targets[0]);
+  expect(lefts.rows).toHaveLength(4);
+  if (info.project.name === "mobile") for (const [text, button] of lefts.rows) expect(button).toBe(text);
+});

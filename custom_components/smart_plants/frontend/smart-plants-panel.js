@@ -12039,6 +12039,7 @@ var af = d`
   .setrow-editor label { margin: 4px 0; }
   /* After the button rules, which reset margins: header actions stay at the end when they wrap. */
   .pd .card-h > :not(h2, h3) { margin-inline-start: auto; }
+  .pd .targets-actions > .btn.text { margin-inline-start: -14px; }
   .setrow-editor .actions, .card-b .actions { margin-top: 4px; }
   .thr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
   .thr label { margin: 0; }
@@ -12162,7 +12163,9 @@ var af = d`
     .kr:nth-child(n+3) { border-top: 1px solid var(--divider-color, #e0e0e0); }
     .cols { grid-template-columns: minmax(0, 1fr); }
     .setrow { grid-template-columns: minmax(0, 1fr); }
-    .setrow > .btn, .setrow > .row { justify-self: start; margin-inline-start: -12px; }
+    .setrow > .btn, .setrow > .row { justify-self: start; }
+    /* Below its text, a text button's label lines up with it; the padding hangs out. */
+    .pd .setrow > .btn.text, .setrow > .row { margin-inline-start: -14px; }
     .setrow:has(> .switch) { grid-template-columns: minmax(0, 1fr) auto; }
     .setrow > select { width: 100%; max-width: none; }
     .pd .placement-card .seg button { flex: 1; }
@@ -20498,7 +20501,7 @@ var $ = class i extends k {
               ${i ? D`<small class="error-text" id=${`target-${e}-error`}>${i}</small>` : O}<small id=${`target-${e}-hint`}>${r === null ? t.t("targets.default_hint", { value: t.percent(u[e]) }) : t.t("targets.custom_hint", { value: t.percent(u[e]) })}</small></div>`;
 		})}</div>
           ${h ? D`<p class="error" role="alert">${t.t("targets.error_sensors", { error: h })}</p>` : O}
-          <div class="row"><button type="button" class="btn text sm" @click=${() => this._edit({ moisture: {
+          <div class="row targets-actions"><button type="button" class="btn text sm" @click=${() => this._edit({ moisture: {
 			...n.moisture,
 			threshold_overrides: {
 				min: null,

@@ -4221,7 +4221,7 @@ export class SmartPlantsPanel extends LitElement {
               ${error ? html`<small class="error-text" id=${`target-${k}-error`}>${error}</small>` : nothing}<small id=${`target-${k}-hint`}>${override === null ? l.t("targets.default_hint", { value: l.percent(defaults[k]) }) : l.t("targets.custom_hint", { value: l.percent(defaults[k]) })}</small></div>`;
           })}</div>
           ${sensorError ? html`<p class="error" role="alert">${l.t("targets.error_sensors", { error: sensorError })}</p>` : nothing}
-          <div class="row"><button type="button" class="btn text sm" @click=${() => this._edit({ moisture: { ...edit.moisture!, threshold_overrides: { min: null, target: null, max: null } } })}>${l.t("targets.reset")}</button><span class="spacer"></span>
+          <div class="row targets-actions"><button type="button" class="btn text sm" @click=${() => this._edit({ moisture: { ...edit.moisture!, threshold_overrides: { min: null, target: null, max: null } } })}>${l.t("targets.reset")}</button><span class="spacer"></span>
             <button type="button" class="btn filled sm" @click=${() => void this._saveTargets(plant)}>${l.t("targets.save")}</button></div></fieldset>`
           : html`<p class="error" role="alert">${l.t("moisture.incompatible")}</p>`}</div></section>
       ${this._renderWinterCard(plant)}
