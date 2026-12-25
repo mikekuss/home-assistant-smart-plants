@@ -60,8 +60,8 @@ Commands (all admin-only):
 * ``smart_plants/water/check_irrigation`` -> ``{"error", "on_since",
   "long_run", "runs", "last_run", "logged_plant_ids"}``; ``runs`` counts the
   runs of the last week, or is ``null`` without a history.
-  ``logged_plant_ids`` are plants that got a watering from an action at the
-  time of a run, so an automation logs the same water already.
+  ``logged_plant_ids`` are plants an automation logged a watering for at the
+  time of a run; another irrigation may have run then as well.
 * ``smart_plants/water/set_irrigation`` -> ``{"source": WaterSourceView}``;
   sets up an irrigation, or changes the one with ``source_id``. Errors as for
   the rain sensor; an entity of another irrigation fails with ``already_used``.

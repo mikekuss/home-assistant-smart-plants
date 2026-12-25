@@ -16254,7 +16254,7 @@ var Yh, Xh = ["gas_valve", "already_used"], Zh = class extends k {
       <div class="dialog-body">
         ${e.source?.missing && !e.entityId ? D`<p>${t.t("irrigation.missing")}.</p>` : O}
         ${this._renderPicker(e)}
-        ${e.checking ? D`<p class="small muted" role="status">${t.t("rainfall.checking")}</p>` : n?.error ? D`<p class="error-text" role="alert">${this._errorText(n.error)}</p>` : n ? this._renderCheck(n) : O}
+        ${e.checking ? D`<p class="small muted" role="status">${t.t("rainfall.checking")}</p>` : n?.error ? D`<p class="error-text" role="alert">${this._errorText(n.error)}</p>` : n ? this._renderCheck(e, n) : O}
         <label>${t.t("irrigation.name")}<input id="irrigation-name" type="text" maxlength="60" autocomplete="off" .value=${e.name} ?disabled=${e.busy} @input=${(e) => this._edit({ name: e.target.value })}></label>
         ${this._renderPlants(e)}
         ${e.error ? D`<p class="error-text" role="alert">${e.error}</p>` : O}
@@ -16268,10 +16268,10 @@ var Yh, Xh = ["gas_valve", "already_used"], Zh = class extends k {
 		let t = Xh.find((t) => t === e);
 		return this.l.t(t ? `irrigation.error_${t}` : "irrigation.error_unsuitable");
 	}
-	_renderCheck(e) {
-		let t = this.l, n = e.logged_plant_ids.map((e) => this.plants.find((t) => t.id === e)?.name).filter((e) => !!e);
-		return D`${e.long_run && e.on_since ? D`<p class="water-note" role="status"><ha-icon aria-hidden="true" icon="mdi:alert-circle-outline"></ha-icon><span>${this._onSince(e.on_since)}</span></p>` : e.runs === null ? O : D`<p class="small muted" role="status">${e.runs ? [t.tn(e.runs, "irrigation.runs_one", "irrigation.runs_other"), ...e.last_run ? [this._lastRun(e.last_run)] : []].join(" · ") : t.t("irrigation.no_runs")}</p>`}
-      ${n.length ? D`<p class="water-note" role="status"><ha-icon aria-hidden="true" icon="mdi:information-outline"></ha-icon><span>${t.t("irrigation.logged_hint", { plants: new Intl.ListFormat(t.language).format(n) })}</span></p>` : O}`;
+	_renderCheck(e, t) {
+		let n = this.l, r = e.source !== null || e.plants.size > 0, i = t.logged_plant_ids.filter((t) => !r || e.plants.has(t)).map((e) => this.plants.find((t) => t.id === e)?.name).filter((e) => !!e);
+		return D`${t.long_run && t.on_since ? D`<p class="water-note" role="status"><ha-icon aria-hidden="true" icon="mdi:alert-circle-outline"></ha-icon><span>${this._onSince(t.on_since)}</span></p>` : t.runs === null ? O : D`<p class="small muted" role="status">${t.runs ? [n.tn(t.runs, "irrigation.runs_one", "irrigation.runs_other"), ...t.last_run ? [this._lastRun(t.last_run)] : []].join(" · ") : n.t("irrigation.no_runs")}</p>`}
+      ${i.length ? D`<p class="water-note" role="status"><ha-icon aria-hidden="true" icon="mdi:information-outline"></ha-icon><span>${n.t("irrigation.logged_hint", { plants: new Intl.ListFormat(n.language).format(i) })}</span></p>` : O}`;
 	}
 	_renderPicker(e) {
 		let t = this.l, n = this._candidates(e.source);

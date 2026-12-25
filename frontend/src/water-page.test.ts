@@ -233,6 +233,14 @@ describe("irrigation on the page", () => {
     expect(notes[1]).toContain("already logs a watering for these runs (Tomato)");
     expect(dom.querySelector<HTMLButtonElement>("dialog .primary")!.disabled).toBe(false);
   });
+  it("names only chosen plants an automation logs, as another irrigation can run at the same time", async () => {
+    const { part, dom } = await section({ irrigation: { ...QUIET, logged_plant_ids: ["p1"] } });
+    dom.querySelector<HTMLButtonElement>(".add")!.click(); await settle(part); await pick(dom, part, "switch.mock_drip");
+    const toggles = [...dom.querySelectorAll<HTMLInputElement>(".reached input")]; const other = toggles.find(input => input.id !== "irrigation-p1")!;
+    expect(dom.querySelectorAll(".water-note")).toHaveLength(1);
+    other.click(); await settle(part); expect(dom.querySelectorAll(".water-note")).toHaveLength(0);
+    dom.querySelector<HTMLInputElement>("#irrigation-p1")!.click(); await settle(part); expect(text(dom.querySelector(".water-note"))).toContain("(Tomato)");
+  });
   it("won't save what can't show when water runs", async () => {
     const { part, dom } = await section({ irrigation: { ...QUIET, error: "gas_valve", runs: null, last_run: null } });
     dom.querySelector<HTMLButtonElement>(".add")!.click(); await settle(part); await pick(dom, part, "switch.mock_drip");

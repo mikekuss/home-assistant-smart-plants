@@ -165,7 +165,7 @@ export class SmartPlantsIrrigation extends LitElement {
       <div class="dialog-body">
         ${draft.source?.missing && !draft.entityId ? html`<p>${l.t("irrigation.missing")}.</p>` : nothing}
         ${this._renderPicker(draft)}
-        ${draft.checking ? html`<p class="small muted" role="status">${l.t("rainfall.checking")}</p>` : check?.error ? html`<p class="error-text" role="alert">${this._errorText(check.error)}</p>` : check ? this._renderCheck(check) : nothing}
+        ${draft.checking ? html`<p class="small muted" role="status">${l.t("rainfall.checking")}</p>` : check?.error ? html`<p class="error-text" role="alert">${this._errorText(check.error)}</p>` : check ? this._renderCheck(draft, check) : nothing}
         <label>${l.t("irrigation.name")}<input id="irrigation-name" type="text" maxlength="60" autocomplete="off" .value=${draft.name} ?disabled=${draft.busy} @input=${(e: Event) => this._edit({ name: (e.target as HTMLInputElement).value })}></label>
         ${this._renderPlants(draft)}
         ${draft.error ? html`<p class="error-text" role="alert">${draft.error}</p>` : nothing}
@@ -180,9 +180,12 @@ export class SmartPlantsIrrigation extends LitElement {
     return this.l.t(known ? `irrigation.error_${known}` : "irrigation.error_unsuitable");
   }
   // What the entity did lately. Nothing here keeps the user from saving.
-  private _renderCheck(check: IrrigationCheck) {
+  private _renderCheck(draft: Draft, check: IrrigationCheck) {
     const l = this.l;
-    const names = check.logged_plant_ids.map(id => this.plants.find(plant => plant.id === id)?.name).filter((name): name is string => !!name);
+    // Another irrigation can run at the same time, so once plants are chosen only
+    // those count.
+    const chosen = draft.source !== null || draft.plants.size > 0;
+    const names = check.logged_plant_ids.filter(id => !chosen || draft.plants.has(id)).map(id => this.plants.find(plant => plant.id === id)?.name).filter((name): name is string => !!name);
     return html`${check.long_run && check.on_since ? html`<p class="water-note" role="status"><ha-icon aria-hidden="true" icon="mdi:alert-circle-outline"></ha-icon><span>${this._onSince(check.on_since)}</span></p>`
       : check.runs === null ? nothing
       : html`<p class="small muted" role="status">${!check.runs ? l.t("irrigation.no_runs") : [l.tn(check.runs, "irrigation.runs_one", "irrigation.runs_other"), ...check.last_run ? [this._lastRun(check.last_run)] : []].join(" · ")}</p>`}
