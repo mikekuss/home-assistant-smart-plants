@@ -152,6 +152,7 @@ from .storage import (
     SmartPlantsStore,
     _utcnow_iso,
 )
+from .water_tracker import WaterTracker
 from .watering_detector import DETECTION_QUIET, watered_near
 from .winter import (
     effective_thresholds,
@@ -392,6 +393,8 @@ class SmartPlantsManager:
         self._reconciler = reconciler
         # Feeds reading care tasks from their sensors; created on load.
         self._reading_tracker: ReadingTracker | None = None
+        # Reads the rain sensor, if there is one; created on load.
+        self._water: WaterTracker | None = None
         # ThumbHash placeholders of the stored photos, and the background
         # pass that fills in missing ones and drops unused ones after setup.
         self._photo_meta = PhotoMetaStore(hass)
@@ -531,6 +534,13 @@ class SmartPlantsManager:
         """Return the reading care task tracker while the manager is loaded."""
         return self._reading_tracker
 
+    @property
+    def water(self) -> WaterTracker:
+        """Return the rain and irrigation of a loaded manager."""
+        if self._water is None:
+            raise SmartPlantsManagerUnavailableError("manager is not loaded")
+        return self._water
+
     # --- Event subscription ----------------------------------------------
 
     def subscribe(self, callback: EventCallback) -> Unsubscribe:
@@ -657,6 +667,13 @@ class SmartPlantsManager:
                 _LOGGER.exception(
                     "Smart Plants failed to update reading tasks for %s", event.kind
                 )
+        if self._water is not None:
+            try:
+                await self._water.async_handle_event(event)
+            except Exception:
+                _LOGGER.exception(
+                    "Smart Plants failed to update rain for %s", event.kind
+                )
         token = _ACTIVE_DELIVERY.set(delivery)
         try:
             await self._async_notify_subscribers(event)
@@ -758,6 +775,9 @@ class SmartPlantsManager:
             self._reading_tracker = tracker
             await tracker.async_load()
             tracker.start()
+            self._water = WaterTracker(self._hass, self)
+            await self._water.async_load()
+            self._water.start()
             self._sync_snooze_timers()
             self._sync_winter_check()
             self._loaded = True
@@ -767,6 +787,9 @@ class SmartPlantsManager:
             if self._unsub_registry is not None:
                 self._unsub_registry()
                 self._unsub_registry = None
+            if self._water is not None:
+                await self._water.async_close()
+                self._water = None
             if self._reading_tracker is not None:
                 await self._reading_tracker.async_close()
                 self._reading_tracker = None
@@ -1033,7 +1056,7 @@ class SmartPlantsManager:
                 if role not in changed:
                     controller.refresh()
 
-    async def async_unload(self) -> None:
+    async def async_unload(self) -> None:  # noqa: PLR0915
         # Close admission before waiting so queued mutations cannot overtake
         # unload and write through a stale manager reference.
         self._closing = True
@@ -1083,6 +1106,12 @@ class SmartPlantsManager:
             except Exception:
                 _LOGGER.exception("Smart Plants reading task tracker close failed")
             self._reading_tracker = None
+        if self._water is not None:
+            try:
+                await self._water.async_close()
+            except Exception:
+                _LOGGER.exception("Smart Plants could not save its rain records")
+            self._water = None
         try:
             self._close_all_controllers()
         except Exception:
@@ -1228,6 +1257,11 @@ class SmartPlantsManager:
                 await self._dispatch_event(plant_event)
         except Exception:
             _LOGGER.exception("Smart Plants failed to process entity registry event")
+        if self._water is not None:
+            try:
+                await self._water.async_handle_registry_change()
+            except Exception:
+                _LOGGER.exception("Smart Plants failed to follow its rain sensor")
         for subscriber in list(self._registry_subscribers):
             try:
                 subscriber()
@@ -3410,6 +3444,8 @@ class SmartPlantsManager:
             await self._async_publish(snapshot)
         try:
             await self._async_finish_removal(plant_id, tombstone, image_id)
+            if self._water is not None:
+                await self._water.async_forget_plant(plant_id)
         finally:
             await self._async_remove_plant_care_photos(
                 plant_id, care_photo_ids(record.care_events)

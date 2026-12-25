@@ -198,6 +198,56 @@ class MissingSourceRepairMonitor:
             self._active_issues.add((role, plant_id, entity_id, registry_id))
 
 
+_RAIN_ISSUE_PREFIX = "rain_sensor_missing"
+
+
+class MissingRainSensorMonitor:
+    """Report a rain sensor that was removed from Home Assistant."""
+
+    def __init__(self, hass: HomeAssistant, manager: SmartPlantsManager) -> None:
+        self._hass = hass
+        self._water = manager.water
+        self._reported: set[str] = set()
+
+    def start(self) -> Callable[[], None]:
+        """Watch until the returned function is called."""
+        remove_listener = self._water.add_listener(self._reconcile)
+        self._reconcile()
+
+        def _stop() -> None:
+            remove_listener()
+            for source_id in self._reported:
+                self._delete(source_id)
+            self._reported.clear()
+
+        return _stop
+
+    def _delete(self, source_id: str) -> None:
+        ir.async_delete_issue(self._hass, DOMAIN, f"{_RAIN_ISSUE_PREFIX}::{source_id}")
+
+    def _reconcile(self) -> None:
+        missing = {
+            source.id: source
+            for source in self._water.sources
+            if source.kind == "rain" and self._water.is_missing(source)
+        }
+        for source_id in self._reported - missing.keys():
+            self._delete(source_id)
+        for source_id in missing.keys() - self._reported:
+            ir.async_create_issue(
+                self._hass,
+                DOMAIN,
+                f"{_RAIN_ISSUE_PREFIX}::{source_id}",
+                is_fixable=False,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key=_RAIN_ISSUE_PREFIX,
+                translation_placeholders={
+                    "entity_id": missing[source_id].entity.entity_id
+                },
+            )
+        self._reported = set(missing)
+
+
 class MissingSourceRepairFlow(RepairsFlow):
     """Replace or remove one missing UUID-backed source assignment."""
 

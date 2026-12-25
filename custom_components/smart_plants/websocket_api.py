@@ -36,6 +36,21 @@ Commands (all admin-only):
   for the retired plant whose removed device had ``device_id``. Any signed-in
   user may call it, like reading a plant photo, so a dashboard card can say
   the plant was retired.
+* ``smart_plants/water/sources`` -> ``{"sources": [WaterSourceView, ...]}``;
+  ``WaterSourceView`` is ``{"id", "kind", "name", "reading", "entity_id",
+  "plant_mode", "plant_ids", "has_data", "missing"}``. ``plant_mode`` is
+  ``"except"`` (all plants the water can reach but ``plant_ids``) or
+  ``"only"``.
+* ``smart_plants/water/check_rain_sensor`` -> ``{"error", "reading",
+  "question", "days"}``; ``error`` says why an entity can't be used, or is
+  ``null``. ``question`` lists the possible answers when only the user can
+  say what the sensor shows. ``days`` is ``[{"date", "amount_mm",
+  "estimated"}]`` for the days with rain in the last week, or ``null``
+  without a history; ``amount_mm`` is ``null`` for rain without an amount.
+* ``smart_plants/water/set_rain_sensor`` -> ``{"source": WaterSourceView}``;
+  sets up the rain sensor, or changes the one with ``source_id``. An entity
+  that can't be used fails with ``unsuitable_sensor`` and the reason as text.
+* ``smart_plants/water/remove_source`` -> ``{}``; its records stay.
 * ``smart_plants/plants/create`` -> ``{"plant": PlantView}``
 * ``smart_plants/plants/update`` -> ``{"plant": PlantView}``
 * ``smart_plants/plants/disable`` -> ``{"plant": PlantView}``
@@ -193,6 +208,7 @@ Error codes:
   deleting old care log entries or notes frees space.
 * ``pending_operations_full`` -- too many unfinished changes wait to be
   completed; a restart completes them.
+* ``unsuitable_sensor`` -- the entity can't be used as a rain sensor.
 * ``storage_failed`` -- the change could not be saved; nothing was changed.
 * ``unknown_error`` -- an unhandled error surfaced from the manager;
   full detail is logged, only the message is returned.
@@ -219,6 +235,8 @@ from homeassistant.components.websocket_api.decorators import (
     websocket_command,
 )
 from homeassistant.config_entries import ConfigEntryState
+from homeassistant.core import callback
+from homeassistant.helpers import config_validation as cv
 
 from .api_errors import ERR_STORAGE_FAILED, storage_error_reply
 from .care import (
@@ -277,11 +295,19 @@ from .provider import (
 )
 from .roles import role_definitions
 from .schema_library import vol
+from .water_tracker import (
+    RAIN_QUESTION,
+    UnsuitableSensorError,
+    WaterSourceNotFoundError,
+)
 
 if TYPE_CHECKING:
     from datetime import datetime
 
     from homeassistant.core import HomeAssistant
+
+    from .water import WaterSource
+    from .water_tracker import WaterTracker
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -294,6 +320,7 @@ ERR_PROVIDER_DISABLED = "provider_disabled"
 ERR_BUSY = "busy"
 ERR_CONFLICT = "conflict"
 ERR_LIMIT = "limit"
+ERR_UNSUITABLE_SENSOR = "unsuitable_sensor"
 ERR_PROVIDER_AUTH = "provider_authentication"
 ERR_PROVIDER_RATE_LIMIT = "provider_rate_limit"
 ERR_PROVIDER_TIMEOUT = "provider_timeout"
@@ -418,6 +445,10 @@ def _manager_error(err: Exception) -> tuple[str, str] | None:
         result = (ERR_CONFLICT, str(err))
     elif isinstance(err, (SmartPlantsArchiveFullError, SmartPlantsPlantLimitError)):
         result = (ERR_LIMIT, str(err))
+    elif isinstance(err, UnsuitableSensorError):
+        result = (ERR_UNSUITABLE_SENSOR, str(err))
+    elif isinstance(err, WaterSourceNotFoundError):
+        result = (ERR_NOT_FOUND, "source not found")
     elif isinstance(err, SmartPlantsValidationError):
         result = (ERR_INVALID_FORMAT, str(err))
     else:
@@ -2455,7 +2486,146 @@ async def _handle_archive_card_info(
     )
 
 
-def async_register(hass: HomeAssistant) -> None:
+def _water_source_view(water: WaterTracker, source: WaterSource) -> dict[str, Any]:
+    return {
+        "id": source.id,
+        "kind": source.kind,
+        "name": source.name,
+        "reading": source.reading,
+        "entity_id": source.entity.entity_id,
+        "plant_mode": source.plant_mode,
+        "plant_ids": list(source.plant_ids),
+        "has_data": water.has_data(source.id),
+        "missing": water.is_missing(source),
+    }
+
+
+@websocket_command({vol.Required("type"): "smart_plants/water/sources"})
+@require_admin
+@callback
+def _handle_water_sources(
+    hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]
+) -> None:
+    manager = _current_manager(hass)
+    if manager is None:
+        _reply_not_loaded(connection, msg["id"])
+        return
+    water = manager.water
+    connection.send_result(
+        msg["id"],
+        {"sources": [_water_source_view(water, source) for source in water.sources]},
+    )
+
+
+_RAIN_SENSOR_FIELDS: dict[vol.Marker | str, Any] = {
+    vol.Required("entity_id"): cv.entity_id,
+    vol.Optional("answer"): vol.In(RAIN_QUESTION),
+}
+
+
+@websocket_command(
+    {
+        vol.Required("type"): "smart_plants/water/check_rain_sensor",
+        **_RAIN_SENSOR_FIELDS,
+    }
+)
+@require_admin
+@async_response
+async def _handle_check_rain_sensor(
+    hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]
+) -> None:
+    manager = _current_manager(hass)
+    if manager is None:
+        _reply_not_loaded(connection, msg["id"])
+        return
+    result: dict[str, Any] = {
+        "error": None,
+        "reading": None,
+        "question": None,
+        "days": None,
+    }
+    try:
+        check = await manager.water.async_check_rain_sensor(
+            msg["entity_id"], msg.get("answer")
+        )
+    except UnsuitableSensorError as err:
+        # An answer to the question that was asked, not a failed command.
+        connection.send_result(msg["id"], {**result, "error": err.reason})
+        return
+    except Exception as err:  # noqa: BLE001
+        _send_manager_error(connection, msg, err)
+        return
+    result["reading"] = check.reading
+    if check.reading is None:
+        result["question"] = list(RAIN_QUESTION)
+    if check.days is not None:
+        result["days"] = [
+            {
+                "date": day.day.isoformat(),
+                "amount_mm": day.amount_mm,
+                "estimated": day.estimated,
+            }
+            for day in check.days
+        ]
+    connection.send_result(msg["id"], result)
+
+
+@websocket_command(
+    {
+        vol.Required("type"): "smart_plants/water/set_rain_sensor",
+        **_RAIN_SENSOR_FIELDS,
+        vol.Optional("source_id"): vol.All(str, vol.Length(min=1, max=64)),
+        vol.Required("excluded_plant_ids"): [_plant_id],
+    }
+)
+@require_admin
+@async_response
+async def _handle_set_rain_sensor(
+    hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]
+) -> None:
+    manager = _current_manager(hass)
+    if manager is None:
+        _reply_not_loaded(connection, msg["id"])
+        return
+    try:
+        source = await manager.water.async_set_rain_source(
+            msg["entity_id"],
+            answer=msg.get("answer"),
+            excluded_plant_ids=msg["excluded_plant_ids"],
+            source_id=msg.get("source_id"),
+        )
+    except Exception as err:  # noqa: BLE001
+        _send_manager_error(connection, msg, err)
+        return
+    connection.send_result(
+        msg["id"], {"source": _water_source_view(manager.water, source)}
+    )
+
+
+@websocket_command(
+    {
+        vol.Required("type"): "smart_plants/water/remove_source",
+        vol.Required("source_id"): vol.All(str, vol.Length(min=1, max=64)),
+    }
+)
+@require_admin
+@async_response
+async def _handle_remove_water_source(
+    hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]
+) -> None:
+    manager = _current_manager(hass)
+    if manager is None:
+        _reply_not_loaded(connection, msg["id"])
+        return
+    try:
+        await manager.water.async_remove_source(msg["source_id"])
+    except Exception as err:  # noqa: BLE001
+        _send_manager_error(connection, msg, err)
+        return
+    connection.send_result(msg["id"], {})
+
+
+def async_register(hass: HomeAssistant) -> None:  # noqa: PLR0915
     """
     Register every Smart Plants WebSocket command exactly once per process.
 
@@ -2508,6 +2678,10 @@ def async_register(hass: HomeAssistant) -> None:
     async_register_command(hass, _handle_archive_restore)
     async_register_command(hass, _handle_archive_delete)
     async_register_command(hass, _handle_archive_card_info)
+    async_register_command(hass, _handle_water_sources)
+    async_register_command(hass, _handle_check_rain_sensor)
+    async_register_command(hass, _handle_set_rain_sensor)
+    async_register_command(hass, _handle_remove_water_source)
     for handler in _PANEL_HANDLERS:
         async_register_command(hass, handler)
     hass.data[_REGISTRATION_FLAG] = True

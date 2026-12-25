@@ -722,6 +722,10 @@
           "issue_resolved": "The source assignment has already been repaired or removed."
         }
       }
+    },
+    "rain_sensor_missing": {
+      "title": "Smart Plants: rain sensor missing",
+      "description": "The rain sensor {entity_id} no longer exists in Home Assistant. Smart Plants keeps the rain it has recorded and adds no more until you choose another sensor or remove this one."
     }
   },
   "selector": {

@@ -150,6 +150,8 @@ Smart Plants keeps its data in the Home Assistant configuration directory:
 | --- | --- |
 | `.storage/smart_plants.inventory` | Plants, species data, thresholds, sensor assignments, care tasks, care history and photo references. |
 | `.storage/smart_plants.reading_state` | Whether each reading task is due or waiting. Without it, reading tasks start fresh, which can mean one extra reminder. |
+| `.storage/smart_plants.water_sources` | The rain sensor you chose and the plants it applies to. Only there once a rain sensor is set up. |
+| `.storage/smart_plants.water_log` | The rain of the last 13 months and the plants it reached. Only there once a rain sensor is set up. |
 | `smart_plants/images/` | Plant photos as WebP files. Photos on care entries are in `smart_plants/images/care/`, one folder per plant and one per photo, each scaled to at most 1600 pixels. |
 | `.storage/smart_plants.photo_meta` | A small placeholder value (ThumbHash) for each photo, and the size of each photo on a care entry. Without it, Smart Plants computes them again from the photos. |
 | `.cache/smart_plants/` | Smaller copies of the photos, made when they're first requested. Smart Plants makes them again when they're missing. |
