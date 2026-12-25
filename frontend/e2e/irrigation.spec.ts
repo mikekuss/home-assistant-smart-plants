@@ -25,6 +25,8 @@ test("an irrigation is added with a check of what the switch did", async ({ page
   // The two cards start their rows on the same line.
   const left = async (selector: string) => (await waterPage(page).locator(selector).first().boundingBox())!.x;
   expect(await left("#irrigation-heading")).toBe(await left("#rain-heading"));
+  // So do the texts of the empty card and of a row.
+  expect(await left(".water-empty p")).toBe(await left("smart-plants-irrigation .li-main"));
 
   const add = irrigation(page).getByRole("button", { name: "Add", exact: true });
   await add.focus(); await page.keyboard.press("Enter");

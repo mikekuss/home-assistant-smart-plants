@@ -3163,6 +3163,7 @@ var Xn = {
 	"rainfall.choose": "Regensensor wählen",
 	"rainfall.sensor": "Regensensor",
 	"rainfall.loading": "Regensensor wird geladen …",
+	"rainfall.load_failed": "Regen und Bewässerung konnten nicht geladen werden: {error}",
 	"rainfall.last": "Zuletzt {date}",
 	"rainfall.last_amount": "Zuletzt {date}, {amount}",
 	"rainfall.never": "Noch kein Regen",
@@ -3179,6 +3180,7 @@ var Xn = {
 	"rainfall.reading_rolling_sum": "Regen der letzten 24 Stunden",
 	"rainfall.error_rolling_sum": "Dieser Sensor zeigt immer die letzten 24 Stunden. Wähle einen, der jeden Tag bei 0 beginnt.",
 	"rainfall.error_unsuitable": "Dieser Sensor misst keinen Regen. Wähle einen anderen.",
+	"rainfall.error_already_set_up": "Es gibt schon einen Regensensor. Schließe dieses Fenster, um ihn zu sehen.",
 	"rainfall.preview": "Letzte 7 Tage",
 	"rainfall.preview_unit": "Letzte 7 Tage, in {unit}",
 	"rainfall.preview_dry": "Kein Regen in den letzten 7 Tagen.",
@@ -4763,6 +4765,7 @@ var Xn = {
 	"rainfall.choose": "Choose a rain sensor",
 	"rainfall.sensor": "Rain sensor",
 	"rainfall.loading": "Loading the rain sensor…",
+	"rainfall.load_failed": "Rain and irrigation couldn't be loaded: {error}",
 	"rainfall.last": "Last {date}",
 	"rainfall.last_amount": "Last {date}, {amount}",
 	"rainfall.never": "No rain yet",
@@ -4779,6 +4782,7 @@ var Xn = {
 	"rainfall.reading_rolling_sum": "Rain of the last 24 hours",
 	"rainfall.error_rolling_sum": "This sensor always shows the last 24 hours. Choose one that starts at 0 every day.",
 	"rainfall.error_unsuitable": "This sensor doesn't measure rain. Choose another one.",
+	"rainfall.error_already_set_up": "There is a rain sensor already. Close this window to see it.",
 	"rainfall.preview": "Last 7 days",
 	"rainfall.preview_unit": "Last 7 days, in {unit}",
 	"rainfall.preview_dry": "No rain in the last 7 days.",
@@ -6363,6 +6367,7 @@ var Xn = {
 	"rainfall.choose": "Scegli un sensore di pioggia",
 	"rainfall.sensor": "Sensore di pioggia",
 	"rainfall.loading": "Caricamento del sensore di pioggia…",
+	"rainfall.load_failed": "Impossibile caricare pioggia e irrigazione: {error}",
 	"rainfall.last": "Ultima pioggia: {date}",
 	"rainfall.last_amount": "Ultima pioggia: {date}, {amount}",
 	"rainfall.never": "Ancora nessuna pioggia",
@@ -6379,6 +6384,7 @@ var Xn = {
 	"rainfall.reading_rolling_sum": "Pioggia delle ultime 24 ore",
 	"rainfall.error_rolling_sum": "Questo sensore mostra sempre le ultime 24 ore. Scegline uno che riparte da 0 ogni giorno.",
 	"rainfall.error_unsuitable": "Questo sensore non misura la pioggia. Scegline un altro.",
+	"rainfall.error_already_set_up": "C'è già un sensore di pioggia. Chiudi questa finestra per vederlo.",
 	"rainfall.preview": "Ultimi 7 giorni",
 	"rainfall.preview_unit": "Ultimi 7 giorni, in {unit}",
 	"rainfall.preview_dry": "Nessuna pioggia negli ultimi 7 giorni.",
@@ -16025,6 +16031,8 @@ var qh = d`
   .pd button.source:hover { background: color-mix(in srgb, var(--sp-text) 4%, transparent); }
   .pd button.source:focus-visible { outline: 2px solid var(--sp-primary); outline-offset: -2px; }
   .source .end { color: var(--sp-text-secondary); }
+  /* The rows of the other cards move closer to their icon at this width. */
+  @container plant (max-width: 700px) { .pd .water-empty { column-gap: 10px; } }
   @container plant (max-width: 480px) {
     .pd .water-empty { grid-template-columns: 40px minmax(0, 1fr); }
     .water-empty .btn { grid-column: 2; justify-self: start; }
@@ -16089,8 +16097,8 @@ var Yh, Xh = ["gas_valve", "already_used"], Zh = class extends k {
 		});
 	}
 	_friendly(e) {
-		let t = e instanceof R ? `api_error.${e.code}` : "";
-		return this.l.t(e instanceof R && e.code === "unsuitable_sensor" ? "irrigation.error_unsuitable" : tr(t) ? t : "api_error.unknown");
+		let t = e instanceof R ? e.code : "", n = `api_error.${t}`;
+		return this.l.t(t === "unsuitable_sensor" ? "irrigation.error_unsuitable" : t === "already_used" ? "irrigation.error_already_used" : tr(n) ? n : "api_error.unknown");
 	}
 	get _irrigations() {
 		return this.sources.filter((e) => e.kind === "irrigation").sort((e, t) => (e.name ?? "").localeCompare(t.name ?? ""));
@@ -16420,7 +16428,7 @@ var dg = d`
   .water-unclear .answers .btn.sm::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 44px; transform: translateY(-50%); }
 `, fg, pg = 40, mg = class extends k {
 	constructor(...e) {
-		super(...e), this.plants = [], this.entities = [], this.states = {}, this.today = "", this.sources = null, this._draft = null, this._rises = [], this._answering = !1, this._error = "", this._request = 0;
+		super(...e), this.plants = [], this.entities = [], this.states = {}, this.today = "", this.sources = null, this.loadError = "", this._draft = null, this._rises = [], this._answering = !1, this._error = "", this._request = 0;
 	}
 	willUpdate(e) {
 		e.has("sources") && this.sources && this._readRises();
@@ -16482,8 +16490,8 @@ var dg = d`
 		});
 	}
 	_friendly(e) {
-		let t = e instanceof R ? `api_error.${e.code}` : "";
-		return this.l.t(e instanceof R && e.code === "unsuitable_sensor" ? "rainfall.error_unsuitable" : tr(t) ? t : "api_error.unknown");
+		let t = e instanceof R ? e.code : "", n = `api_error.${t}`;
+		return this.l.t(t === "unsuitable_sensor" ? "rainfall.error_unsuitable" : t === "already_set_up" ? "rainfall.error_already_set_up" : tr(n) ? n : "api_error.unknown");
 	}
 	_candidates(e) {
 		let t = /* @__PURE__ */ new Set([...ba(this.plants), ...Xi(this.entities)]);
@@ -16606,13 +16614,15 @@ var dg = d`
 		};
 	}
 	render() {
-		let e = this.l;
+		let e = this.l, t = this.loadError ? D`<div class="error load-error" role="alert"><span>${e.t("rainfall.load_failed", { error: this.loadError })}</span>
+      <button type="button" class="btn text sm" @click=${(e) => this.dispatchEvent(new CustomEvent("water-retry", { detail: { button: e.currentTarget } }))}>${e.t("history.retry")}</button></div>` : O;
+		if (this.loadError && !this.sources?.length) return t;
 		if (!this.sources) return D`<p class="muted" role="status">${e.t("rainfall.loading")}</p>`;
-		let t = this.sources.find((e) => e.kind === "rain") ?? null, n = t ? this._sourceStatus(t) : null;
-		return D`<div class="pd water-page"><section class="sp-card" aria-labelledby="rain-heading"><div class="card-h"><h2 id="rain-heading" tabindex="-1">${e.t("rainfall.title")}</h2></div>
-      ${t && n ? D`<button type="button" class="li source" aria-haspopup="dialog" @click=${() => this._open(t)}>
-          <span class=${n.warn ? "ic tone-water" : "ic tonal"} aria-hidden="true"><ha-icon .icon=${n.warn ? "mdi:alert-circle-outline" : "mdi:weather-rainy"}></ha-icon></span>
-          <span class="li-main"><span class="li-title">${this._name(t.entity_id)}</span><span class="li-sub">${n.text}</span></span>
+		let n = this.sources.find((e) => e.kind === "rain") ?? null, r = n ? this._sourceStatus(n) : null;
+		return D`${t}<div class="pd water-page"><section class="sp-card" aria-labelledby="rain-heading"><div class="card-h"><h2 id="rain-heading" tabindex="-1">${e.t("rainfall.title")}</h2></div>
+      ${n && r ? D`<button type="button" class="li source" aria-haspopup="dialog" @click=${() => this._open(n)}>
+          <span class=${r.warn ? "ic tone-water" : "ic tonal"} aria-hidden="true"><ha-icon .icon=${r.warn ? "mdi:alert-circle-outline" : "mdi:weather-rainy"}></ha-icon></span>
+          <span class="li-main"><span class="li-title">${this._name(n.entity_id)}</span><span class="li-sub">${r.text}</span></span>
           <ha-icon class="end" aria-hidden="true" icon="mdi:chevron-right"></ha-icon></button>` : D`<div class="water-empty"><span class="ic tonal" aria-hidden="true"><ha-icon icon="mdi:weather-rainy"></ha-icon></span><p>${e.t("rainfall.empty")}</p>
           <button type="button" class="btn tonal" aria-haspopup="dialog" @click=${() => this._open(null)}>${e.t("rainfall.choose")}</button></div>`}
     </section>
@@ -16725,7 +16735,7 @@ fg = mg, fg.styles = [
     .week .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
     .week + p { margin-top: 8px; }
   `
-], H([A({ attribute: !1 })], mg.prototype, "hass", void 0), H([A({ attribute: !1 })], mg.prototype, "l", void 0), H([A({ attribute: !1 })], mg.prototype, "plants", void 0), H([A({ attribute: !1 })], mg.prototype, "entities", void 0), H([A({ attribute: !1 })], mg.prototype, "states", void 0), H([A({ attribute: !1 })], mg.prototype, "today", void 0), H([A({ attribute: !1 })], mg.prototype, "timeZone", void 0), H([A({ attribute: !1 })], mg.prototype, "sources", void 0), H([j()], mg.prototype, "_draft", void 0), H([j()], mg.prototype, "_rises", void 0), H([j()], mg.prototype, "_answering", void 0), H([j()], mg.prototype, "_error", void 0), customElements.get("smart-plants-water-page") || customElements.define("smart-plants-water-page", mg);
+], H([A({ attribute: !1 })], mg.prototype, "hass", void 0), H([A({ attribute: !1 })], mg.prototype, "l", void 0), H([A({ attribute: !1 })], mg.prototype, "plants", void 0), H([A({ attribute: !1 })], mg.prototype, "entities", void 0), H([A({ attribute: !1 })], mg.prototype, "states", void 0), H([A({ attribute: !1 })], mg.prototype, "today", void 0), H([A({ attribute: !1 })], mg.prototype, "timeZone", void 0), H([A({ attribute: !1 })], mg.prototype, "sources", void 0), H([A({ attribute: !1 })], mg.prototype, "loadError", void 0), H([j()], mg.prototype, "_draft", void 0), H([j()], mg.prototype, "_rises", void 0), H([j()], mg.prototype, "_answering", void 0), H([j()], mg.prototype, "_error", void 0), customElements.get("smart-plants-water-page") || customElements.define("smart-plants-water-page", mg);
 // src/views/timeline.ts
 var hg, gg = "0px 0px 600px 0px", _g = {
 	rootMargin: gg,
@@ -18148,7 +18158,7 @@ function v_(e, t) {
 }
 var $ = class i extends k {
 	constructor(...e) {
-		super(...e), this.narrow = !1, this._timelineWidth = new Ep(this), this._plants = [], this._loading = !0, this._error = "", this._notice = "", this._view = { kind: "list" }, this._detailSection = "overview", this._formBusy = !1, this._capabilities = null, this._updateAvailable = !1, this._blocked = !0, this._areas = [], this._entities = [], this._devices = [], this._states = {}, this._evaluations = {}, this._health = {}, this._healthError = "", this._careHistory = null, this._waterHistory = null, this._waterBusy = !1, this._waterOpen = /* @__PURE__ */ new Set(), this._historyRole = ((e) => pt(e) ? e : "moisture")(__(c_)), this._historyRange = ((e) => Cs(e) ? e : "7d")(__(l_)), this._history = null, this._careError = "", this._careLoadError = "", this._careDate = "", this._careNote = "", this._careKind = "watering", this._careFields = {}, this._careEditingId = null, this._registryError = "", this._areaReview = !1, this._overview = {}, this._overviewError = "", this._statusRead = !1, this._thumbnails = {}, this._photoMeta = {}, this._watering = /* @__PURE__ */ new Set(), this._edits = null, this._conflict = null, this._allSensors = !1, this._preview = null, this._provider = "manual", this._query = "", this._results = [], this._related = [], this._relatedAllPlants = [], this._relatedExpanded = /* @__PURE__ */ new Set(), this._image = null, this._imageFor = null, this._imageLoading = !1, this._imageError = null, this._dialog = null, this._archivedCount = 0, this._hasCarePhotos = !1, this._readyCount = 0, this._careFlashPending = null, this._timelineOrigin = null, this._timelineKept = !1, this._timelineReads = 0, this._rejected = [], this._removing = null, this._refreshWaits = !1, this._snoozeDraft = null, this._winterDraft = null, this._winterBase = null, this._winterStored = null, this._winterChanged = !1, this._winterOpen = !1, this._restEditor = null, this._taskEditor = null, this._automateTaskId = null, this._carePending = /* @__PURE__ */ new Set(), this._careTaskId = null, this._wizardStarted = !1, this._waterSources = null, this._notificationsOpen = !1, this._notificationsReturn = null, this._notifications = null, this._notificationsFor = null, this._notificationsRequest = 0, this._creationNotice = "", this._creationPhoto = "", this._createdPlantId = null, this._thresholdRole = null, this._thresholdEdits = null, this._thresholdBaseline = null, this._thresholdError = "", this._targetsChecked = !1, this._pendingThresholdSwitch = null, this._sourceRole = null, this._sourceEdits = null, this._sourceBaseline = null, this._sourceError = "", this._sourceUnavailable = null, this._pendingSourceSwitch = null, this._sourceMode = "combine", this._moistureMode = null, this._moistureSourceError = "", this._expanded = /* @__PURE__ */ new Set(), this._opened = /* @__PURE__ */ new Set(), this._settingsOpen = /* @__PURE__ */ new Set(), this._careFilter = "all", this._careFormOpen = !1, this._careLimit = r_, this._careAsk = null, this._careFlash = null, this._careInitial = "", this._careReturn = null, this._careReturnKey = "", this._careReturnSection = null, this._careSavedId = null, this._careAnnounce = "", this._carePicked = [], this._careRemoved = /* @__PURE__ */ new Set(), this._photoStatus = "", this._photoAlert = "", this._photoRetry = null, this._lowDisk = null, this._photoDrop = !1, this._formRetry = !1, this._viewer = null, this._viewerReturn = null, this._pickKey = 0, this._lowDiskEntry = null, this._notePending = null, this._savedNote = null, this._formGen = 0, this._preparing = 0, this._preparingGen = 0, this._photoSavedText = "", this._sproutEvent = null, this._sproutPhotos = /* @__PURE__ */ new Set(), this._pickQueue = Promise.resolve(), this._staged = [], this._review = null, this._cropping = null, this._cropWaiting = null, this._hoverChanged = () => this.requestUpdate(), this._allSourceSensors = !1, this._base = null, this._baseArea = "", this._imageKey = null, this._imageRequest = 0, this._thumbnailKeys = {}, this._thumbnailAborts = /* @__PURE__ */ new Map(), this._thumbnailWanted = /* @__PURE__ */ new Set(), this._thumbnailRetries = /* @__PURE__ */ new Map(), this._request = 0, this._careRequest = 0, this._historyRequest = 0, this._historyLoadedAt = 0, this._providerRequest = 0, this._context = 0, this._subscriptionGeneration = 0, this._focusReturn = null, this._registriesDue = !1, this._registryLive = !1, this._ownWriteAt = -1e400, this._relatedFor = null, this._relatedRequest = 0, this._relatedAt = -1e400, this._registryChanged = () => {
+		super(...e), this.narrow = !1, this._timelineWidth = new Ep(this), this._plants = [], this._loading = !0, this._error = "", this._notice = "", this._view = { kind: "list" }, this._detailSection = "overview", this._formBusy = !1, this._capabilities = null, this._updateAvailable = !1, this._blocked = !0, this._areas = [], this._entities = [], this._devices = [], this._states = {}, this._evaluations = {}, this._health = {}, this._healthError = "", this._careHistory = null, this._waterHistory = null, this._waterBusy = !1, this._waterOpen = /* @__PURE__ */ new Set(), this._historyRole = ((e) => pt(e) ? e : "moisture")(__(c_)), this._historyRange = ((e) => Cs(e) ? e : "7d")(__(l_)), this._history = null, this._careError = "", this._careLoadError = "", this._careDate = "", this._careNote = "", this._careKind = "watering", this._careFields = {}, this._careEditingId = null, this._registryError = "", this._areaReview = !1, this._overview = {}, this._overviewError = "", this._statusRead = !1, this._thumbnails = {}, this._photoMeta = {}, this._watering = /* @__PURE__ */ new Set(), this._edits = null, this._conflict = null, this._allSensors = !1, this._preview = null, this._provider = "manual", this._query = "", this._results = [], this._related = [], this._relatedAllPlants = [], this._relatedExpanded = /* @__PURE__ */ new Set(), this._image = null, this._imageFor = null, this._imageLoading = !1, this._imageError = null, this._dialog = null, this._archivedCount = 0, this._hasCarePhotos = !1, this._readyCount = 0, this._careFlashPending = null, this._timelineOrigin = null, this._timelineKept = !1, this._timelineReads = 0, this._rejected = [], this._removing = null, this._refreshWaits = !1, this._snoozeDraft = null, this._winterDraft = null, this._winterBase = null, this._winterStored = null, this._winterChanged = !1, this._winterOpen = !1, this._restEditor = null, this._taskEditor = null, this._automateTaskId = null, this._carePending = /* @__PURE__ */ new Set(), this._careTaskId = null, this._wizardStarted = !1, this._waterSources = null, this._waterError = "", this._notificationsOpen = !1, this._notificationsReturn = null, this._notifications = null, this._notificationsFor = null, this._notificationsRequest = 0, this._creationNotice = "", this._creationPhoto = "", this._createdPlantId = null, this._thresholdRole = null, this._thresholdEdits = null, this._thresholdBaseline = null, this._thresholdError = "", this._targetsChecked = !1, this._pendingThresholdSwitch = null, this._sourceRole = null, this._sourceEdits = null, this._sourceBaseline = null, this._sourceError = "", this._sourceUnavailable = null, this._pendingSourceSwitch = null, this._sourceMode = "combine", this._moistureMode = null, this._moistureSourceError = "", this._expanded = /* @__PURE__ */ new Set(), this._opened = /* @__PURE__ */ new Set(), this._settingsOpen = /* @__PURE__ */ new Set(), this._careFilter = "all", this._careFormOpen = !1, this._careLimit = r_, this._careAsk = null, this._careFlash = null, this._careInitial = "", this._careReturn = null, this._careReturnKey = "", this._careReturnSection = null, this._careSavedId = null, this._careAnnounce = "", this._carePicked = [], this._careRemoved = /* @__PURE__ */ new Set(), this._photoStatus = "", this._photoAlert = "", this._photoRetry = null, this._lowDisk = null, this._photoDrop = !1, this._formRetry = !1, this._viewer = null, this._viewerReturn = null, this._pickKey = 0, this._lowDiskEntry = null, this._notePending = null, this._savedNote = null, this._formGen = 0, this._preparing = 0, this._preparingGen = 0, this._photoSavedText = "", this._sproutEvent = null, this._sproutPhotos = /* @__PURE__ */ new Set(), this._pickQueue = Promise.resolve(), this._staged = [], this._review = null, this._cropping = null, this._cropWaiting = null, this._hoverChanged = () => this.requestUpdate(), this._allSourceSensors = !1, this._base = null, this._baseArea = "", this._imageKey = null, this._imageRequest = 0, this._thumbnailKeys = {}, this._thumbnailAborts = /* @__PURE__ */ new Map(), this._thumbnailWanted = /* @__PURE__ */ new Set(), this._thumbnailRetries = /* @__PURE__ */ new Map(), this._request = 0, this._careRequest = 0, this._historyRequest = 0, this._historyLoadedAt = 0, this._providerRequest = 0, this._context = 0, this._subscriptionGeneration = 0, this._focusReturn = null, this._registriesDue = !1, this._registryLive = !1, this._ownWriteAt = -1e400, this._relatedFor = null, this._relatedRequest = 0, this._relatedAt = -1e400, this._registryChanged = () => {
 			this._refresh();
 		}, this._ready = () => {
 			this._thumbnailRetries.clear(), this._readyCount++, this._refresh();
@@ -18453,11 +18463,16 @@ var $ = class i extends k {
 		}
 	}
 	async _loadWaterSources(e) {
-		let t = [];
-		try {
-			this.hass && (t = await B.waterSources(this.hass));
-		} catch {}
-		e === this._request && (this._waterSources = t);
+		if (this.hass) try {
+			let t = await B.waterSources(this.hass);
+			e === this._request && (this._waterSources = t, this._waterError = "");
+		} catch (t) {
+			e === this._request && (this._waterError = this._friendly(t));
+		}
+	}
+	_retryWaterSources(e) {
+		let t = this._context;
+		this._waterError = "", this._loadWaterSources(this._request).then(() => this._refocus(e, t));
 	}
 	_friendly(e) {
 		let t = e instanceof R ? `api_error.${e.code}` : "";
@@ -22087,8 +22102,8 @@ var $ = class i extends k {
       ${this._view.kind === "detail" ? this._renderDetail(this._view.plantId) : O}
       ${this._view.kind === "notifications" ? D`<smart-plants-notifications-page .hass=${this.hass} .l=${e} .plants=${this._plants} .devices=${this._devices} .states=${this._states} .found=${this._notifications}
         @notifications-add=${(e) => this._openNotifications(e.detail.trigger)}></smart-plants-notifications-page>` : O}
-      ${this._view.kind === "water" ? D`<smart-plants-water-page .hass=${this.hass} .l=${e} .plants=${this._plants} .entities=${this._entities} .states=${this._states} .today=${this._today()} .timeZone=${this._timeZone()} .sources=${this._waterSources}
-        @water-changed=${(e) => this._waterChanged(e.detail)}></smart-plants-water-page>` : O}
+      ${this._view.kind === "water" ? D`<smart-plants-water-page .hass=${this.hass} .l=${e} .plants=${this._plants} .entities=${this._entities} .states=${this._states} .today=${this._today()} .timeZone=${this._timeZone()} .sources=${this._waterSources} .loadError=${this._waterError}
+        @water-retry=${(e) => this._retryWaterSources(e.detail.button)} @water-changed=${(e) => this._waterChanged(e.detail)}></smart-plants-water-page>` : O}
       ${this._view.kind === "timeline" && (!this._loading || this._plants.length) || this._view.kind !== "timeline" && this._timelineKept ? D`<smart-plants-timeline ?hidden=${this._view.kind !== "timeline"} .hass=${this.hass} .l=${e} .plants=${this._plants} .photoMeta=${this._photoMeta} .archivedCount=${this._archivedCount} .refresh=${this._readyCount + this._timelineReads}
         @timeline-open-plant=${(e) => this._openFromTimeline(e.detail)}></smart-plants-timeline>` : O}
       ${this._view.kind === "archive" ? D`<smart-plants-archive .hass=${this.hass} .l=${e} .plantId=${this._view.plantId} .archivedCount=${this._archivedCount}
@@ -22118,7 +22133,7 @@ zg = $, zg.styles = [
 ], zg.bundleVersion = th(import.meta.url), H([A({ attribute: !1 })], $.prototype, "hass", void 0), H([A({ attribute: !1 })], $.prototype, "panel", void 0), H([A({
 	type: Boolean,
 	reflect: !0
-})], $.prototype, "narrow", void 0), H([A({ attribute: !1 })], $.prototype, "route", void 0), H([j()], $.prototype, "_plants", void 0), H([j()], $.prototype, "_loading", void 0), H([j()], $.prototype, "_error", void 0), H([j()], $.prototype, "_notice", void 0), H([j()], $.prototype, "_view", void 0), H([j()], $.prototype, "_detailSection", void 0), H([j()], $.prototype, "_formBusy", void 0), H([j()], $.prototype, "_capabilities", void 0), H([j()], $.prototype, "_updateAvailable", void 0), H([j()], $.prototype, "_blocked", void 0), H([j()], $.prototype, "_areas", void 0), H([j()], $.prototype, "_entities", void 0), H([j()], $.prototype, "_devices", void 0), H([j()], $.prototype, "_states", void 0), H([j()], $.prototype, "_evaluations", void 0), H([j()], $.prototype, "_health", void 0), H([j()], $.prototype, "_healthError", void 0), H([j()], $.prototype, "_careHistory", void 0), H([j()], $.prototype, "_waterHistory", void 0), H([j()], $.prototype, "_waterBusy", void 0), H([j()], $.prototype, "_waterOpen", void 0), H([j()], $.prototype, "_historyRole", void 0), H([j()], $.prototype, "_historyRange", void 0), H([j()], $.prototype, "_history", void 0), H([j()], $.prototype, "_careError", void 0), H([j()], $.prototype, "_careLoadError", void 0), H([j()], $.prototype, "_careDate", void 0), H([j()], $.prototype, "_careNote", void 0), H([j()], $.prototype, "_careKind", void 0), H([j()], $.prototype, "_careFields", void 0), H([j()], $.prototype, "_careEditingId", void 0), H([j()], $.prototype, "_registryError", void 0), H([j()], $.prototype, "_areaReview", void 0), H([j()], $.prototype, "_overview", void 0), H([j()], $.prototype, "_overviewError", void 0), H([j()], $.prototype, "_statusRead", void 0), H([j()], $.prototype, "_thumbnails", void 0), H([j()], $.prototype, "_photoMeta", void 0), H([j()], $.prototype, "_watering", void 0), H([j()], $.prototype, "_edits", void 0), H([j()], $.prototype, "_conflict", void 0), H([j()], $.prototype, "_allSensors", void 0), H([j()], $.prototype, "_preview", void 0), H([j()], $.prototype, "_provider", void 0), H([j()], $.prototype, "_query", void 0), H([j()], $.prototype, "_results", void 0), H([j()], $.prototype, "_related", void 0), H([j()], $.prototype, "_relatedAllPlants", void 0), H([j()], $.prototype, "_relatedExpanded", void 0), H([j()], $.prototype, "_image", void 0), H([j()], $.prototype, "_imageLoading", void 0), H([j()], $.prototype, "_imageError", void 0), H([j()], $.prototype, "_dialog", void 0), H([j()], $.prototype, "_archivedCount", void 0), H([j()], $.prototype, "_hasCarePhotos", void 0), H([j()], $.prototype, "_readyCount", void 0), H([j()], $.prototype, "_timelineReads", void 0), H([j()], $.prototype, "_rejected", void 0), H([j()], $.prototype, "_snoozeDraft", void 0), H([j()], $.prototype, "_winterDraft", void 0), H([j()], $.prototype, "_winterChanged", void 0), H([j()], $.prototype, "_winterOpen", void 0), H([j()], $.prototype, "_restEditor", void 0), H([j()], $.prototype, "_taskEditor", void 0), H([j()], $.prototype, "_automateTaskId", void 0), H([j()], $.prototype, "_carePending", void 0), H([j()], $.prototype, "_careTaskId", void 0), H([j()], $.prototype, "_wizardStarted", void 0), H([j()], $.prototype, "_waterSources", void 0), H([j()], $.prototype, "_notificationsOpen", void 0), H([j()], $.prototype, "_notifications", void 0), H([j()], $.prototype, "_creationNotice", void 0), H([j()], $.prototype, "_creationPhoto", void 0), H([j()], $.prototype, "_createdPlantId", void 0), H([j()], $.prototype, "_thresholdRole", void 0), H([j()], $.prototype, "_thresholdEdits", void 0), H([j()], $.prototype, "_thresholdBaseline", void 0), H([j()], $.prototype, "_thresholdError", void 0), H([j()], $.prototype, "_targetsChecked", void 0), H([j()], $.prototype, "_pendingThresholdSwitch", void 0), H([j()], $.prototype, "_sourceRole", void 0), H([j()], $.prototype, "_sourceEdits", void 0), H([j()], $.prototype, "_sourceBaseline", void 0), H([j()], $.prototype, "_sourceError", void 0), H([j()], $.prototype, "_sourceUnavailable", void 0), H([j()], $.prototype, "_pendingSourceSwitch", void 0), H([j()], $.prototype, "_sourceMode", void 0), H([j()], $.prototype, "_moistureMode", void 0), H([j()], $.prototype, "_moistureSourceError", void 0), H([j()], $.prototype, "_expanded", void 0), H([j()], $.prototype, "_opened", void 0), H([j()], $.prototype, "_settingsOpen", void 0), H([j()], $.prototype, "_careFilter", void 0), H([j()], $.prototype, "_careFormOpen", void 0), H([j()], $.prototype, "_careLimit", void 0), H([j()], $.prototype, "_careAsk", void 0), H([j()], $.prototype, "_careFlash", void 0), H([j()], $.prototype, "_careSavedId", void 0), H([j()], $.prototype, "_careAnnounce", void 0), H([j()], $.prototype, "_carePicked", void 0), H([j()], $.prototype, "_careRemoved", void 0), H([j()], $.prototype, "_photoStatus", void 0), H([j()], $.prototype, "_photoAlert", void 0), H([j()], $.prototype, "_photoRetry", void 0), H([j()], $.prototype, "_lowDisk", void 0), H([j()], $.prototype, "_photoDrop", void 0), H([j()], $.prototype, "_formRetry", void 0), H([j()], $.prototype, "_viewer", void 0), H([j()], $.prototype, "_notePending", void 0), H([j()], $.prototype, "_preparing", void 0), H([j()], $.prototype, "_sproutEvent", void 0), H([j()], $.prototype, "_staged", void 0), H([j()], $.prototype, "_review", void 0), H([j()], $.prototype, "_cropping", void 0), H([j()], $.prototype, "_cropWaiting", void 0), H([j()], $.prototype, "_allSourceSensors", void 0);
+})], $.prototype, "narrow", void 0), H([A({ attribute: !1 })], $.prototype, "route", void 0), H([j()], $.prototype, "_plants", void 0), H([j()], $.prototype, "_loading", void 0), H([j()], $.prototype, "_error", void 0), H([j()], $.prototype, "_notice", void 0), H([j()], $.prototype, "_view", void 0), H([j()], $.prototype, "_detailSection", void 0), H([j()], $.prototype, "_formBusy", void 0), H([j()], $.prototype, "_capabilities", void 0), H([j()], $.prototype, "_updateAvailable", void 0), H([j()], $.prototype, "_blocked", void 0), H([j()], $.prototype, "_areas", void 0), H([j()], $.prototype, "_entities", void 0), H([j()], $.prototype, "_devices", void 0), H([j()], $.prototype, "_states", void 0), H([j()], $.prototype, "_evaluations", void 0), H([j()], $.prototype, "_health", void 0), H([j()], $.prototype, "_healthError", void 0), H([j()], $.prototype, "_careHistory", void 0), H([j()], $.prototype, "_waterHistory", void 0), H([j()], $.prototype, "_waterBusy", void 0), H([j()], $.prototype, "_waterOpen", void 0), H([j()], $.prototype, "_historyRole", void 0), H([j()], $.prototype, "_historyRange", void 0), H([j()], $.prototype, "_history", void 0), H([j()], $.prototype, "_careError", void 0), H([j()], $.prototype, "_careLoadError", void 0), H([j()], $.prototype, "_careDate", void 0), H([j()], $.prototype, "_careNote", void 0), H([j()], $.prototype, "_careKind", void 0), H([j()], $.prototype, "_careFields", void 0), H([j()], $.prototype, "_careEditingId", void 0), H([j()], $.prototype, "_registryError", void 0), H([j()], $.prototype, "_areaReview", void 0), H([j()], $.prototype, "_overview", void 0), H([j()], $.prototype, "_overviewError", void 0), H([j()], $.prototype, "_statusRead", void 0), H([j()], $.prototype, "_thumbnails", void 0), H([j()], $.prototype, "_photoMeta", void 0), H([j()], $.prototype, "_watering", void 0), H([j()], $.prototype, "_edits", void 0), H([j()], $.prototype, "_conflict", void 0), H([j()], $.prototype, "_allSensors", void 0), H([j()], $.prototype, "_preview", void 0), H([j()], $.prototype, "_provider", void 0), H([j()], $.prototype, "_query", void 0), H([j()], $.prototype, "_results", void 0), H([j()], $.prototype, "_related", void 0), H([j()], $.prototype, "_relatedAllPlants", void 0), H([j()], $.prototype, "_relatedExpanded", void 0), H([j()], $.prototype, "_image", void 0), H([j()], $.prototype, "_imageLoading", void 0), H([j()], $.prototype, "_imageError", void 0), H([j()], $.prototype, "_dialog", void 0), H([j()], $.prototype, "_archivedCount", void 0), H([j()], $.prototype, "_hasCarePhotos", void 0), H([j()], $.prototype, "_readyCount", void 0), H([j()], $.prototype, "_timelineReads", void 0), H([j()], $.prototype, "_rejected", void 0), H([j()], $.prototype, "_snoozeDraft", void 0), H([j()], $.prototype, "_winterDraft", void 0), H([j()], $.prototype, "_winterChanged", void 0), H([j()], $.prototype, "_winterOpen", void 0), H([j()], $.prototype, "_restEditor", void 0), H([j()], $.prototype, "_taskEditor", void 0), H([j()], $.prototype, "_automateTaskId", void 0), H([j()], $.prototype, "_carePending", void 0), H([j()], $.prototype, "_careTaskId", void 0), H([j()], $.prototype, "_wizardStarted", void 0), H([j()], $.prototype, "_waterSources", void 0), H([j()], $.prototype, "_waterError", void 0), H([j()], $.prototype, "_notificationsOpen", void 0), H([j()], $.prototype, "_notifications", void 0), H([j()], $.prototype, "_creationNotice", void 0), H([j()], $.prototype, "_creationPhoto", void 0), H([j()], $.prototype, "_createdPlantId", void 0), H([j()], $.prototype, "_thresholdRole", void 0), H([j()], $.prototype, "_thresholdEdits", void 0), H([j()], $.prototype, "_thresholdBaseline", void 0), H([j()], $.prototype, "_thresholdError", void 0), H([j()], $.prototype, "_targetsChecked", void 0), H([j()], $.prototype, "_pendingThresholdSwitch", void 0), H([j()], $.prototype, "_sourceRole", void 0), H([j()], $.prototype, "_sourceEdits", void 0), H([j()], $.prototype, "_sourceBaseline", void 0), H([j()], $.prototype, "_sourceError", void 0), H([j()], $.prototype, "_sourceUnavailable", void 0), H([j()], $.prototype, "_pendingSourceSwitch", void 0), H([j()], $.prototype, "_sourceMode", void 0), H([j()], $.prototype, "_moistureMode", void 0), H([j()], $.prototype, "_moistureSourceError", void 0), H([j()], $.prototype, "_expanded", void 0), H([j()], $.prototype, "_opened", void 0), H([j()], $.prototype, "_settingsOpen", void 0), H([j()], $.prototype, "_careFilter", void 0), H([j()], $.prototype, "_careFormOpen", void 0), H([j()], $.prototype, "_careLimit", void 0), H([j()], $.prototype, "_careAsk", void 0), H([j()], $.prototype, "_careFlash", void 0), H([j()], $.prototype, "_careSavedId", void 0), H([j()], $.prototype, "_careAnnounce", void 0), H([j()], $.prototype, "_carePicked", void 0), H([j()], $.prototype, "_careRemoved", void 0), H([j()], $.prototype, "_photoStatus", void 0), H([j()], $.prototype, "_photoAlert", void 0), H([j()], $.prototype, "_photoRetry", void 0), H([j()], $.prototype, "_lowDisk", void 0), H([j()], $.prototype, "_photoDrop", void 0), H([j()], $.prototype, "_formRetry", void 0), H([j()], $.prototype, "_viewer", void 0), H([j()], $.prototype, "_notePending", void 0), H([j()], $.prototype, "_preparing", void 0), H([j()], $.prototype, "_sproutEvent", void 0), H([j()], $.prototype, "_staged", void 0), H([j()], $.prototype, "_review", void 0), H([j()], $.prototype, "_cropping", void 0), H([j()], $.prototype, "_cropWaiting", void 0), H([j()], $.prototype, "_allSourceSensors", void 0);
 function y_(e) {
 	let t = e.roles ?? {};
 	return ft.flatMap((e) => {

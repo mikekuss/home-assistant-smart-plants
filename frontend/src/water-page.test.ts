@@ -26,12 +26,14 @@ const text = (node: Element | null | undefined) => node?.textContent?.replace(/\
 beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: NOW }); });
 afterEach(() => { document.body.replaceChildren(); vi.useRealTimers(); vi.restoreAllMocks(); history.replaceState(null, "", "/"); });
 
-interface Setup { plants?: PlantRecord[]; sources?: WaterSource[]; check?: (msg: Record<string, unknown>) => RainCheck; history?: WaterHistory; events?: CareEvent[]; states?: unknown[]; irrigation?: IrrigationCheck; rises?: PlantRise[] }
+interface Setup { plants?: PlantRecord[]; sources?: WaterSource[]; check?: (msg: Record<string, unknown>) => RainCheck; history?: WaterHistory; events?: CareEvent[]; states?: unknown[]; irrigation?: IrrigationCheck; rises?: PlantRise[]; failures?: Record<string, string> }
 async function mount(setup: Setup = {}) {
   const plants = setup.plants ?? [plant("p1", "Tomato", placement("outdoor")), plant("p2", "Aloe", placement("indoor"))];
   let sources = setup.sources ?? [];
   let rises = setup.rises ?? [];
   const h = harness(plants, msg => {
+    const failure = setup.failures?.[msg.type as string];
+    if (failure) throw { code: failure, message: "synthetic" };
     switch (msg.type) {
       case "get_states": return (setup.states ?? STATES).map(item => ({ last_changed: "2026-06-12T10:00:00Z", last_updated: "2026-06-12T10:00:00Z", ...item as object }));
       case "smart_plants/water/sources": return { sources };
@@ -65,6 +67,28 @@ describe("Rain page", () => {
     const { el } = await mount(); const page = await openPage(el);
     expect(location.pathname).toMatch(/\/water$/); expect(text(el.shadowRoot!.querySelector("h1"))).toBe("Rain and irrigation");
     expect(text(page.shadowRoot!.querySelector(".water-page"))).toBe("Rain Shows rain in the care history and doesn't mistake it for watering. Choose a rain sensor");
+  });
+  it("doesn't take a failed read for no rain sensor", async () => {
+    const failures: Record<string, string> = { "smart_plants/water/sources": "integration_not_loaded" };
+    const { el, h } = await mount({ failures, sources: [SOURCE] }); const page = await openPage(el);
+    expect(text(page.shadowRoot!.querySelector("[role=alert]"))).toContain("Rain and irrigation couldn't be loaded: Smart Plants isn't running.");
+    expect(page.shadowRoot!.querySelector(".water-empty")).toBeNull();
+    delete failures["smart_plants/water/sources"];
+    await click(page, "Try again"); await settle(el); await settle(page);
+    expect(page.shadowRoot!.querySelector("[role=alert]")).toBeNull();
+    expect(text(page.shadowRoot!.querySelector(".source"))).toContain("Rain gauge");
+    // What is known stays when a later read fails.
+    failures["smart_plants/water/sources"] = "integration_not_loaded";
+    page.dispatchEvent(new CustomEvent("water-changed", { detail: { message: "" } })); await settle(el); await settle(el); await settle(page);
+    expect(page.shadowRoot!.querySelector("[role=alert]")).not.toBeNull();
+    expect(text(page.shadowRoot!.querySelector(".source"))).toContain("Rain gauge");
+    expect(sent(h, "sources").length).toBeGreaterThan(2);
+  });
+  it.each([["already_set_up", "There is a rain sensor already. Close this window to see it."], ["unsuitable_sensor", "This sensor doesn't measure rain. Choose another one."]])("says why saving failed: %s", async (code, message) => {
+    const { el } = await mount({ failures: { "smart_plants/water/set_rain_sensor": code } }); const page = await openPage(el);
+    await click(page, "Choose a rain sensor"); await settle(page);
+    save(page).click(); await settle(page); await settle(el); await settle(page);
+    expect(text(page.shadowRoot!.querySelector("dialog [role=alert]"))).toBe(message);
   });
   it("previews the only rain sensor and saves it with the plants it counts for", async () => {
     const plants = [plant("p1", "Tomato", placement("outdoor")), plant("p2", "Aloe", placement("indoor")), plant("p3", "Fern", placement("balcony")), plant("p4", "Olive", placement("outdoor", "none"))];

@@ -10,6 +10,8 @@ export const waterStyles = css`
   .pd button.source:hover { background: color-mix(in srgb, var(--sp-text) 4%, transparent); }
   .pd button.source:focus-visible { outline: 2px solid var(--sp-primary); outline-offset: -2px; }
   .source .end { color: var(--sp-text-secondary); }
+  /* The rows of the other cards move closer to their icon at this width. */
+  @container plant (max-width: 700px) { .pd .water-empty { column-gap: 10px; } }
   @container plant (max-width: 480px) {
     .pd .water-empty { grid-template-columns: 40px minmax(0, 1fr); }
     .water-empty .btn { grid-column: 2; justify-self: start; }

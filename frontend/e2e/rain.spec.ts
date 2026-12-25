@@ -39,6 +39,25 @@ test("a rain sensor is chosen with a preview, changed and removed", async ({ pag
   expect(await page.evaluate(() => (window as unknown as HarnessWindow).__smartPlantsHarness.unexpected)).toEqual([]);
 });
 
+test("a failed read of the sources can be tried again", async ({ page }, info) => {
+  await page.goto("/frontend/e2e/harness.html?seed&rain");
+  const failures = (code: string | null) => page.evaluate(value => { (window as unknown as { __smartPlantsHarness: { failures: Record<string, string | null> } }).__smartPlantsHarness.failures["smart_plants/water/sources"] = value; }, code);
+  await failures("unknown_error");
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Rain and irrigation", exact: true }).click();
+  await page.evaluate(() => { (document.querySelector("smart-plants-panel") as unknown as { _refresh(quiet: boolean): Promise<void> })._refresh(false); });
+  const alert = rainPage(page).getByRole("alert");
+  await expect(alert).toContainText("Rain and irrigation couldn't be loaded: Something went wrong.");
+  await expect(rainPage(page).getByRole("button", { name: "Choose a rain sensor" })).toHaveCount(0);
+  await audit(page, info, "rain-load-error");
+  await failures(null);
+  await alert.getByRole("button", { name: "Try again" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(rainPage(page).getByRole("button", { name: "Choose a rain sensor" })).toBeVisible();
+  await expect(alert).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 1, name: "Rain and irrigation" })).toBeFocused();
+});
+
 test("rainy days share a line in the care history, and wet soil can be explained", async ({ page }, info) => {
   await page.goto("/frontend/e2e/harness.html?seed&rain");
   await page.getByRole("button", { name: "Office Aloe", exact: true }).click();

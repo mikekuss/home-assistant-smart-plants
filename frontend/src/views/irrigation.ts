@@ -69,8 +69,8 @@ export class SmartPlantsIrrigation extends LitElement {
   }
   private _edit(changes: Partial<Draft>): void { if (this._draft) this._draft = { ...this._draft, ...changes }; }
   private _friendly(e: unknown): string {
-    const key = e instanceof ApiError ? `api_error.${e.code}` : "";
-    return this.l.t(e instanceof ApiError && e.code === "unsuitable_sensor" ? "irrigation.error_unsuitable" : isMessageKey(key) ? key : "api_error.unknown");
+    const code = e instanceof ApiError ? e.code : ""; const key = `api_error.${code}`;
+    return this.l.t(code === "unsuitable_sensor" ? "irrigation.error_unsuitable" : code === "already_used" ? "irrigation.error_already_used" : isMessageKey(key) ? key : "api_error.unknown");
   }
   private get _irrigations(): WaterSource[] {
     return this.sources.filter(source => source.kind === "irrigation").sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""));

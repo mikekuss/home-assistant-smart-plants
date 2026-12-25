@@ -405,6 +405,7 @@ export class SmartPlantsPanel extends LitElement {
   @state() private _wizardStarted = false;
   // Where rain is measured; null until it is read.
   @state() private _waterSources: WaterSource[] | null = null;
+  @state() private _waterError = "";
   @state() private _notificationsOpen = false;
   // Where focus goes when the Notifications dialog closes; the ⋮ menu otherwise.
   private _notificationsReturn: HTMLElement | null = null;
@@ -927,10 +928,15 @@ export class SmartPlantsPanel extends LitElement {
     finally { if (request === this._request) this._loading = false; }
   }
   private async _loadWaterSources(request: number): Promise<void> {
-    let sources: WaterSource[] = [];
-    // Without an answer the panel is as without a rain sensor.
-    try { if (this.hass) sources = await api.waterSources(this.hass); } catch { /* read again with the next refresh */ }
-    if (request === this._request) this._waterSources = sources;
+    if (!this.hass) return;
+    // A failed read keeps what is known. It must not look like no rain sensor.
+    try { const sources = await api.waterSources(this.hass); if (request === this._request) { this._waterSources = sources; this._waterError = ""; } }
+    catch (e) { if (request === this._request) this._waterError = this._friendly(e); }
+  }
+  private _retryWaterSources(button: HTMLElement): void {
+    const context = this._context;
+    this._waterError = "";
+    void this._loadWaterSources(this._request).then(() => this._refocus(button, context));
   }
   private _friendly(e: unknown): string {
     const key = e instanceof ApiError ? `api_error.${e.code}` : "";
@@ -4477,8 +4483,8 @@ export class SmartPlantsPanel extends LitElement {
       ${this._view.kind === "detail" ? this._renderDetail(this._view.plantId) : nothing}
       ${this._view.kind === "notifications" ? html`<smart-plants-notifications-page .hass=${this.hass} .l=${l} .plants=${this._plants} .devices=${this._devices} .states=${this._states} .found=${this._notifications}
         @notifications-add=${(e: CustomEvent<{ trigger: HTMLElement }>) => this._openNotifications(e.detail.trigger)}></smart-plants-notifications-page>` : nothing}
-      ${this._view.kind === "water" ? html`<smart-plants-water-page .hass=${this.hass} .l=${l} .plants=${this._plants} .entities=${this._entities} .states=${this._states} .today=${this._today()} .timeZone=${this._timeZone()} .sources=${this._waterSources}
-        @water-changed=${(e: CustomEvent<WaterChange>) => this._waterChanged(e.detail)}></smart-plants-water-page>` : nothing}
+      ${this._view.kind === "water" ? html`<smart-plants-water-page .hass=${this.hass} .l=${l} .plants=${this._plants} .entities=${this._entities} .states=${this._states} .today=${this._today()} .timeZone=${this._timeZone()} .sources=${this._waterSources} .loadError=${this._waterError}
+        @water-retry=${(e: CustomEvent<{ button: HTMLElement }>) => this._retryWaterSources(e.detail.button)} @water-changed=${(e: CustomEvent<WaterChange>) => this._waterChanged(e.detail)}></smart-plants-water-page>` : nothing}
       ${this._view.kind === "timeline" && !(this._loading && !this._plants.length) || this._view.kind !== "timeline" && this._timelineKept ? html`<smart-plants-timeline ?hidden=${this._view.kind !== "timeline"} .hass=${this.hass} .l=${l} .plants=${this._plants} .photoMeta=${this._photoMeta} .archivedCount=${this._archivedCount} .refresh=${this._readyCount + this._timelineReads}
         @timeline-open-plant=${(e: CustomEvent<TimelineOpenDetail>) => this._openFromTimeline(e.detail)}></smart-plants-timeline>` : nothing}
       ${this._view.kind === "archive" ? html`<smart-plants-archive .hass=${this.hass} .l=${l} .plantId=${this._view.plantId} .archivedCount=${this._archivedCount}

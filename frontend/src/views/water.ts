@@ -64,8 +64,9 @@ export class SmartPlantsWaterPage extends LitElement {
   @property({ attribute: false }) public states: Record<string, HAState> = {};
   @property({ attribute: false }) public today = "";
   @property({ attribute: false }) public timeZone: string | undefined;
-  // Null until they are read.
+  // Null until they are read. `loadError` says why they can't be, or not again.
   @property({ attribute: false }) public sources: WaterSource[] | null = null;
+  @property({ attribute: false }) public loadError = "";
   @state() private _draft: Draft | null = null;
   // Wet soil of the last days nobody can explain.
   @state() private _rises: PlantRise[] = [];
@@ -124,8 +125,8 @@ export class SmartPlantsWaterPage extends LitElement {
   }
   private _edit(changes: Partial<Draft>): void { if (this._draft) this._draft = { ...this._draft, ...changes }; }
   private _friendly(e: unknown): string {
-    const key = e instanceof ApiError ? `api_error.${e.code}` : "";
-    return this.l.t(e instanceof ApiError && e.code === "unsuitable_sensor" ? "rainfall.error_unsuitable" : isMessageKey(key) ? key : "api_error.unknown");
+    const code = e instanceof ApiError ? e.code : ""; const key = `api_error.${code}`;
+    return this.l.t(code === "unsuitable_sensor" ? "rainfall.error_unsuitable" : code === "already_set_up" ? "rainfall.error_already_set_up" : isMessageKey(key) ? key : "api_error.unknown");
   }
   private _candidates(source: WaterSource | null): HAState[] {
     const taken = new Set([...plantSensorIds(this.plants), ...ownEntityIds(this.entities)]);
@@ -195,10 +196,14 @@ export class SmartPlantsWaterPage extends LitElement {
   }
   protected render() {
     const l = this.l;
+    // Without an answer nobody knows whether there is a rain sensor.
+    const failed = this.loadError ? html`<div class="error load-error" role="alert"><span>${l.t("rainfall.load_failed", { error: this.loadError })}</span>
+      <button type="button" class="btn text sm" @click=${(e: Event) => this.dispatchEvent(new CustomEvent("water-retry", { detail: { button: e.currentTarget as HTMLElement } }))}>${l.t("history.retry")}</button></div>` : nothing;
+    if (this.loadError && !this.sources?.length) return failed;
     if (!this.sources) return html`<p class="muted" role="status">${l.t("rainfall.loading")}</p>`;
     const source = this.sources.find(item => item.kind === "rain") ?? null;
     const status = source ? this._sourceStatus(source) : null;
-    return html`<div class="pd water-page"><section class="sp-card" aria-labelledby="rain-heading"><div class="card-h"><h2 id="rain-heading" tabindex="-1">${l.t("rainfall.title")}</h2></div>
+    return html`${failed}<div class="pd water-page"><section class="sp-card" aria-labelledby="rain-heading"><div class="card-h"><h2 id="rain-heading" tabindex="-1">${l.t("rainfall.title")}</h2></div>
       ${source && status ? html`<button type="button" class="li source" aria-haspopup="dialog" @click=${() => this._open(source)}>
           <span class=${status.warn ? "ic tone-water" : "ic tonal"} aria-hidden="true"><ha-icon .icon=${status.warn ? "mdi:alert-circle-outline" : "mdi:weather-rainy"}></ha-icon></span>
           <span class="li-main"><span class="li-title">${this._name(source.entity_id)}</span><span class="li-sub">${status.text}</span></span>
