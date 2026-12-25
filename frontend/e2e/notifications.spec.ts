@@ -65,7 +65,7 @@ test("adds a menu item and a bell to the overview and opens the editor with a pr
   await page.getByRole("button", { name: "Menu", exact: true }).click();
   // The seed has two active plants, so Snooze all plants… shows as well.
   await expect(page.getByRole("menuitem")).toHaveCount(7);
-  for (const item of ["Add plant", "Notifications", "Care timeline", "Rain", "Snooze all plants…", "Integration options", "Documentation"]) await expect(menuItem(page, item)).toBeVisible();
+  for (const item of ["Add plant", "Notifications", "Care timeline", "Rain and irrigation", "Snooze all plants…", "Integration options", "Documentation"]) await expect(menuItem(page, item)).toBeVisible();
   await expect(menuItem(page, "Notifications")).toHaveAccessibleName("Notifications 1");
   // The item and its number stay on one line.
   const count = page.locator("smart-plants-panel .menu-count");

@@ -1,11 +1,12 @@
-// The Rain page: which sensor measures the rain, and which plants it reaches.
-// The dialog shows how Smart Plants reads a sensor before it is saved. It asks
+// The Rain and irrigation page: which sensor measures the rain and which
+// plants it reaches, the irrigations, and wet soil nobody can explain. The rain
+// dialog shows how Smart Plants reads a sensor before it is saved. It asks
 // what the sensor shows only when its past values don't tell.
 import { LitElement, css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import type { PropertyValues } from "lit";
 import { api, ApiError } from "../api.js";
-import { localDate, shortDate } from "../care-plan.js";
+import { localDate } from "../care-plan.js";
 import { switchStyles, themeFallbacks } from "../components/shared-styles.js";
 import { isDefined } from "../ha-elements.js";
 import { isMessageKey } from "../localize.js";
@@ -14,11 +15,14 @@ import { closeModal, modalClosed, noteModalFocus, openModal } from "../modal.js"
 import { ownEntityIds, rainExposure, rainReach, asksForRain } from "../model.js";
 import { styles } from "../styles.js";
 import type { HAEntity, HAState, HomeAssistantLike, PlantRecord } from "../types.js";
-import { amountText, amountValue, isRainSensor, plantSensorIds, previewWeek, reachesPlant } from "../water-model.js";
-import type { RainCheck, WaterSource } from "../water-model.js";
+import { amountText, amountValue, dayWord, isRainSensor, plantSensorIds, previewWeek, reachesPlant } from "../water-model.js";
+import type { PlantRise, RainCheck, WaterAnswer, WaterSource } from "../water-model.js";
 import { localTime } from "../watering-rest.js";
 import { carePlanStyles } from "./care-plan.js";
+import "./irrigation.js";
 import { plantStyles } from "./plant.js";
+import { unclearRow, waterHistoryStyles } from "./water-history.js";
+import { trapWaterFocus, waterStyles } from "./water-styles.js";
 
 const BAR_HEIGHT = 40;
 
@@ -39,25 +43,10 @@ interface Draft {
 }
 
 export class SmartPlantsWaterPage extends LitElement {
-  static styles = [themeFallbacks, styles, plantStyles, carePlanStyles, switchStyles, css`
-    :host { display: block; }
-    .water-page { max-width: 760px; padding-bottom: 0; }
-    .pd .water-empty { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 16px; }
-    .water-empty p { font-size: 14px; color: var(--sp-text-secondary); }
-    .pd button.source { width: 100%; margin: 0; padding: 12px 16px; border: 0; border-radius: inherit; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
-    .pd button.source:hover { background: color-mix(in srgb, var(--sp-text) 4%, transparent); }
-    .pd button.source:focus-visible { outline: 2px solid var(--sp-primary); outline-offset: -2px; }
-    .source .end { color: var(--sp-text-secondary); }
-    @container plant (max-width: 480px) {
-      .pd .water-empty { grid-template-columns: 40px minmax(0, 1fr); }
-      .water-empty .btn { grid-column: 2; justify-self: start; }
-    }
-
-    dialog.water-dialog { width: min(480px, calc(100vw - 32px)); }
-    .water-dialog .dialog-body { gap: 16px; }
-    .water-dialog p { margin: 0; }
-    .water-dialog h3 { margin: 0 0 8px; font-size: 14px; font-weight: 500; line-height: 1.4; }
-    .water-dialog fieldset .check { margin: 8px 0 0; }
+  static styles = [themeFallbacks, styles, plantStyles, carePlanStyles, switchStyles, waterStyles, waterHistoryStyles, css`
+    /* In line with the rows of the other cards. */
+    .pd .li.water-unclear { padding-inline: 16px; }
+    .pd .unclear-lead { padding-bottom: 4px; font-size: 14px; color: var(--sp-text-secondary); }
     .week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); margin: 0; padding: 12px 8px 8px; list-style: none; border-radius: 12px; background: color-mix(in srgb, var(--sp-text) 5%, transparent); font-size: 12px; line-height: 16px; text-align: center; }
     .week li { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; min-height: 84px; margin: 0; color: color-mix(in srgb, var(--sp-text-secondary) 75%, var(--sp-text)); }
     .week .amount { font-weight: 500; color: var(--sp-text); font-variant-numeric: tabular-nums; }
@@ -67,17 +56,6 @@ export class SmartPlantsWaterPage extends LitElement {
     .week .today { font-weight: 500; color: var(--sp-text); }
     .week .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
     .week + p { margin-top: 8px; }
-    .reached { margin: 0; padding: 0; list-style: none; border: 1px solid var(--divider-color, #e0e0e0); border-radius: 12px; }
-    .reached li { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; min-height: 52px; margin: 0; padding: 6px 12px 6px 14px; }
-    .reached li + li { border-top: 1px solid var(--divider-color, #e0e0e0); }
-    .reached label { flex: 1; min-width: 0; font-size: 15px; overflow-wrap: anywhere; }
-    .reached li.asks { flex-wrap: wrap; }
-    .reached .asks > span { flex: 1 1 120px; min-width: 0; }
-    .reached .asks b { display: block; font-size: 15px; font-weight: 400; }
-    .water-dialog .reached .seg { flex: none; border: 1px solid var(--divider-color, #bdbdbd); border-radius: 8px; overflow: hidden; }
-    .water-dialog .reached .seg button { flex: none; min-height: 40px; padding: 4px 12px; border: 0; border-radius: 0; background: transparent; font-size: 13px; color: var(--sp-text-secondary); }
-    .water-dialog .reached .seg button + button { border-inline-start: 1px solid var(--divider-color, #bdbdbd); }
-    .water-dialog .reached .seg button:focus-visible { outline: 2px solid var(--sp-primary); outline-offset: -2px; }
   `];
   @property({ attribute: false }) public hass?: HomeAssistantLike;
   @property({ attribute: false }) public l!: Localizer;
@@ -89,8 +67,37 @@ export class SmartPlantsWaterPage extends LitElement {
   // Null until they are read.
   @property({ attribute: false }) public sources: WaterSource[] | null = null;
   @state() private _draft: Draft | null = null;
+  // Wet soil of the last days nobody can explain.
+  @state() private _rises: PlantRise[] = [];
+  @state() private _answering = false;
+  @state() private _error = "";
   private _request = 0;
 
+  protected willUpdate(changed: PropertyValues): void {
+    // Read again with the sources, so also after a change and a reconnect.
+    if (changed.has("sources") && this.sources) void this._readRises();
+  }
+  private async _readRises(): Promise<void> {
+    const hass = this.hass; if (!hass) return;
+    const known = new Set(this.plants.map(plant => plant.id));
+    try { this._rises = this.sources?.length || this._rises.length ? (await api.unclearRises(hass)).filter(rise => known.has(rise.plant_id)) : []; }
+    catch { /* The list is an extra; it is read again with the next change. */ }
+  }
+  private async _answer(rise: PlantRise, answer: WaterAnswer | null): Promise<void> {
+    const hass = this.hass; if (!hass || this._answering) return;
+    const pressed = this.shadowRoot?.querySelector(".water-unclear :focus");
+    this._answering = true; this._error = "";
+    try {
+      await api.answerWater(hass, rise.plant_id, rise.id, answer);
+      this.dispatchEvent(new CustomEvent("water-changed", { detail: answer ? { message: this.l.t(`rainfall.answered_${answer}`), rise, undo: () => void this._answer(rise, null) } : { message: "" } }));
+    } catch (e) {
+      // A rise that is gone was answered elsewhere.
+      if (!(e instanceof ApiError && e.code === "not_found")) this._error = this._friendly(e);
+    } finally { this._answering = false; }
+    await this._readRises(); await this.updateComplete;
+    // The buttons of the answered question are gone.
+    if (pressed && !pressed.isConnected) (this.shadowRoot?.querySelector<HTMLElement>("#unclear-heading") ?? this.shadowRoot?.querySelector<HTMLElement>("#rain-heading"))?.focus({ preventScroll: true });
+  }
   protected updated(changed: PropertyValues): void {
     if (changed.has("_draft") && this._draft && !changed.get("_draft")) {
       openModal(this.shadowRoot?.querySelector("dialog"));
@@ -177,11 +184,7 @@ export class SmartPlantsWaterPage extends LitElement {
     this.dispatchEvent(new CustomEvent("water-changed", { detail: { message } }));
   }
 
-  private _dayText(date: string): string {
-    const l = this.l;
-    const days = Math.round((Date.parse(date) - Date.parse(this.today)) / 86_400_000);
-    return days === 0 || days === -1 ? new Intl.RelativeTimeFormat(l.language, { numeric: "auto" }).format(days, "day") : shortDate(l, date, this.today);
-  }
+  private _dayText(date: string): string { return dayWord(this.l, date, this.today); }
   private _sourceStatus(source: WaterSource): { warn: boolean; text: string } {
     const l = this.l;
     if (source.missing) return { warn: true, text: l.t("rainfall.missing") };
@@ -195,20 +198,26 @@ export class SmartPlantsWaterPage extends LitElement {
     if (!this.sources) return html`<p class="muted" role="status">${l.t("rainfall.loading")}</p>`;
     const source = this.sources.find(item => item.kind === "rain") ?? null;
     const status = source ? this._sourceStatus(source) : null;
-    return html`<div class="pd water-page"><section class="sp-card" aria-label=${l.t("rainfall.sensor")}>
+    return html`<div class="pd water-page"><section class="sp-card" aria-labelledby="rain-heading"><div class="card-h"><h2 id="rain-heading" tabindex="-1">${l.t("rainfall.title")}</h2></div>
       ${source && status ? html`<button type="button" class="li source" aria-haspopup="dialog" @click=${() => this._open(source)}>
           <span class=${status.warn ? "ic tone-water" : "ic tonal"} aria-hidden="true"><ha-icon .icon=${status.warn ? "mdi:alert-circle-outline" : "mdi:weather-rainy"}></ha-icon></span>
           <span class="li-main"><span class="li-title">${this._name(source.entity_id)}</span><span class="li-sub">${status.text}</span></span>
           <ha-icon class="end" aria-hidden="true" icon="mdi:chevron-right"></ha-icon></button>`
         : html`<div class="water-empty"><span class="ic tonal" aria-hidden="true"><ha-icon icon="mdi:weather-rainy"></ha-icon></span><p>${l.t("rainfall.empty")}</p>
           <button type="button" class="btn tonal" aria-haspopup="dialog" @click=${() => this._open(null)}>${l.t("rainfall.choose")}</button></div>`}
-    </section></div>${this._draft ? this._renderDialog(this._draft) : nothing}`;
+    </section>
+    <smart-plants-irrigation .hass=${this.hass} .l=${l} .plants=${this.plants} .entities=${this.entities} .states=${this.states} .today=${this.today} .timeZone=${this.timeZone} .sources=${this.sources}
+      @water-changed=${(e: CustomEvent<unknown>) => this.dispatchEvent(new CustomEvent("water-changed", { detail: e.detail }))}></smart-plants-irrigation>
+    ${this._rises.length ? html`<section class="sp-card" aria-labelledby="unclear-heading"><div class="card-h"><h2 id="unclear-heading" tabindex="-1">${l.t("irrigation.unclear_heading")}</h2></div>
+      <p class="card-b unclear-lead">${l.t("irrigation.unclear_lead")}</p>
+      ${this._error ? html`<p class="card-b error-text" role="alert">${this._error}</p>` : nothing}
+      <ul class="list">${this._rises.map(rise => unclearRow({ l, timeZone: this.timeZone, busy: this._answering, causes: rise.causes, onAnswer: (_id, answer) => void this._answer(rise, answer), plantName: this.plants.find(plant => plant.id === rise.plant_id)?.name ?? "" }, rise.id, rise))}</ul></section>` : nothing}</div>${this._draft ? this._renderDialog(this._draft) : nothing}`;
   }
 
   private _renderDialog(draft: Draft) {
     const l = this.l; const check = draft.check;
     const cancel = () => { if (!this._draft?.busy) this._close(); };
-    return html`<dialog class="care-dialog water-dialog" aria-labelledby="water-title" @cancel=${(e: Event) => { e.preventDefault(); cancel(); }} @focusin=${noteModalFocus} @close=${(e: Event) => modalClosed(e, cancel)} @keydown=${(e: KeyboardEvent) => this._trapFocus(e)}>
+    return html`<dialog class="care-dialog water-dialog" aria-labelledby="water-title" @cancel=${(e: Event) => { e.preventDefault(); cancel(); }} @focusin=${noteModalFocus} @close=${(e: Event) => modalClosed(e, cancel)} @keydown=${(e: KeyboardEvent) => trapWaterFocus(e, this.shadowRoot)}>
       <h2 id="water-title" tabindex="-1">${l.t("rainfall.title")}</h2>
       <div class="dialog-body">
         ${draft.source?.missing && !draft.entityId ? html`<p>${l.t("rainfall.missing")}.</p>` : nothing}
@@ -268,13 +277,6 @@ export class SmartPlantsWaterPage extends LitElement {
           @click=${() => this._edit({ reach: { ...draft.reach, [plant.id]: answer } })}>${l.t(`rain.${answer}`)}</button>`)}</div></li>`)}
       ${open.map(plant => html`<li><label for=${`rain-${plant.id}`}>${plant.name}</label><input id=${`rain-${plant.id}`} class="switch" type="checkbox" role="switch" ?disabled=${draft.busy} .checked=${!draft.excluded.has(plant.id)}
         @change=${(e: Event) => { const next = new Set(draft.excluded); if ((e.target as HTMLInputElement).checked) next.delete(plant.id); else next.add(plant.id); this._edit({ excluded: next }); }}></li>`)}</ul></div>`;
-  }
-  private _trapFocus(e: KeyboardEvent): void {
-    if (e.key !== "Tab") return;
-    const nodes = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>("button:not([disabled]),input:not([disabled]),select:not([disabled]),ha-entity-picker")];
-    const first = nodes[0]; const last = nodes.at(-1); const active = this.shadowRoot?.activeElement;
-    if (e.shiftKey && (active === first || active?.matches("#water-title"))) { e.preventDefault(); last?.focus(); }
-    else if (!e.shiftKey && active === last) { e.preventDefault(); first?.focus(); }
   }
 }
 if (!customElements.get("smart-plants-water-page")) customElements.define("smart-plants-water-page", SmartPlantsWaterPage);

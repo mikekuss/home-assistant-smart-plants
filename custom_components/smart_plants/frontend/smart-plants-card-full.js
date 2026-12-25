@@ -268,34 +268,34 @@ C.elementStyles = [], C.shadowRootOptions = { mode: "open" }, C[y("elementProper
 * Copyright 2017 Google LLC
 * SPDX-License-Identifier: BSD-3-Clause
 */
-var w = globalThis, T = (e) => e, E = w.trustedTypes, te = E ? E.createPolicy("lit-html", { createHTML: (e) => e }) : void 0, ne = "$lit$", D = `lit$${Math.random().toFixed(9).slice(2)}$`, re = "?" + D, ie = `<${re}>`, O = document, k = () => O.createComment(""), A = (e) => e === null || typeof e != "object" && typeof e != "function", ae = Array.isArray, oe = (e) => ae(e) || typeof e?.[Symbol.iterator] == "function", se = "[ 	\n\f\r]", j = /<(?:(!--|\/[^a-zA-Z])|(\/?[a-zA-Z][^>\s]*)|(\/?$))/g, ce = /-->/g, le = />/g, M = RegExp(`>|${se}(?:([^\\s"'>=/]+)(${se}*=${se}*(?:[^ \t\n\f\r"'\`<>=]|("|')|))|$)`, "g"), ue = /'/g, de = /"/g, fe = /^(?:script|style|textarea|title)$/i, N = ((e) => (t, ...n) => ({
+var w = globalThis, T = (e) => e, E = w.trustedTypes, te = E ? E.createPolicy("lit-html", { createHTML: (e) => e }) : void 0, ne = "$lit$", D = `lit$${Math.random().toFixed(9).slice(2)}$`, re = "?" + D, ie = `<${re}>`, O = document, k = () => O.createComment(""), A = (e) => e === null || typeof e != "object" && typeof e != "function", ae = Array.isArray, oe = (e) => ae(e) || typeof e?.[Symbol.iterator] == "function", se = "[ 	\n\f\r]", ce = /<(?:(!--|\/[^a-zA-Z])|(\/?[a-zA-Z][^>\s]*)|(\/?$))/g, le = /-->/g, ue = />/g, j = RegExp(`>|${se}(?:([^\\s"'>=/]+)(${se}*=${se}*(?:[^ \t\n\f\r"'\`<>=]|("|')|))|$)`, "g"), de = /'/g, fe = /"/g, pe = /^(?:script|style|textarea|title)$/i, M = ((e) => (t, ...n) => ({
 	_$litType$: e,
 	strings: t,
 	values: n
-}))(1), P = Symbol.for("lit-noChange"), F = Symbol.for("lit-nothing"), pe = /* @__PURE__ */ new WeakMap(), I = O.createTreeWalker(O, 129);
-function me(e, t) {
+}))(1), N = Symbol.for("lit-noChange"), P = Symbol.for("lit-nothing"), me = /* @__PURE__ */ new WeakMap(), F = O.createTreeWalker(O, 129);
+function he(e, t) {
 	if (!ae(e) || !e.hasOwnProperty("raw")) throw Error("invalid template strings array");
 	return te === void 0 ? t : te.createHTML(t);
 }
-var he = (e, t) => {
-	let n = e.length - 1, r = [], i, a = t === 2 ? "<svg>" : t === 3 ? "<math>" : "", o = j;
+var ge = (e, t) => {
+	let n = e.length - 1, r = [], i, a = t === 2 ? "<svg>" : t === 3 ? "<math>" : "", o = ce;
 	for (let t = 0; t < n; t++) {
 		let n = e[t], s, c, l = -1, u = 0;
-		for (; u < n.length && (o.lastIndex = u, c = o.exec(n), c !== null);) u = o.lastIndex, o === j ? c[1] === "!--" ? o = ce : c[1] === void 0 ? c[2] === void 0 ? c[3] !== void 0 && (o = M) : (fe.test(c[2]) && (i = RegExp("</" + c[2], "g")), o = M) : o = le : o === M ? c[0] === ">" ? (o = i ?? j, l = -1) : c[1] === void 0 ? l = -2 : (l = o.lastIndex - c[2].length, s = c[1], o = c[3] === void 0 ? M : c[3] === "\"" ? de : ue) : o === de || o === ue ? o = M : o === ce || o === le ? o = j : (o = M, i = void 0);
-		let d = o === M && e[t + 1].startsWith("/>") ? " " : "";
-		a += o === j ? n + ie : l >= 0 ? (r.push(s), n.slice(0, l) + ne + n.slice(l) + D + d) : n + D + (l === -2 ? t : d);
+		for (; u < n.length && (o.lastIndex = u, c = o.exec(n), c !== null);) u = o.lastIndex, o === ce ? c[1] === "!--" ? o = le : c[1] === void 0 ? c[2] === void 0 ? c[3] !== void 0 && (o = j) : (pe.test(c[2]) && (i = RegExp("</" + c[2], "g")), o = j) : o = ue : o === j ? c[0] === ">" ? (o = i ?? ce, l = -1) : c[1] === void 0 ? l = -2 : (l = o.lastIndex - c[2].length, s = c[1], o = c[3] === void 0 ? j : c[3] === "\"" ? fe : de) : o === fe || o === de ? o = j : o === le || o === ue ? o = ce : (o = j, i = void 0);
+		let d = o === j && e[t + 1].startsWith("/>") ? " " : "";
+		a += o === ce ? n + ie : l >= 0 ? (r.push(s), n.slice(0, l) + ne + n.slice(l) + D + d) : n + D + (l === -2 ? t : d);
 	}
-	return [me(e, a + (e[n] || "<?>") + (t === 2 ? "</svg>" : t === 3 ? "</math>" : "")), r];
-}, ge = class e {
+	return [he(e, a + (e[n] || "<?>") + (t === 2 ? "</svg>" : t === 3 ? "</math>" : "")), r];
+}, _e = class e {
 	constructor({ strings: t, _$litType$: n }, r) {
 		let i;
 		this.parts = [];
-		let a = 0, o = 0, s = t.length - 1, c = this.parts, [l, u] = he(t, n);
-		if (this.el = e.createElement(l, r), I.currentNode = this.el.content, n === 2 || n === 3) {
+		let a = 0, o = 0, s = t.length - 1, c = this.parts, [l, u] = ge(t, n);
+		if (this.el = e.createElement(l, r), F.currentNode = this.el.content, n === 2 || n === 3) {
 			let e = this.el.content.firstChild;
 			e.replaceWith(...e.childNodes);
 		}
-		for (; (i = I.nextNode()) !== null && c.length < s;) {
+		for (; (i = F.nextNode()) !== null && c.length < s;) {
 			if (i.nodeType === 1) {
 				if (i.hasAttributes()) for (let e of i.getAttributeNames()) if (e.endsWith(ne)) {
 					let t = u[o++], n = i.getAttribute(e).split(D), r = /([.?@])?(.*)/.exec(t);
@@ -304,17 +304,17 @@ var he = (e, t) => {
 						index: a,
 						name: r[2],
 						strings: n,
-						ctor: r[1] === "." ? be : r[1] === "?" ? xe : r[1] === "@" ? Se : ye
+						ctor: r[1] === "." ? xe : r[1] === "?" ? Se : r[1] === "@" ? Ce : be
 					}), i.removeAttribute(e);
 				} else e.startsWith(D) && (c.push({
 					type: 6,
 					index: a
 				}), i.removeAttribute(e));
-				if (fe.test(i.tagName)) {
+				if (pe.test(i.tagName)) {
 					let e = i.textContent.split(D), t = e.length - 1;
 					if (t > 0) {
 						i.textContent = E ? E.emptyScript : "";
-						for (let n = 0; n < t; n++) i.append(e[n], k()), I.nextNode(), c.push({
+						for (let n = 0; n < t; n++) i.append(e[n], k()), F.nextNode(), c.push({
 							type: 2,
 							index: ++a
 						});
@@ -342,12 +342,12 @@ var he = (e, t) => {
 		return n.innerHTML = e, n;
 	}
 };
-function L(e, t, n = e, r) {
-	if (t === P) return t;
+function I(e, t, n = e, r) {
+	if (t === N) return t;
 	let i = r === void 0 ? n._$Cl : n._$Co?.[r], a = A(t) ? void 0 : t._$litDirective$;
-	return i?.constructor !== a && (i?._$AO?.(!1), a === void 0 ? i = void 0 : (i = new a(e), i._$AT(e, n, r)), r === void 0 ? n._$Cl = i : (n._$Co ?? (n._$Co = []))[r] = i), i !== void 0 && (t = L(e, i._$AS(e, t.values), i, r)), t;
+	return i?.constructor !== a && (i?._$AO?.(!1), a === void 0 ? i = void 0 : (i = new a(e), i._$AT(e, n, r)), r === void 0 ? n._$Cl = i : (n._$Co ?? (n._$Co = []))[r] = i), i !== void 0 && (t = I(e, i._$AS(e, t.values), i, r)), t;
 }
-var _e = class {
+var ve = class {
 	constructor(e, t) {
 		this._$AV = [], this._$AN = void 0, this._$AD = e, this._$AM = t;
 	}
@@ -359,27 +359,27 @@ var _e = class {
 	}
 	u(e) {
 		let { el: { content: t }, parts: n } = this._$AD, r = (e?.creationScope ?? O).importNode(t, !0);
-		I.currentNode = r;
-		let i = I.nextNode(), a = 0, o = 0, s = n[0];
+		F.currentNode = r;
+		let i = F.nextNode(), a = 0, o = 0, s = n[0];
 		for (; s !== void 0;) {
 			if (a === s.index) {
 				let t;
-				s.type === 2 ? t = new ve(i, i.nextSibling, this, e) : s.type === 1 ? t = new s.ctor(i, s.name, s.strings, this, e) : s.type === 6 && (t = new Ce(i, this, e)), this._$AV.push(t), s = n[++o];
+				s.type === 2 ? t = new ye(i, i.nextSibling, this, e) : s.type === 1 ? t = new s.ctor(i, s.name, s.strings, this, e) : s.type === 6 && (t = new we(i, this, e)), this._$AV.push(t), s = n[++o];
 			}
-			a !== s?.index && (i = I.nextNode(), a++);
+			a !== s?.index && (i = F.nextNode(), a++);
 		}
-		return I.currentNode = O, r;
+		return F.currentNode = O, r;
 	}
 	p(e) {
 		let t = 0;
 		for (let n of this._$AV) n !== void 0 && (n.strings === void 0 ? n._$AI(e[t]) : (n._$AI(e, n, t), t += n.strings.length - 2)), t++;
 	}
-}, ve = class e {
+}, ye = class e {
 	get _$AU() {
 		return this._$AM?._$AU ?? this._$Cv;
 	}
 	constructor(e, t, n, r) {
-		this.type = 2, this._$AH = F, this._$AN = void 0, this._$AA = e, this._$AB = t, this._$AM = n, this.options = r, this._$Cv = r?.isConnected ?? !0;
+		this.type = 2, this._$AH = P, this._$AN = void 0, this._$AA = e, this._$AB = t, this._$AM = n, this.options = r, this._$Cv = r?.isConnected ?? !0;
 	}
 	get parentNode() {
 		let e = this._$AA.parentNode, t = this._$AM;
@@ -392,7 +392,7 @@ var _e = class {
 		return this._$AB;
 	}
 	_$AI(e, t = this) {
-		e = L(this, e, t), A(e) ? e === F || e == null || e === "" ? (this._$AH !== F && this._$AR(), this._$AH = F) : e !== this._$AH && e !== P && this._(e) : e._$litType$ === void 0 ? e.nodeType === void 0 ? oe(e) ? this.k(e) : this._(e) : this.T(e) : this.$(e);
+		e = I(this, e, t), A(e) ? e === P || e == null || e === "" ? (this._$AH !== P && this._$AR(), this._$AH = P) : e !== this._$AH && e !== N && this._(e) : e._$litType$ === void 0 ? e.nodeType === void 0 ? oe(e) ? this.k(e) : this._(e) : this.T(e) : this.$(e);
 	}
 	O(e) {
 		return this._$AA.parentNode.insertBefore(e, this._$AB);
@@ -401,19 +401,19 @@ var _e = class {
 		this._$AH !== e && (this._$AR(), this._$AH = this.O(e));
 	}
 	_(e) {
-		this._$AH !== F && A(this._$AH) ? this._$AA.nextSibling.data = e : this.T(O.createTextNode(e)), this._$AH = e;
+		this._$AH !== P && A(this._$AH) ? this._$AA.nextSibling.data = e : this.T(O.createTextNode(e)), this._$AH = e;
 	}
 	$(e) {
-		let { values: t, _$litType$: n } = e, r = typeof n == "number" ? this._$AC(e) : (n.el === void 0 && (n.el = ge.createElement(me(n.h, n.h[0]), this.options)), n);
+		let { values: t, _$litType$: n } = e, r = typeof n == "number" ? this._$AC(e) : (n.el === void 0 && (n.el = _e.createElement(he(n.h, n.h[0]), this.options)), n);
 		if (this._$AH?._$AD === r) this._$AH.p(t);
 		else {
-			let e = new _e(r, this), n = e.u(this.options);
+			let e = new ve(r, this), n = e.u(this.options);
 			e.p(t), this.T(n), this._$AH = e;
 		}
 	}
 	_$AC(e) {
-		let t = pe.get(e.strings);
-		return t === void 0 && pe.set(e.strings, t = new ge(e)), t;
+		let t = me.get(e.strings);
+		return t === void 0 && me.set(e.strings, t = new _e(e)), t;
 	}
 	k(t) {
 		ae(this._$AH) || (this._$AH = [], this._$AR());
@@ -430,7 +430,7 @@ var _e = class {
 	setConnected(e) {
 		this._$AM === void 0 && (this._$Cv = e, this._$AP?.(e));
 	}
-}, ye = class {
+}, be = class {
 	get tagName() {
 		return this.element.tagName;
 	}
@@ -438,47 +438,47 @@ var _e = class {
 		return this._$AM._$AU;
 	}
 	constructor(e, t, n, r, i) {
-		this.type = 1, this._$AH = F, this._$AN = void 0, this.element = e, this.name = t, this._$AM = r, this.options = i, n.length > 2 || n[0] !== "" || n[1] !== "" ? (this._$AH = Array(n.length - 1).fill(/* @__PURE__ */ new String()), this.strings = n) : this._$AH = F;
+		this.type = 1, this._$AH = P, this._$AN = void 0, this.element = e, this.name = t, this._$AM = r, this.options = i, n.length > 2 || n[0] !== "" || n[1] !== "" ? (this._$AH = Array(n.length - 1).fill(/* @__PURE__ */ new String()), this.strings = n) : this._$AH = P;
 	}
 	_$AI(e, t = this, n, r) {
 		let i = this.strings, a = !1;
-		if (i === void 0) e = L(this, e, t, 0), a = !A(e) || e !== this._$AH && e !== P, a && (this._$AH = e);
+		if (i === void 0) e = I(this, e, t, 0), a = !A(e) || e !== this._$AH && e !== N, a && (this._$AH = e);
 		else {
 			let r = e, o, s;
-			for (e = i[0], o = 0; o < i.length - 1; o++) s = L(this, r[n + o], t, o), s === P && (s = this._$AH[o]), a || (a = !A(s) || s !== this._$AH[o]), s === F ? e = F : e !== F && (e += (s ?? "") + i[o + 1]), this._$AH[o] = s;
+			for (e = i[0], o = 0; o < i.length - 1; o++) s = I(this, r[n + o], t, o), s === N && (s = this._$AH[o]), a || (a = !A(s) || s !== this._$AH[o]), s === P ? e = P : e !== P && (e += (s ?? "") + i[o + 1]), this._$AH[o] = s;
 		}
 		a && !r && this.j(e);
 	}
 	j(e) {
-		e === F ? this.element.removeAttribute(this.name) : this.element.setAttribute(this.name, e ?? "");
+		e === P ? this.element.removeAttribute(this.name) : this.element.setAttribute(this.name, e ?? "");
 	}
-}, be = class extends ye {
+}, xe = class extends be {
 	constructor() {
 		super(...arguments), this.type = 3;
 	}
 	j(e) {
-		this.element[this.name] = e === F ? void 0 : e;
+		this.element[this.name] = e === P ? void 0 : e;
 	}
-}, xe = class extends ye {
+}, Se = class extends be {
 	constructor() {
 		super(...arguments), this.type = 4;
 	}
 	j(e) {
-		this.element.toggleAttribute(this.name, !!e && e !== F);
+		this.element.toggleAttribute(this.name, !!e && e !== P);
 	}
-}, Se = class extends ye {
+}, Ce = class extends be {
 	constructor(e, t, n, r, i) {
 		super(e, t, n, r, i), this.type = 5;
 	}
 	_$AI(e, t = this) {
-		if ((e = L(this, e, t, 0) ?? F) === P) return;
-		let n = this._$AH, r = e === F && n !== F || e.capture !== n.capture || e.once !== n.once || e.passive !== n.passive, i = e !== F && (n === F || r);
+		if ((e = I(this, e, t, 0) ?? P) === N) return;
+		let n = this._$AH, r = e === P && n !== P || e.capture !== n.capture || e.once !== n.once || e.passive !== n.passive, i = e !== P && (n === P || r);
 		r && this.element.removeEventListener(this.name, this, n), i && this.element.addEventListener(this.name, this, e), this._$AH = e;
 	}
 	handleEvent(e) {
 		typeof this._$AH == "function" ? this._$AH.call(this.options?.host ?? this.element, e) : this._$AH.handleEvent(e);
 	}
-}, Ce = class {
+}, we = class {
 	constructor(e, t, n) {
 		this.element = e, this.type = 6, this._$AN = void 0, this._$AM = t, this.options = n;
 	}
@@ -486,18 +486,18 @@ var _e = class {
 		return this._$AM._$AU;
 	}
 	_$AI(e) {
-		L(this, e);
+		I(this, e);
 	}
 };
-(0, w.litHtmlPolyfillSupport)?.(ge, ve), (w.litHtmlVersions ?? (w.litHtmlVersions = [])).push("3.3.3");
-var we = (e, t, n) => {
+(0, w.litHtmlPolyfillSupport)?.(_e, ye), (w.litHtmlVersions ?? (w.litHtmlVersions = [])).push("3.3.3");
+var Te = (e, t, n) => {
 	let r = n?.renderBefore ?? t, i = r._$litPart$;
 	if (i === void 0) {
 		let e = n?.renderBefore ?? null;
-		r._$litPart$ = i = new ve(t.insertBefore(k(), e), e, void 0, n ?? {});
+		r._$litPart$ = i = new ye(t.insertBefore(k(), e), e, void 0, n ?? {});
 	}
 	return i._$AI(e), i;
-}, Te = globalThis, R = class extends C {
+}, Ee = globalThis, L = class extends C {
 	constructor() {
 		/**
 		* @license
@@ -513,7 +513,7 @@ var we = (e, t, n) => {
 	}
 	update(e) {
 		let t = this.render();
-		this.hasUpdated || (this.renderOptions.isConnected = this.isConnected), super.update(e), this._$Do = we(t, this.renderRoot, this.renderOptions);
+		this.hasUpdated || (this.renderOptions.isConnected = this.isConnected), super.update(e), this._$Do = Te(t, this.renderRoot, this.renderOptions);
 	}
 	connectedCallback() {
 		super.connectedCallback(), this._$Do?.setConnected(!0);
@@ -522,22 +522,22 @@ var we = (e, t, n) => {
 		super.disconnectedCallback(), this._$Do?.setConnected(!1);
 	}
 	render() {
-		return P;
+		return N;
 	}
 };
-R._$litElement$ = !0, R.finalized = !0, Te.litElementHydrateSupport?.({ LitElement: R }), (0, Te.litElementPolyfillSupport)?.({ LitElement: R }), (Te.litElementVersions ?? (Te.litElementVersions = [])).push("4.2.2");
+L._$litElement$ = !0, L.finalized = !0, Ee.litElementHydrateSupport?.({ LitElement: L }), (0, Ee.litElementPolyfillSupport)?.({ LitElement: L }), (Ee.litElementVersions ?? (Ee.litElementVersions = [])).push("4.2.2");
 // node_modules/@lit/reactive-element/decorators/property.js
 /**
 * @license
 * Copyright 2017 Google LLC
 * SPDX-License-Identifier: BSD-3-Clause
-*/ var Ee = {
+*/ var De = {
 	attribute: !0,
 	type: String,
 	converter: b,
 	reflect: !1,
 	hasChanged: x
-}, De = (e = Ee, t, n) => {
+}, Oe = (e = De, t, n) => {
 	let { kind: r, metadata: i } = n, a = globalThis.litPropertyMetadata.get(i);
 	if (a === void 0 && globalThis.litPropertyMetadata.set(i, a = /* @__PURE__ */ new Map()), r === "setter" && ((e = Object.create(e)).wrapped = !0), a.set(n.name, e), r === "accessor") {
 		let { name: r } = n;
@@ -560,8 +560,8 @@ R._$litElement$ = !0, R.finalized = !0, Te.litElementHydrateSupport?.({ LitEleme
 	}
 	throw Error("Unsupported decorator location: " + r);
 };
-function z(e) {
-	return (t, n) => typeof n == "object" ? De(e, t, n) : ((e, t, n) => {
+function R(e) {
+	return (t, n) => typeof n == "object" ? Oe(e, t, n) : ((e, t, n) => {
 		let r = t.hasOwnProperty(n);
 		return t.constructor.createProperty(n, e), r ? Object.getOwnPropertyDescriptor(t, n) : void 0;
 	})(e, t, n);
@@ -571,15 +571,15 @@ function z(e) {
 * @license
 * Copyright 2017 Google LLC
 * SPDX-License-Identifier: BSD-3-Clause
-*/ function Oe(e) {
-	return z({
+*/ function ke(e) {
+	return R({
 		...e,
 		state: !0,
 		attribute: !1
 	});
 }
 // src/translations/de.ts
-var ke = {
+var Ae = {
 	"format.percent": "{value} %",
 	"format.recorded_date_time": "{datetime} (UTC{offset})",
 	"common.cancel": "Abbrechen",
@@ -2128,8 +2128,58 @@ var ke = {
 	"rainfall.was_watering": "Das war Gießen",
 	"rainfall.hide": "Regen aus dem Verlauf entfernen",
 	"rainfall.hidden": "Regen entfernt",
-	"rainfall.day_menu": "Optionen für Regen am {date}"
-}, Ae = {
+	"rainfall.day_menu": "Optionen für Regen am {date}",
+	"rainfall.reason_after_irrigation": "Einige Stunden nach der Bewässerung",
+	"rainfall.reason_long_run": "Bewässerung ungewöhnlich lang an",
+	"rainfall.reason_no_irrigation_data": "Keine Daten von der Bewässerung",
+	"rainfall.answer_irrigation": "Bewässerung",
+	"rainfall.answered_irrigation": "Als Bewässerung eingetragen",
+	"irrigation.page": "Regen und Bewässerung",
+	"irrigation.irrigation": "Bewässerung",
+	"irrigation.times": "Bewässerung {count}×",
+	"irrigation.with_time": "{name}, {time}",
+	"irrigation.soil_after": "Boden danach {value}",
+	"irrigation.running": "Läuft noch",
+	"irrigation.long": "Ungewöhnlich lang an",
+	"irrigation.open_end": "Ende ungenau",
+	"irrigation.logged": "Auch von einer Automation eingetragen",
+	"irrigation.run_menu": "Optionen für Bewässerung am {when}",
+	"irrigation.hide": "Bewässerung aus dem Verlauf entfernen",
+	"irrigation.hidden": "Bewässerung entfernt",
+	"irrigation.recent_none": "Keine Bewässerung in den letzten 30 Tagen",
+	"irrigation.last": "Zuletzt {date} (Bewässerung)",
+	"irrigation.watered": "Zuletzt gegossen: {age} (Bewässerung)",
+	"irrigation.empty": "Zeigt im Pflegeverlauf, wann Wasser lief. Smart Plants schaltet dabei nie etwas.",
+	"irrigation.add": "Bewässerung hinzufügen",
+	"irrigation.add_another": "Hinzufügen",
+	"irrigation.entity": "Ventil oder Schalter",
+	"irrigation.choose_entity": "Wähle, was das Wasser anstellt",
+	"irrigation.no_entities": "Kein Ventil oder Schalter gefunden",
+	"irrigation.name": "Name",
+	"irrigation.plants_heading": "Sie bewässert diese Pflanzen",
+	"irrigation.no_plants_chosen": "keine Pflanze gewählt",
+	"irrigation.missing": "Das Ventil oder den Schalter gibt es nicht mehr",
+	"irrigation.running_since": "Läuft seit {when}",
+	"irrigation.last_run": "Zuletzt {when}",
+	"irrigation.last_run_time": "Zuletzt {when}, {time}",
+	"irrigation.never": "Noch nicht gelaufen",
+	"irrigation.no_runs": "In den letzten 7 Tagen nicht gelaufen.",
+	"irrigation.runs_one": "{count} Lauf in den letzten 7 Tagen",
+	"irrigation.runs_other": "{count} Läufe in den letzten 7 Tagen",
+	"irrigation.on_days_one": "Seit {count} Tag an. Ist das der Schalter für die Automatik?",
+	"irrigation.on_days_other": "Seit {count} Tagen an. Ist das der Schalter für die Automatik?",
+	"irrigation.on_hours_one": "Seit {count} Stunde an. Ist das der Schalter für die Automatik?",
+	"irrigation.on_hours_other": "Seit {count} Stunden an. Ist das der Schalter für die Automatik?",
+	"irrigation.logged_hint": "Eine Automation trägt diese Läufe schon als Gießen ein ({plants}). Beides steht dann in einer Zeile. Entferne diesen Schritt aus der Automation, sonst bleibt „Braucht Wasser“ nach jedem Lauf 24 Stunden aus.",
+	"irrigation.error_unsuitable": "Daran ist nicht zu erkennen, wann Wasser läuft. Wähle ein Ventil, einen Schalter oder einen Sensor für die Laufzeit.",
+	"irrigation.error_gas_valve": "Dieses Ventil ist nicht für Wasser.",
+	"irrigation.error_already_used": "Das nutzt schon eine andere Bewässerung.",
+	"irrigation.saved": "Bewässerung gespeichert",
+	"irrigation.removed": "Bewässerung entfernt",
+	"irrigation.remove_confirm": "Bewässerung „{name}“ entfernen? Bisherige Läufe bleiben im Pflegeverlauf.",
+	"irrigation.unclear_heading": "Boden wurde nass",
+	"irrigation.unclear_lead": "Bei diesen Pflanzen ist aus den letzten 7 Tagen unklar, warum. Was war es?"
+}, je = {
 	"format.percent": "{value}%",
 	"format.recorded_date_time": "{datetime} (UTC{offset})",
 	"common.cancel": "Cancel",
@@ -3678,8 +3728,58 @@ var ke = {
 	"rainfall.was_watering": "This was a watering",
 	"rainfall.hide": "Remove rain from history",
 	"rainfall.hidden": "Rain removed",
-	"rainfall.day_menu": "Options for rain on {date}"
-}, je = {
+	"rainfall.day_menu": "Options for rain on {date}",
+	"rainfall.reason_after_irrigation": "Some hours after irrigation",
+	"rainfall.reason_long_run": "Irrigation on for unusually long",
+	"rainfall.reason_no_irrigation_data": "No data from the irrigation",
+	"rainfall.answer_irrigation": "Irrigation",
+	"rainfall.answered_irrigation": "Logged as irrigation",
+	"irrigation.page": "Rain and irrigation",
+	"irrigation.irrigation": "Irrigation",
+	"irrigation.times": "Irrigation {count}×",
+	"irrigation.with_time": "{name}, {time}",
+	"irrigation.soil_after": "Soil {value} afterwards",
+	"irrigation.running": "Still running",
+	"irrigation.long": "On for unusually long",
+	"irrigation.open_end": "Exact end unknown",
+	"irrigation.logged": "Also logged by an automation",
+	"irrigation.run_menu": "Options for irrigation on {when}",
+	"irrigation.hide": "Remove irrigation from history",
+	"irrigation.hidden": "Irrigation removed",
+	"irrigation.recent_none": "No irrigation in the last 30 days",
+	"irrigation.last": "Last {date} (irrigation)",
+	"irrigation.watered": "Watered {age} (irrigation)",
+	"irrigation.empty": "Shows in the care history when water ran. Smart Plants never turns anything on or off.",
+	"irrigation.add": "Add irrigation",
+	"irrigation.add_another": "Add",
+	"irrigation.entity": "Valve or switch",
+	"irrigation.choose_entity": "Choose what turns the water on",
+	"irrigation.no_entities": "No valve or switch found",
+	"irrigation.name": "Name",
+	"irrigation.plants_heading": "It waters these plants",
+	"irrigation.no_plants_chosen": "no plants chosen",
+	"irrigation.missing": "This valve or switch no longer exists",
+	"irrigation.running_since": "Running since {when}",
+	"irrigation.last_run": "Last {when}",
+	"irrigation.last_run_time": "Last {when}, {time}",
+	"irrigation.never": "Hasn't run yet",
+	"irrigation.no_runs": "It didn't run in the last 7 days.",
+	"irrigation.runs_one": "{count} run in the last 7 days",
+	"irrigation.runs_other": "{count} runs in the last 7 days",
+	"irrigation.on_days_one": "On for {count} day. Is this the switch for the automation?",
+	"irrigation.on_days_other": "On for {count} days. Is this the switch for the automation?",
+	"irrigation.on_hours_one": "On for {count} hour. Is this the switch for the automation?",
+	"irrigation.on_hours_other": "On for {count} hours. Is this the switch for the automation?",
+	"irrigation.logged_hint": "An automation already logs a watering for these runs ({plants}). Both then share one line. Remove that step from the automation, or \"Needs water\" stays off for 24 hours after every run.",
+	"irrigation.error_unsuitable": "This doesn't show when water runs. Choose a valve, a switch or a running sensor.",
+	"irrigation.error_gas_valve": "This valve isn't for water.",
+	"irrigation.error_already_used": "Another irrigation already uses this.",
+	"irrigation.saved": "Irrigation saved",
+	"irrigation.removed": "Irrigation removed",
+	"irrigation.remove_confirm": "Remove the irrigation \"{name}\"? Its runs so far stay in the care history.",
+	"irrigation.unclear_heading": "Soil got wet",
+	"irrigation.unclear_lead": "It isn't clear why for these plants in the last 7 days. What was it?"
+}, Me = {
 	"format.percent": "{value}%",
 	"format.recorded_date_time": "{datetime} (UTC{offset})",
 	"common.cancel": "Annulla",
@@ -5228,21 +5328,71 @@ var ke = {
 	"rainfall.was_watering": "Era un'annaffiatura",
 	"rainfall.hide": "Rimuovi la pioggia dalla cronologia",
 	"rainfall.hidden": "Pioggia rimossa",
-	"rainfall.day_menu": "Opzioni per la pioggia del {date}"
-}, Me = [
+	"rainfall.day_menu": "Opzioni per la pioggia del {date}",
+	"rainfall.reason_after_irrigation": "Qualche ora dopo l'irrigazione",
+	"rainfall.reason_long_run": "Irrigazione attiva per un tempo insolito",
+	"rainfall.reason_no_irrigation_data": "Nessun dato dall'irrigazione",
+	"rainfall.answer_irrigation": "Irrigazione",
+	"rainfall.answered_irrigation": "Registrato come irrigazione",
+	"irrigation.page": "Pioggia e irrigazione",
+	"irrigation.irrigation": "Irrigazione",
+	"irrigation.times": "Irrigazione {count}×",
+	"irrigation.with_time": "{name}, {time}",
+	"irrigation.soil_after": "Terreno dopo {value}",
+	"irrigation.running": "Ancora in corso",
+	"irrigation.long": "Attiva per un tempo insolito",
+	"irrigation.open_end": "Fine non precisa",
+	"irrigation.logged": "Registrata anche da un'automazione",
+	"irrigation.run_menu": "Opzioni per l'irrigazione del {when}",
+	"irrigation.hide": "Rimuovi l'irrigazione dalla cronologia",
+	"irrigation.hidden": "Irrigazione rimossa",
+	"irrigation.recent_none": "Nessuna irrigazione negli ultimi 30 giorni",
+	"irrigation.last": "Ultima {date} (irrigazione)",
+	"irrigation.watered": "Annaffiata {age} (irrigazione)",
+	"irrigation.empty": "Mostra nella cronologia delle cure quando è passata l'acqua. Smart Plants non accende né spegne nulla.",
+	"irrigation.add": "Aggiungi irrigazione",
+	"irrigation.add_another": "Aggiungi",
+	"irrigation.entity": "Valvola o interruttore",
+	"irrigation.choose_entity": "Scegli cosa apre l'acqua",
+	"irrigation.no_entities": "Nessuna valvola o interruttore trovato",
+	"irrigation.name": "Nome",
+	"irrigation.plants_heading": "Irriga queste piante",
+	"irrigation.no_plants_chosen": "nessuna pianta scelta",
+	"irrigation.missing": "Questa valvola o questo interruttore non esiste più",
+	"irrigation.running_since": "In corso da {when}",
+	"irrigation.last_run": "Ultima {when}",
+	"irrigation.last_run_time": "Ultima {when}, {time}",
+	"irrigation.never": "Non ancora partita",
+	"irrigation.no_runs": "Non è partita negli ultimi 7 giorni.",
+	"irrigation.runs_one": "{count} ciclo negli ultimi 7 giorni",
+	"irrigation.runs_other": "{count} cicli negli ultimi 7 giorni",
+	"irrigation.on_days_one": "Attivo da {count} giorno. È l'interruttore dell'automazione?",
+	"irrigation.on_days_other": "Attivo da {count} giorni. È l'interruttore dell'automazione?",
+	"irrigation.on_hours_one": "Attivo da {count} ora. È l'interruttore dell'automazione?",
+	"irrigation.on_hours_other": "Attivo da {count} ore. È l'interruttore dell'automazione?",
+	"irrigation.logged_hint": "Un'automazione registra già un'annaffiatura per questi cicli ({plants}). Entrambe stanno poi su una riga. Togli quel passaggio dall'automazione, altrimenti \"Da annaffiare\" resta spento per 24 ore dopo ogni ciclo.",
+	"irrigation.error_unsuitable": "Da questo non si capisce quando passa l'acqua. Scegli una valvola, un interruttore o un sensore di funzionamento.",
+	"irrigation.error_gas_valve": "Questa valvola non è per l'acqua.",
+	"irrigation.error_already_used": "È già usato da un'altra irrigazione.",
+	"irrigation.saved": "Irrigazione salvata",
+	"irrigation.removed": "Irrigazione rimossa",
+	"irrigation.remove_confirm": "Rimuovere l'irrigazione \"{name}\"? I cicli finora restano nella cronologia delle cure.",
+	"irrigation.unclear_heading": "Il terreno si è bagnato",
+	"irrigation.unclear_lead": "Negli ultimi 7 giorni non è chiaro perché per queste piante. Che cos'era?"
+}, Ne = [
 	"en",
 	"de",
 	"it"
-], Ne = {
-	en: Ae,
-	de: ke,
-	it: je
+], Pe = {
+	en: je,
+	de: Ae,
+	it: Me
 };
-function Pe(e, t = Me) {
+function Fe(e, t = Ne) {
 	let n = (e?.locale?.language || e?.language || "en").toLowerCase().split(/[-_]/)[0] ?? "en";
 	return t.includes(n) ? n : "en";
 }
-function Fe(e) {
+function Ie(e) {
 	if (!e) return;
 	let t = e.replaceAll("_", "-");
 	try {
@@ -5251,7 +5401,7 @@ function Fe(e) {
 		return;
 	}
 }
-function Ie(e, t) {
+function Le(e, t) {
 	switch (e?.number_format) {
 		case "system": return {
 			locales: void 0,
@@ -5287,20 +5437,20 @@ function Ie(e, t) {
 		};
 	}
 }
-function Le(e) {
+function Re(e) {
 	if (e?.time_format === "12") return !0;
 	if (e?.time_format === "24") return !1;
 }
-function Re(e, t, n) {
+function ze(e, t, n) {
 	return t ? e.replace(/\{(\w+)\}/g, (e, r) => {
 		if (!Object.hasOwn(t, r)) return e;
 		let i = t[r];
 		return typeof i == "number" ? n(i) : i;
 	}) : e;
 }
-var ze = /* @__PURE__ */ new Map();
-function Be(e, t = Ne) {
-	let n = Pe(e, Object.keys(t)), r = e?.locale, i = e?.config?.unit_system?.temperature === "°F" ? "°F" : "°C", a = e?.config?.unit_system?.accumulated_precipitation === "in" ? "in" : "mm", o = t === Ne ? JSON.stringify([
+var Be = /* @__PURE__ */ new Map();
+function Ve(e, t = Pe) {
+	let n = Fe(e, Object.keys(t)), r = e?.locale, i = e?.config?.unit_system?.temperature === "°F" ? "°F" : "°C", a = e?.config?.unit_system?.accumulated_precipitation === "in" ? "in" : "mm", o = t === Pe ? JSON.stringify([
 		i,
 		a,
 		n,
@@ -5309,28 +5459,28 @@ function Be(e, t = Ne) {
 		r?.number_format,
 		r?.time_format,
 		r?.date_format
-	]) : null, s = o ? ze.get(o) : void 0;
+	]) : null, s = o ? Be.get(o) : void 0;
 	if (s) return s;
-	let c = Fe(r?.language || e?.language) ?? n, { locales: l, grouping: u } = Ie(r, c), d = u ? "min2" : !1, f = r?.date_format === "system" ? void 0 : [c], p = /* @__PURE__ */ new Map(), m = (e, t = {}) => {
+	let c = Ie(r?.language || e?.language) ?? n, { locales: l, grouping: u } = Le(r, c), d = u ? "min2" : !1, f = r?.date_format === "system" ? void 0 : [c], p = /* @__PURE__ */ new Map(), m = (e, t = {}) => {
 		let n = JSON.stringify(t), r = p.get(n);
 		return r || (r = new Intl.NumberFormat(l, {
 			maximumFractionDigits: 2,
 			useGrouping: d,
 			...t
 		}), p.set(n, r)), r.format(e);
-	}, h = t[n] ?? t.en, g = t.en, _ = (e, t) => Re(h[e] ?? g[e] ?? e, t, (e) => m(e)), ee = new Intl.PluralRules(n), v = new Intl.PluralRules("en"), y = (e, t, n, r) => {
+	}, h = t[n] ?? t.en, g = t.en, _ = (e, t) => ze(h[e] ?? g[e] ?? e, t, (e) => m(e)), ee = new Intl.PluralRules(n), v = new Intl.PluralRules("en"), y = (e, t, n, r) => {
 		let i = {
 			...r,
 			count: e
 		}, a = ee.select(e), o = n.endsWith("_other") ? n.slice(0, -6) : null, s = (o !== null && t === `${o}_one` ? h[`${o}_${a}`] : h[a === "one" ? t : n]) ?? h[n];
-		return s === void 0 ? _(v.select(e) === "one" ? t : n, i) : Re(s, i, (e) => m(e));
+		return s === void 0 ? _(v.select(e) === "one" ? t : n, i) : ze(s, i, (e) => m(e));
 	}, b = new Intl.DateTimeFormat(f, {
 		dateStyle: "medium",
 		timeZone: "UTC"
 	}), x = {
 		hour: "numeric",
 		minute: "2-digit"
-	}, S = Le(r);
+	}, S = Re(r);
 	S !== void 0 && (x.hour12 = S);
 	let C = new Intl.DateTimeFormat(f, {
 		...x,
@@ -5385,17 +5535,17 @@ function Be(e, t = Ne) {
 			return Number.isFinite(t) ? E.format(t) : e;
 		}
 	};
-	return o && ze.set(o, te), te;
+	return o && Be.set(o, te), te;
 }
-var Ve = Be();
+var He = Ve();
 // src/temperature.ts
-function He(e, t, n) {
+function Ue(e, t, n) {
 	if (n !== "°C" || e.temperatureUnit !== "°F") return t;
 	let r = t * 9 / 5 + 32, i = Math.round(r);
 	return Math.round((i - 32) * 50 / 9) / 10 === t ? i : Math.round(r * 10) / 10;
 }
 // src/status.ts
-var B = {
+var z = {
 	needs_water: {
 		icon: "mdi:water-alert",
 		color: "--warning-color",
@@ -5432,10 +5582,10 @@ var B = {
 		label: "plant_status.paused"
 	}
 };
-function Ue(e, t) {
-	return e.t(B[t].label);
+function We(e, t) {
+	return e.t(z[t].label);
 }
-var We = [
+var Ge = [
 	"moisture",
 	"temperature",
 	"humidity",
@@ -5445,7 +5595,7 @@ var We = [
 	"co2",
 	"battery",
 	"water_presence"
-], V = {
+], B = {
 	moisture: {
 		icon: "mdi:water",
 		label: "reading.moisture"
@@ -5483,24 +5633,24 @@ var We = [
 		label: "reading.battery"
 	}
 };
-function Ge(e) {
-	return typeof e == "string" && We.includes(e);
+function Ke(e) {
+	return typeof e == "string" && Ge.includes(e);
 }
-function Ke(e, t) {
-	return e.t(V[t].label);
+function qe(e, t) {
+	return e.t(B[t].label);
 }
-function H(e, t, n) {
-	return n === "%" ? e.percent(t) : n === "°C" ? `${e.number(He(e, t, n))} ${e.temperatureUnit}` : n ? `${e.number(t)} ${n}` : e.number(t);
+function V(e, t, n) {
+	return n === "%" ? e.percent(t) : n === "°C" ? `${e.number(Ue(e, t, n))} ${e.temperatureUnit}` : n ? `${e.number(t)} ${n}` : e.number(t);
 }
-function qe(e, t, n, r) {
+function Je(e, t, n, r) {
 	if (!n) return "";
 	let { min: i, max: a } = n;
-	return t === "battery" && i !== null ? e.t("range.low_below", { value: H(e, i, r) }) : i !== null && a !== null ? e.t("range.between", {
-		min: e.number(He(e, i, r)),
-		max: H(e, a, r)
-	}) : i === null ? a === null ? "" : e.t("range.at_most", { value: H(e, a, r) }) : e.t("range.at_least", { value: H(e, i, r) });
+	return t === "battery" && i !== null ? e.t("range.low_below", { value: V(e, i, r) }) : i !== null && a !== null ? e.t("range.between", {
+		min: e.number(Ue(e, i, r)),
+		max: V(e, a, r)
+	}) : i === null ? a === null ? "" : e.t("range.at_most", { value: V(e, a, r) }) : e.t("range.at_least", { value: V(e, i, r) });
 }
-var Je = [
+var Ye = [
 	["second", 60],
 	["minute", 60],
 	["hour", 24],
@@ -5509,11 +5659,11 @@ var Je = [
 	["month", 12],
 	["year", 1e400]
 ];
-function Ye(e, t, n = Date.now()) {
+function H(e, t, n = Date.now()) {
 	let r = Date.parse(t);
 	if (!Number.isFinite(r)) return t;
 	let i = new Intl.RelativeTimeFormat(e.language, { numeric: "auto" }), a = (r - n) / 1e3;
-	for (let [e, t] of Je) {
+	for (let [e, t] of Ye) {
 		if (Math.abs(a) < t) return i.format(Math.round(a), e);
 		a /= t;
 	}
@@ -5596,9 +5746,9 @@ function W(e, t, n, r) {
 	return i > 3 && a && Object.defineProperty(t, n, a), a;
 }
 // src/components/sp-moisture-bar.ts
-var Qe, $e = (e) => Math.min(100, Math.max(0, e)), G = class extends R {
+var Qe, $e = (e) => Math.min(100, Math.max(0, e)), G = class extends L {
 	constructor(...e) {
-		super(...e), this.value = null, this.range = null, this.state = "ok", this.lastReported = null, this.checkedFrom = null, this.now = void 0, this.l = Ve;
+		super(...e), this.value = null, this.range = null, this.state = "ok", this.lastReported = null, this.checkedFrom = null, this.now = void 0, this.l = He;
 	}
 	willUpdate() {
 		this.toggleAttribute("dimmed", this.state === "stale" || this.state === "unavailable");
@@ -5607,20 +5757,20 @@ var Qe, $e = (e) => Math.min(100, Math.max(0, e)), G = class extends R {
 		return this.range?.min !== null && this.range?.min !== void 0 && this.range.max !== null && this.range.max !== void 0;
 	}
 	render() {
-		let e = this.l, t = this.range, n = this.value, r = qe(e, "moisture", t, "%"), i = n === null ? "—" : H(e, n, "%"), a = n === null ? e.t("moisture_bar.label_no_value") : r ? e.t("moisture_bar.label", {
+		let e = this.l, t = this.range, n = this.value, r = Je(e, "moisture", t, "%"), i = n === null ? "—" : V(e, n, "%"), a = n === null ? e.t("moisture_bar.label_no_value") : r ? e.t("moisture_bar.label", {
 			value: i,
 			range: r
 		}) : e.t("moisture_bar.label_no_range", { value: i }), o = this._hasRange(), s = o ? $e(t.min) : 0, c = o ? $e(t.max) : 0, l = t?.target ?? null, u = this.state === "stale" && this.lastReported;
-		return N`
-      <div class="top"><span class="name"><ha-icon aria-hidden="true" .icon=${V.moisture.icon}></ha-icon>${Ke(e, "moisture")}</span>
+		return M`
+      <div class="top"><span class="name"><ha-icon aria-hidden="true" .icon=${B.moisture.icon}></ha-icon>${qe(e, "moisture")}</span>
         <span class="value ${this.state}" aria-hidden="true">${i}</span></div>
       <div class="track" role="img" aria-label=${a}>
-        ${o ? N`<div class="band" style="left:${s}%;width:${Math.max(0, c - s)}%"></div>` : F}
-        ${l === null ? F : N`<div class="tick" style="left:${$e(l)}%"></div>`}
-        ${n === null ? F : N`<div class="dot ${this.checkedFrom ? "resting" : this.state}" style="left:${Math.min(98, Math.max(2, n))}%"></div>`}
+        ${o ? M`<div class="band" style="left:${s}%;width:${Math.max(0, c - s)}%"></div>` : P}
+        ${l === null ? P : M`<div class="tick" style="left:${$e(l)}%"></div>`}
+        ${n === null ? P : M`<div class="dot ${this.checkedFrom ? "resting" : this.state}" style="left:${Math.min(98, Math.max(2, n))}%"></div>`}
       </div>
-      <div class="scale" aria-hidden="true"><span class="end">${e.t("moisture_bar.dry")}</span>${r ? N`<span>${e.t("moisture_bar.target", { range: r })}</span>` : F}<span class="end">${e.t("moisture_bar.wet")}</span></div>
-      ${u ? N`<div class="age"><ha-icon aria-hidden="true" icon="mdi:clock-outline"></ha-icon>${e.t("moisture_bar.last_update", { age: Ye(e, this.lastReported, this.now) })}</div>` : this.checkedFrom ? N`<div class="age"><ha-icon aria-hidden="true" icon="mdi:clock-outline"></ha-icon>${e.t("watering_rest.checked_from", { when: this.checkedFrom })}</div>` : F}`;
+      <div class="scale" aria-hidden="true"><span class="end">${e.t("moisture_bar.dry")}</span>${r ? M`<span>${e.t("moisture_bar.target", { range: r })}</span>` : P}<span class="end">${e.t("moisture_bar.wet")}</span></div>
+      ${u ? M`<div class="age"><ha-icon aria-hidden="true" icon="mdi:clock-outline"></ha-icon>${e.t("moisture_bar.last_update", { age: H(e, this.lastReported, this.now) })}</div>` : this.checkedFrom ? M`<div class="age"><ha-icon aria-hidden="true" icon="mdi:clock-outline"></ha-icon>${e.t("watering_rest.checked_from", { when: this.checkedFrom })}</div>` : P}`;
 	}
 };
 Qe = G, Qe.styles = [U, o`
@@ -5651,7 +5801,7 @@ Qe = G, Qe.styles = [U, o`
     }
     .age { display: flex; align-items: center; gap: 4px; margin-top: 4px; font-size: 12px; color: var(--sp-text-secondary); }
     .age ha-icon { --mdc-icon-size: 15px; }
-  `], W([z({ type: Number })], G.prototype, "value", void 0), W([z({ attribute: !1 })], G.prototype, "range", void 0), W([z({ reflect: !0 })], G.prototype, "state", void 0), W([z({ attribute: !1 })], G.prototype, "lastReported", void 0), W([z({ attribute: !1 })], G.prototype, "checkedFrom", void 0), W([z({ attribute: !1 })], G.prototype, "now", void 0), W([z({ attribute: !1 })], G.prototype, "l", void 0), customElements.get("sp-moisture-bar") || customElements.define("sp-moisture-bar", G);
+  `], W([R({ type: Number })], G.prototype, "value", void 0), W([R({ attribute: !1 })], G.prototype, "range", void 0), W([R({ reflect: !0 })], G.prototype, "state", void 0), W([R({ attribute: !1 })], G.prototype, "lastReported", void 0), W([R({ attribute: !1 })], G.prototype, "checkedFrom", void 0), W([R({ attribute: !1 })], G.prototype, "now", void 0), W([R({ attribute: !1 })], G.prototype, "l", void 0), customElements.get("sp-moisture-bar") || customElements.define("sp-moisture-bar", G);
 function et() {
 	return typeof window.matchMedia == "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
@@ -5670,34 +5820,34 @@ var nt, rt = /* @__PURE__ */ new Set(), it = o`
     background-color: color-mix(in srgb, var(--sp-primary) 12%, transparent); color: color-mix(in srgb, var(--sp-primary) 60%, var(--sp-text)); }
   img { width: 100%; height: 100%; object-fit: cover; display: block; }
   ha-icon { --mdc-icon-size: calc(var(--sp-avatar-size) * .54); }
-`, K = class extends R {
+`, K = class extends L {
 	constructor(...e) {
-		super(...e), this.src = null, this.name = "", this.size = "small", this.l = Ve;
+		super(...e), this.src = null, this.name = "", this.size = "small", this.l = He;
 	}
 	render() {
-		return N`<div class="tile" part="tile">${this.src ? N`<img src=${this.src} alt=${this.l.t("photo.alt", { name: this.name })} @load=${(e) => this._loaded(e.currentTarget)} @error=${() => this.dispatchEvent(new CustomEvent("photo-error", {
+		return M`<div class="tile" part="tile">${this.src ? M`<img src=${this.src} alt=${this.l.t("photo.alt", { name: this.name })} @load=${(e) => this._loaded(e.currentTarget)} @error=${() => this.dispatchEvent(new CustomEvent("photo-error", {
 			bubbles: !0,
 			composed: !0
-		}))}>` : N`<ha-icon aria-hidden="true" icon="mdi:sprout"></ha-icon>`}</div>`;
+		}))}>` : M`<ha-icon aria-hidden="true" icon="mdi:sprout"></ha-icon>`}</div>`;
 	}
 	_loaded(e) {
 		let t = e.getAttribute("src");
 		t && !rt.has(t) && (rt.add(t), tt(e, 150));
 	}
 };
-nt = K, nt.styles = [U, it], W([z({ attribute: !1 })], K.prototype, "src", void 0), W([z()], K.prototype, "name", void 0), W([z({ reflect: !0 })], K.prototype, "size", void 0), W([z({ attribute: !1 })], K.prototype, "l", void 0), customElements.get("sp-plant-avatar") || customElements.define("sp-plant-avatar", K);
+nt = K, nt.styles = [U, it], W([R({ attribute: !1 })], K.prototype, "src", void 0), W([R()], K.prototype, "name", void 0), W([R({ reflect: !0 })], K.prototype, "size", void 0), W([R({ attribute: !1 })], K.prototype, "l", void 0), customElements.get("sp-plant-avatar") || customElements.define("sp-plant-avatar", K);
 // src/components/sp-reading-chip.ts
-var at, q = class extends R {
+var at, q = class extends L {
 	constructor(...e) {
-		super(...e), this.role = "temperature", this.value = null, this.unit = "", this.state = "ok", this.range = null, this.l = Ve;
+		super(...e), this.role = "temperature", this.value = null, this.unit = "", this.state = "ok", this.range = null, this.l = He;
 	}
 	render() {
-		let e = this.l, t = V[this.role] ?? V.temperature, n = Ke(e, this.role in V ? this.role : "temperature"), r = qe(e, this.role, this.range, this.unit), i = (this.state === "low" || this.state === "high") && r;
-		return N`<span class="chip" part="chip" title=${r ? `${n}: ${r}` : n}>
+		let e = this.l, t = B[this.role] ?? B.temperature, n = qe(e, this.role in B ? this.role : "temperature"), r = Je(e, this.role, this.range, this.unit), i = (this.state === "low" || this.state === "high") && r;
+		return M`<span class="chip" part="chip" title=${r ? `${n}: ${r}` : n}>
       <ha-icon aria-hidden="true" .icon=${t.icon}></ha-icon><span class="sr-only">${n}</span>
-      ${this.waterState ? e.t(`water.${this.waterState}`) : this.value === null ? e.t("reading.no_value") : H(e, this.value, this.unit)}
-      ${i ? N`<span class="sr-only">, ${e.t("reading.outside_target", { range: r })}</span>` : F}
-      ${this.state === "stale" ? N`<span class="sr-only">, ${e.t("reading.not_updating")}</span>` : F}
+      ${this.waterState ? e.t(`water.${this.waterState}`) : this.value === null ? e.t("reading.no_value") : V(e, this.value, this.unit)}
+      ${i ? M`<span class="sr-only">, ${e.t("reading.outside_target", { range: r })}</span>` : P}
+      ${this.state === "stale" ? M`<span class="sr-only">, ${e.t("reading.not_updating")}</span>` : P}
     </span>`;
 	}
 };
@@ -5719,14 +5869,14 @@ at = q, at.styles = [
     :host([state="low"]) ha-icon, :host([state="high"]) ha-icon { color: inherit; }
     :host([state="stale"]) .chip, :host([state="unavailable"]) .chip { opacity: .6; }
   `
-], W([z()], q.prototype, "role", void 0), W([z({ type: Number })], q.prototype, "value", void 0), W([z({ attribute: !1 })], q.prototype, "waterState", void 0), W([z()], q.prototype, "unit", void 0), W([z({ reflect: !0 })], q.prototype, "state", void 0), W([z({ attribute: !1 })], q.prototype, "range", void 0), W([z({ attribute: !1 })], q.prototype, "l", void 0), customElements.get("sp-reading-chip") || customElements.define("sp-reading-chip", q);
+], W([R()], q.prototype, "role", void 0), W([R({ type: Number })], q.prototype, "value", void 0), W([R({ attribute: !1 })], q.prototype, "waterState", void 0), W([R()], q.prototype, "unit", void 0), W([R({ reflect: !0 })], q.prototype, "state", void 0), W([R({ attribute: !1 })], q.prototype, "range", void 0), W([R({ attribute: !1 })], q.prototype, "l", void 0), customElements.get("sp-reading-chip") || customElements.define("sp-reading-chip", q);
 // src/components/sp-snooze-chip.ts
-var ot, st = class extends R {
+var ot, st = class extends L {
 	constructor(...e) {
 		super(...e), this.label = "";
 	}
 	render() {
-		return N`<span class="chip" part="chip"><ha-icon aria-hidden="true" icon="mdi:bell-sleep-outline"></ha-icon><span class="label">${this.label}</span></span>`;
+		return M`<span class="chip" part="chip"><ha-icon aria-hidden="true" icon="mdi:bell-sleep-outline"></ha-icon><span class="label">${this.label}</span></span>`;
 	}
 };
 ot = st, ot.styles = [U, o`
@@ -5739,19 +5889,19 @@ ot = st, ot.styles = [U, o`
     }
     ha-icon { --mdc-icon-size: 17px; flex: none; }
     .label { overflow-wrap: anywhere; hyphens: auto; }
-  `], W([z()], st.prototype, "label", void 0), customElements.get("sp-snooze-chip") || customElements.define("sp-snooze-chip", st);
+  `], W([R()], st.prototype, "label", void 0), customElements.get("sp-snooze-chip") || customElements.define("sp-snooze-chip", st);
 // src/components/sp-status-chip.ts
-var ct, J = class extends R {
+var ct, J = class extends L {
 	constructor(...e) {
-		super(...e), this.status = "healthy", this.label = "", this.more = 0, this.l = Ve;
+		super(...e), this.status = "healthy", this.label = "", this.more = 0, this.l = He;
 	}
 	willUpdate() {
-		let e = B[this.status]?.color ?? "--disabled-text-color";
+		let e = z[this.status]?.color ?? "--disabled-text-color";
 		this.toggleAttribute("muted", e === "--disabled-text-color"), this.style.setProperty("--sp-status", Ze(e));
 	}
 	render() {
-		let e = B[this.status] ?? B.healthy, t = this.label || Ue(this.l, this.status in B ? this.status : "healthy");
-		return N`<span class="chip" part="chip"><ha-icon aria-hidden="true" .icon=${e.icon}></ha-icon><span class="label">${t}</span>${this.more > 0 ? N`<span aria-hidden="true">${this.l.t("plant_status.more", { count: this.more })}</span><span class="sr-only">${this.l.t("plant_status.more_label", { count: this.more })}</span>` : F}</span>`;
+		let e = z[this.status] ?? z.healthy, t = this.label || We(this.l, this.status in z ? this.status : "healthy");
+		return M`<span class="chip" part="chip"><ha-icon aria-hidden="true" .icon=${e.icon}></ha-icon><span class="label">${t}</span>${this.more > 0 ? M`<span aria-hidden="true">${this.l.t("plant_status.more", { count: this.more })}</span><span class="sr-only">${this.l.t("plant_status.more_label", { count: this.more })}</span>` : P}</span>`;
 	}
 };
 ct = J, ct.styles = [
@@ -5769,14 +5919,14 @@ ct = J, ct.styles = [
     ha-icon { --mdc-icon-size: 17px; flex: none; }
     .label { overflow-wrap: anywhere; hyphens: auto; }
   `
-], W([z({ reflect: !0 })], J.prototype, "status", void 0), W([z()], J.prototype, "label", void 0), W([z({ type: Number })], J.prototype, "more", void 0), W([z({ attribute: !1 })], J.prototype, "l", void 0), customElements.get("sp-status-chip") || customElements.define("sp-status-chip", J);
+], W([R({ reflect: !0 })], J.prototype, "status", void 0), W([R()], J.prototype, "label", void 0), W([R({ type: Number })], J.prototype, "more", void 0), W([R({ attribute: !1 })], J.prototype, "l", void 0), customElements.get("sp-status-chip") || customElements.define("sp-status-chip", J);
 // src/components/sp-winter-icon.ts
-var lt, ut = class extends R {
+var lt, ut = class extends L {
 	constructor(...e) {
 		super(...e), this.label = "";
 	}
 	render() {
-		return N`<span class="icon" part="icon" role="img" aria-label=${this.label} title=${this.label}><ha-icon aria-hidden="true" icon="mdi:snowflake"></ha-icon></span>`;
+		return M`<span class="icon" part="icon" role="img" aria-label=${this.label} title=${this.label}><ha-icon aria-hidden="true" icon="mdi:snowflake"></ha-icon></span>`;
 	}
 };
 lt = ut, lt.styles = [U, o`
@@ -5786,7 +5936,7 @@ lt = ut, lt.styles = [U, o`
       background: color-mix(in srgb, var(--sp-info) 14%, transparent); color: var(--sp-info);
     }
     ha-icon { --mdc-icon-size: 17px; }
-  `], W([z()], ut.prototype, "label", void 0), customElements.get("sp-winter-icon") || customElements.define("sp-winter-icon", ut);
+  `], W([R()], ut.prototype, "label", void 0), customElements.get("sp-winter-icon") || customElements.define("sp-winter-icon", ut);
 // src/overview-model.ts
 var dt = {
 	unexpected_wet: "problem_kind.unexpected_wet",
@@ -5809,7 +5959,7 @@ function pt(e, t) {
 	if (t.status === "problem" && n) {
 		let t = (n.role === "soil_temperature" ? ft[n.kind] : void 0) ?? dt[n.kind];
 		return {
-			label: t ? e.t(t) : Ue(e, "problem"),
+			label: t ? e.t(t) : We(e, "problem"),
 			more: r
 		};
 	}
@@ -5817,15 +5967,15 @@ function pt(e, t) {
 		label: e.t("plant_status.no_main_sensor"),
 		more: r
 	} : {
-		label: Ue(e, t.status),
+		label: We(e, t.status),
 		more: r
 	};
 }
 function mt(e, t) {
-	return t?.water_state ? e.t(`water.${t.water_state}`) : t && t.value !== null ? H(e, t.value, t.unit) : null;
+	return t?.water_state ? e.t(`water.${t.water_state}`) : t && t.value !== null ? V(e, t.value, t.unit) : null;
 }
 function ht(e, t, n, r) {
-	let i = Ge(n.role) ? n.role : null, a = i ? t.roles[i] : void 0, o = i ? Ke(e, i) : n.role, s = mt(e, a), c = (t) => t == null || !a ? null : H(e, t, a.unit), l = (t) => {
+	let i = Ke(n.role) ? n.role : null, a = i ? t.roles[i] : void 0, o = i ? qe(e, i) : n.role, s = mt(e, a), c = (t) => t == null || !a ? null : V(e, t, a.unit), l = (t) => {
 		let n = a?.range[t];
 		if (!a || a.value === null || !s || n == null || (t === "min" ? a.value < n : a.value > n) && s !== c(n)) return null;
 		let r = c(a.clear[t]);
@@ -5840,7 +5990,7 @@ function ht(e, t, n, r) {
 		case "unexpected_wet": return e.t(`problem_kind.${n.kind}`);
 		case "stale": return a?.last_reported ? e.t("reason.stale", {
 			role: o,
-			age: Ye(e, a.last_reported, r)
+			age: H(e, a.last_reported, r)
 		}) : e.t("reason.not_reporting", { role: o });
 		case "unavailable": return e.t("reason.not_reporting", { role: o });
 		case "no_main_sensor": return e.t("reason.no_main_sensor", { role: o });
@@ -5887,13 +6037,14 @@ function ht(e, t, n, r) {
 function gt(e, t, n) {
 	return t.status === "healthy" || t.status === "paused" || t.status === "no_sensors" ? "" : t.problems.slice(0, 2).map((r) => ht(e, t, r, n)).join(" · ");
 }
-function _t(e, t, n = Date.now()) {
+function _t(e, t, n = Date.now(), r = !1) {
+	if (r && t) return e.t("irrigation.watered", { age: H(e, t, n) });
 	if (!t) return e.t("card.never_watered");
-	let r = Date.parse(t);
-	return Number.isFinite(r) && Math.abs(n - r) < 6e4 ? e.t("card.watered_just_now") : e.t("card.watered", { age: Ye(e, t, n) });
+	let i = Date.parse(t);
+	return Number.isFinite(i) && Math.abs(n - i) < 6e4 ? e.t("card.watered_just_now") : e.t("card.watered", { age: H(e, t, n) });
 }
 function vt(e) {
-	return Object.keys(V).filter((t) => t !== "moisture" && e.roles[t]).map((t) => [t, e.roles[t]]);
+	return Object.keys(B).filter((t) => t !== "moisture" && e.roles[t]).map((t) => [t, e.roles[t]]);
 }
 function yt(e, t) {
 	let n = Date.parse(e);
@@ -6266,7 +6417,7 @@ function $t(e, t) {
 			sources: []
 		};
 	}
-	for (let e of We) {
+	for (let e of Ge) {
 		if (e === "moisture" || l) continue;
 		let t = o.readings.water_presence;
 		if (e === "water_presence" && (t === "wet" || t === "dry")) {
@@ -6317,7 +6468,7 @@ function $t(e, t) {
 		reason: y === "rest_period" || y === "dormant_storage" ? y : null,
 		until: null,
 		roles: []
-	} : null, x = We.filter((e) => e !== "moisture").map((e) => i.get(`sensor.${e}`)).find((t) => t !== void 0 && Lt(e.states[t]) !== null), S = i.get("sensor.moisture") ?? null, C = a("binary_sensor.sensor_stale")?.attributes, w = C && "photo_id" in C ? typeof C.photo_id == "string" && C.photo_id ? C.photo_id : null : void 0, T = n.model?.trim(), E = {
+	} : null, x = Ge.filter((e) => e !== "moisture").map((e) => i.get(`sensor.${e}`)).find((t) => t !== void 0 && Lt(e.states[t]) !== null), S = i.get("sensor.moisture") ?? null, C = a("binary_sensor.sensor_stale")?.attributes, w = C && "photo_id" in C ? typeof C.photo_id == "string" && C.photo_id ? C.photo_id : null : void 0, T = n.model?.trim(), E = {
 		plant_id: r,
 		revision: 0,
 		lifecycle_state: l ? "disabled" : "active",
@@ -6346,6 +6497,7 @@ function $t(e, t) {
 		overview: E,
 		careDue: !l && a("binary_sensor.care_due")?.state === "on",
 		lastWatered: g,
+		byIrrigation: h?.attributes.last_watered_by === "irrigation",
 		moreInfoEntity: f !== null || !x ? S : x,
 		photoId: w
 	};
@@ -6360,7 +6512,7 @@ function an(e) {
 	let t = -e.getTimezoneOffset(), n = (e) => String(Math.trunc(Math.abs(e))).padStart(2, "0");
 	return `${new Date(e.getTime() + t * 6e4).toISOString().slice(0, 19)}${t < 0 ? "-" : "+"}${n(t / 60)}:${n(t % 60)}`;
 }
-var on = (e) => typeof e == "object" && e && typeof e.code == "string" ? e.code : null, sn = () => Be({ language: document.documentElement.lang || "en" }), $ = class extends R {
+var on = (e) => typeof e == "object" && e && typeof e.code == "string" ? e.code : null, sn = () => Ve({ language: document.documentElement.lang || "en" }), $ = class extends L {
 	constructor(...e) {
 		super(...e), this._config = null, this._busy = !1, this._photo = null, this._photoFor = null, this._photoRequest = 0, this._photoLoading = !1, this._photoAttempts = 0, this._photoRetryAt = null, this._wasConnected = !0, this._retired = null, this._retiredFor = null;
 	}
@@ -6381,7 +6533,7 @@ var on = (e) => typeof e == "object" && e && typeof e.code == "string" ? e.code 
 		this._syncPhoto();
 	}
 	get _l() {
-		return Be(this.hass ? {
+		return Ve(this.hass ? {
 			...this.hass,
 			config: {}
 		} : void 0);
@@ -6509,40 +6661,40 @@ var on = (e) => typeof e == "object" && e && typeof e.code == "string" ? e.code 
 		}
 	}
 	render() {
-		if (!this._config || !this.hass) return F;
+		if (!this._config || !this.hass) return P;
 		let e = this._l;
 		if (!this._config.device_id) return this._warning(e.t("plant_card.name"), e.t("plant_card.no_plant"));
 		let t = this._plant(), n = this._retired?.deviceId === this._config.device_id ? this._retired : null;
-		return t?.kind === "missing" && n ? N`<ha-card><div class="retired"><sp-plant-avatar .l=${e} .name=${n.name} .src=${this._photo} @photo-error=${() => this._dropPhoto()}></sp-plant-avatar>
+		return t?.kind === "missing" && n ? M`<ha-card><div class="retired"><sp-plant-avatar .l=${e} .name=${n.name} .src=${this._photo} @photo-error=${() => this._dropPhoto()}></sp-plant-avatar>
         <div><strong>${n.name}</strong><p>${e.t("plant_card.retired_body", { name: n.name })}</p></div></div></ha-card>` : !t || t.kind === "missing" ? this._warning(e.t("plant_card.missing_title"), e.t("plant_card.missing_body")) : this._renderPlant(t, e);
 	}
 	_warning(e, t) {
-		return N`<ha-card><div class="warning" role="alert"><ha-icon aria-hidden="true" icon="mdi:alert-outline"></ha-icon><div><strong>${e}</strong><p>${t}</p></div></div></ha-card>`;
+		return M`<ha-card><div class="warning" role="alert"><ha-icon aria-hidden="true" icon="mdi:alert-outline"></ha-icon><div><strong>${e}</strong><p>${t}</p></div></div></ha-card>`;
 	}
 	_renderPlant(e, t) {
 		let n = this._config, r = e.overview, i = r.status === "paused", a = pt(t, r), o = i ? t.t("plant_card.paused") : gt(t, r), s = Date.now(), c = this._timeZone, l = i ? null : Tt(t, r.snoozed_until, yt(new Date(s).toISOString(), c) ?? "", c, s), u = this._admin || e.moreInfoEntity !== null, d = t.t(this._admin ? "plant_card.open_label" : "plant_card.details_label", { name: e.name });
-		return N`<ha-card>
+		return M`<ha-card>
       <div class="head"><sp-plant-avatar .src=${this._photo} .name=${e.name} .l=${t} @photo-error=${() => this._dropPhoto()}></sp-plant-avatar>
-        <div class="title"><h2>${u ? N`<button type="button" class="name" title=${d} @click=${() => this._open(e)}>${e.name}</button>` : e.name}</h2>
-          ${e.area || e.species ? N`<span class="sub" title=${[e.area, e.species].filter(Boolean).join(" · ")}>${e.area ? N`<ha-icon aria-hidden="true" icon="mdi:texture-box"></ha-icon>` : F}<span class="subtext">${e.area ?? F}${e.area && e.species ? " · " : ""}${e.species ? N`<i>${e.species}</i>` : F}</span></span>` : F}</div></div>
-      <div class="status"><div class="chiprow"><sp-status-chip .status=${r.status} .label=${a.label} .more=${a.more} .l=${t}></sp-status-chip>${l ? N`<sp-snooze-chip .label=${l}></sp-snooze-chip>` : F}${!i && r.winter?.active ? N`<sp-winter-icon .label=${t.t("winter.icon_label")}></sp-winter-icon>` : F}</div>${o ? N`<span class="reason" title=${o}>${o}</span>` : F}</div>
-      ${e.careDue ? N`<p class="care"><ha-icon aria-hidden="true" icon="mdi:calendar-check-outline"></ha-icon><span>${t.t("plant_card.care_due")}</span></p>` : F}
-      ${n.show_readings === !1 ? F : this._renderReadings(e, t)}
-      ${n.show_watering === !1 ? F : N`<div class="foot">${e.lastWatered === void 0 ? F : this._renderWatered(t, e.lastWatered, s)}
+        <div class="title"><h2>${u ? M`<button type="button" class="name" title=${d} @click=${() => this._open(e)}>${e.name}</button>` : e.name}</h2>
+          ${e.area || e.species ? M`<span class="sub" title=${[e.area, e.species].filter(Boolean).join(" · ")}>${e.area ? M`<ha-icon aria-hidden="true" icon="mdi:texture-box"></ha-icon>` : P}<span class="subtext">${e.area ?? P}${e.area && e.species ? " · " : ""}${e.species ? M`<i>${e.species}</i>` : P}</span></span>` : P}</div></div>
+      <div class="status"><div class="chiprow"><sp-status-chip .status=${r.status} .label=${a.label} .more=${a.more} .l=${t}></sp-status-chip>${l ? M`<sp-snooze-chip .label=${l}></sp-snooze-chip>` : P}${!i && r.winter?.active ? M`<sp-winter-icon .label=${t.t("winter.icon_label")}></sp-winter-icon>` : P}</div>${o ? M`<span class="reason" title=${o}>${o}</span>` : P}</div>
+      ${e.careDue ? M`<p class="care"><ha-icon aria-hidden="true" icon="mdi:calendar-check-outline"></ha-icon><span>${t.t("plant_card.care_due")}</span></p>` : P}
+      ${n.show_readings === !1 ? P : this._renderReadings(e, t)}
+      ${n.show_watering === !1 ? P : M`<div class="foot">${e.lastWatered === void 0 ? P : this._renderWatered(t, e.lastWatered, e.byIrrigation, s)}
         <button type="button" class="tonal" ?disabled=${i || this._busy} aria-label=${t.t("overview.log_watering_label", { name: e.name })} @click=${() => void this._logWatering(e)}><ha-icon aria-hidden="true" icon="mdi:water"></ha-icon>${t.t("card.log_watering")}</button></div>`}
     </ha-card>`;
 	}
-	_renderWatered(e, t, n) {
-		let r = _t(e, t, n), i = t ? Date.parse(t) : NaN;
-		if (!Number.isFinite(i)) return N`<span class="last"><ha-icon aria-hidden="true" icon="mdi:history"></ha-icon><span>${r}</span></span>`;
-		let a = Math.abs(n - i) < 6e4 ? e.t("card.watered_short_just_now") : Ye(e, t, n);
-		return N`<span class="last" title=${r}><ha-icon aria-hidden="true" icon="mdi:history"></ha-icon><span class="long">${r}</span><span class="short" aria-hidden="true">${a.charAt(0).toLocaleUpperCase(e.language) + a.slice(1)}</span></span>`;
+	_renderWatered(e, t, n, r) {
+		let i = _t(e, t, r, n), a = t ? Date.parse(t) : NaN;
+		if (!Number.isFinite(a)) return M`<span class="last"><ha-icon aria-hidden="true" icon="mdi:history"></ha-icon><span>${i}</span></span>`;
+		let o = Math.abs(r - a) < 6e4 ? e.t("card.watered_short_just_now") : H(e, t, r);
+		return M`<span class="last" title=${i}><ha-icon aria-hidden="true" icon="mdi:history"></ha-icon><span class="long">${i}</span><span class="short" aria-hidden="true">${o.charAt(0).toLocaleUpperCase(e.language) + o.slice(1)}</span></span>`;
 	}
 	_renderReadings(e, t) {
 		let n = e.overview, r = n.roles.moisture, i = vt(n);
-		return n.status === "no_sensors" && !i.length ? N`<div class="empty-box"><span>${t.t("card.no_sensors")}</span>${this._admin ? N`<button type="button" class="text-button" aria-label=${t.t("card.assign_label", { name: e.name })} @click=${() => this._open(e, "sensors")}>${t.t("card.assign")}</button>` : F}</div>` : !r && !i.length ? F : N`<div class="readings">
-      ${r ? N`<sp-moisture-bar .value=${r.value} .range=${r.range} .state=${r.state} .checkedFrom=${kt(t, n, this._timeZone)} .l=${t}></sp-moisture-bar>` : F}
-      ${i.length ? N`<div class="chips">${i.map(([e, n]) => N`<sp-reading-chip .role=${e} .waterState=${n.water_state} .value=${n.value} .unit=${n.unit} .state=${n.state} .range=${n.range} .l=${t}></sp-reading-chip>`)}</div>` : F}
+		return n.status === "no_sensors" && !i.length ? M`<div class="empty-box"><span>${t.t("card.no_sensors")}</span>${this._admin ? M`<button type="button" class="text-button" aria-label=${t.t("card.assign_label", { name: e.name })} @click=${() => this._open(e, "sensors")}>${t.t("card.assign")}</button>` : P}</div>` : !r && !i.length ? P : M`<div class="readings">
+      ${r ? M`<sp-moisture-bar .value=${r.value} .range=${r.range} .state=${r.state} .checkedFrom=${kt(t, n, this._timeZone)} .l=${t}></sp-moisture-bar>` : P}
+      ${i.length ? M`<div class="chips">${i.map(([e, n]) => M`<sp-reading-chip .role=${e} .waterState=${n.water_state} .value=${n.value} .unit=${n.unit} .state=${n.state} .range=${n.range} .l=${t}></sp-reading-chip>`)}</div>` : P}
     </div>`;
 	}
 };
@@ -6611,7 +6763,7 @@ en = $, en.styles = [U, o`
       .foot { padding: 6px 6px 8px 12px; }
       .warning { padding: 12px; }
     }
-  `], W([z({ attribute: !1 })], $.prototype, "hass", void 0), W([Oe()], $.prototype, "_config", void 0), W([Oe()], $.prototype, "_busy", void 0), W([Oe()], $.prototype, "_photo", void 0), W([Oe()], $.prototype, "_retired", void 0), customElements.get("smart-plants-plant-card-content") || customElements.define(tn, $);
+  `], W([R({ attribute: !1 })], $.prototype, "hass", void 0), W([ke()], $.prototype, "_config", void 0), W([ke()], $.prototype, "_busy", void 0), W([ke()], $.prototype, "_photo", void 0), W([ke()], $.prototype, "_retired", void 0), customElements.get("smart-plants-plant-card-content") || customElements.define(tn, $);
 function cn() {
 	let e = sn(), t = {
 		device_id: "plant_card.editor_plant",

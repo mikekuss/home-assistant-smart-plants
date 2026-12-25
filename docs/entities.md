@@ -59,7 +59,9 @@ valid value.
 - The `*_threshold_percent` attributes of *Soil moisture* are the moisture limits in effect.
   Dashboards can read them without the number entities.
 - *Last watered* is the time of the last logged watering, the same as the `last_watered`
-  attribute of *Needs water*. It's unknown before the first watering.
+  attribute of *Needs water*. It's unknown before the first watering. With an
+  [irrigation](care.md#irrigation), it is the start of the latest run when that is later, and the
+  attribute `watered_by` is `irrigation`.
 - On *Health score*, `configured` lists the readings with sensors (never battery),
   `contributors` the readings in the current score, `confidence` their share from 0 to 1, and
   `confidence_label` is `high` (all), `medium` (at least half), `low` (fewer than half) or
@@ -89,7 +91,9 @@ area, but Home Assistant skips diagnostic entities when an action or a state tri
 device or area, so pick the entity itself there. Every binary sensor of a plant, including the care
 task ones, also has `snoozed` and `snoozed_until` (see [Snoozed plants](#snoozed-plants)).
 
-- `last_watered`: the last logged watering as an ISO timestamp, or `null`.
+- `last_watered`: the last logged watering as an ISO timestamp, or `null`. With an
+  [irrigation](care.md#irrigation), the start of the latest run when that is later;
+  `last_watered_by` is then `irrigation`.
 - `resting_until`: until when the sensor stays off because the soil just got wet. Only there
   while that lasts, and not recorded in history.
 - `sources`: how many soil moisture sensors the plant has. It tells a plant without a moisture

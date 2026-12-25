@@ -369,6 +369,29 @@ state.seedRain = () => {
     unclear: [{ id: "rise-u", at: daysAgo(5), date: daysAgo(5).slice(0, 10), reason: "after_rain", moisture_before: 30, moisture_after: 52 }] };
 };
 if (params.has("rain")) state.seedRain();
+// Opt-in irrigation: a drip line on the first plant and a pump that never
+// stops, two free switches, and a question about wet soil.
+state.seedIrrigation = () => {
+  const p = state.plants[0]; const stamp = (n, hour) => `${daysAgo(n).slice(0, 10)}T${hour}:00:00Z`;
+  const free = (id, name) => state.states.push(sensor(id, "off", { friendly_name: name }));
+  free("switch.mock_herbs", "Herb bed valve"); free("switch.mock_auto", "Irrigation automation"); free("switch.mock_drip", "Balcony drip"); free("switch.mock_pump", "Kitchen pump");
+  const line = (id, name, entity_id, irrigation, plant_ids) => ({ id: id.repeat(32), kind: "irrigation", name, reading: "running", entity_id, plant_mode: "only", plant_ids, has_data: true, no_data_since: null, missing: false, last_rain: null, irrigation });
+  state.waterSources.push(line("b", "Drip line", "switch.mock_drip", { on_since: null, long_run: false, last_run: { start: stamp(1, "06"), minutes: 20 } }, [p.id]),
+    line("c", "Kitchen pump", "switch.mock_pump", { on_since: daysAgo(3), long_run: true, last_run: null }, []));
+  const run = (n, hour, part) => ({ id: `run-${n}-${hour}`, start: stamp(n, hour), end: `${daysAgo(n).slice(0, 10)}T${hour}:20:00Z`, minutes: 20, running: false, open_end: false, long_run: false, moisture_before: null, moisture_after: null, raised: false, still_dry: false, logged: false, ...part });
+  const day = (n, ...runs) => ({ date: daysAgo(n).slice(0, 10), source_id: "b".repeat(32), name: "Drip line", runs });
+  const old = state.waterHistory[p.id] ?? { rain: [], unclear: [] };
+  p.care_events.push(careEvent(uuid(971), "watering", daysAgo(12), { note: null }));
+  state.waterHistory[p.id] = { ...old, causes: [...old.rain.length ? ["rain"] : [], "irrigation"], logged_event_ids: [],
+    irrigation: [day(1, run(1, "18", { moisture_before: 20, moisture_after: 19, still_dry: true }), run(1, "06", {})), day(2, run(2, "06", { moisture_before: 22, moisture_after: 48, raised: true, logged: true })), day(3, run(3, "06", {}))],
+    unclear: [{ id: "rise-i", at: daysAgo(6), date: daysAgo(6).slice(0, 10), reason: "after_irrigation", moisture_before: 28, moisture_after: 47 }] };
+};
+if (params.has("irrigation")) state.seedIrrigation();
+const waterHistory = id => ({ rain: [], irrigation: [], unclear: [], logged_event_ids: [], causes: ["rain"], ...state.waterHistory[id] });
+// The days with water of all plants, as the timeline shows them.
+const waterDays = () => state.plants.flatMap(p => { const h = waterHistory(p.id); return [
+  ...h.rain.map(d => ({ id: `rain-${d.date}`, kind: "rain", date: d.date, at: `${d.date}T00:00:00Z`, amount_mm: d.amount_mm, estimated: d.estimated, name: null, runs: 0, minutes: null, plant_ids: [p.id] })),
+  ...h.irrigation.map(d => ({ id: `irrigation-${d.source_id}-${d.date}`, kind: "irrigation", date: d.date, at: d.runs.at(-1).start, amount_mm: null, estimated: false, name: d.name, runs: d.runs.length, minutes: d.runs.length * 20, plant_ids: [p.id] }))]; });
 state.seedGlobalTimeline = () => {
   state.carePhotos[carePhotoId(4)] = careMeta(4); state.carePhotos[carePhotoId(5)] = careMeta(5);
   state.plants[1].care_events.push(careEvent(uuid(960), "pruning", daysAgo(5), { part: null, note: "Cut back the brown fronds" }, [carePhotoId(4)]));
@@ -520,10 +543,13 @@ async function respond(message) {
       state.archived = state.archived.filter(v => v.id !== r.id); return {};
     }
     case "smart_plants/water/sources": return { sources: copy(state.waterSources) };
-    case "smart_plants/water/history": return copy(state.waterHistory[message.plant_id] ?? { rain: [], unclear: [] });
+    case "smart_plants/water/history": return copy(waterHistory(message.plant_id));
+    case "smart_plants/water/unclear": return { rises: state.plants.flatMap(v => { const h = waterHistory(v.id); return h.unclear.map(rise => ({ ...copy(rise), plant_id: v.id, causes: h.causes })); }) };
+    case "smart_plants/water/check_irrigation": return { error: null, on_since: message.entity_id === "switch.mock_auto" ? daysAgo(3) : null, long_run: message.entity_id === "switch.mock_auto", runs: 7, last_run: { start: daysAgo(1), minutes: 15 }, logged_plant_ids: message.entity_id === "switch.mock_herbs" ? [state.plants[0].id] : [] };
+    case "smart_plants/water/set_irrigation": { const source = { id: message.source_id ?? "d".repeat(32), kind: "irrigation", name: message.name, reading: "running", entity_id: message.entity_id, plant_mode: "only", plant_ids: message.plant_ids, has_data: true, no_data_since: null, missing: false, last_rain: null, irrigation: { on_since: null, long_run: false, last_run: null } }; state.waterSources = [...state.waterSources.filter(v => v.id !== source.id), source]; return { source: copy(source) }; }
     case "smart_plants/water/check_rain_sensor": return { error: null, reading: "counter", question: null, days: [6, 3, 2, 1].map((n, i) => ({ date: daysAgo(n).slice(0, 10), amount_mm: [0.6, 4.8, 12.4, 2.3][i], estimated: false })) };
-    case "smart_plants/water/set_rain_sensor": state.waterSources = [{ id: "a".repeat(32), kind: "rain", name: null, reading: "counter", entity_id: message.entity_id, plant_mode: "except", plant_ids: message.excluded_plant_ids, has_data: true, no_data_since: null, missing: false, last_rain: { date: daysAgo(1).slice(0, 10), amount_mm: 2.3 } }]; return { source: copy(state.waterSources[0]) };
-    case "smart_plants/water/remove_source": state.waterSources = []; return {};
+    case "smart_plants/water/set_rain_sensor": state.waterSources = [...state.waterSources.filter(v => v.kind !== "rain"), { id: "a".repeat(32), kind: "rain", name: null, reading: "counter", entity_id: message.entity_id, plant_mode: "except", plant_ids: message.excluded_plant_ids, has_data: true, no_data_since: null, missing: false, last_rain: { date: daysAgo(1).slice(0, 10), amount_mm: 2.3 }, irrigation: null }]; return { source: copy(state.waterSources.at(-1)) };
+    case "smart_plants/water/remove_source": state.waterSources = state.waterSources.filter(v => v.id !== message.source_id); return {};
     case "smart_plants/water/answer": { const h = state.waterHistory[message.plant_id]; h.unclear = h.unclear.filter(rise => rise.id !== message.record_id); return {}; }
     case "smart_plants/water/hide": return {};
     case "smart_plants/plants/overview": return { plants: state.plants.map(overviewOf) };
@@ -563,15 +589,15 @@ async function respond(message) {
       if (message.plant_id) { scope = scope.filter(v => v.id === message.plant_id); if (!scope.length) reject("not_found"); }
       const all = scope.flatMap(v => v.events.map(e => ({ ...copy(e), plant_id: v.id, retired: v.retired })))
         .sort((a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at) || a.id.localeCompare(b.id));
-      const facets = message.cursor ? null : { kinds: [...new Set(all.map(e => e.kind))], has_photos: all.some(e => e.photos?.length) };
-      let list = all.filter(e => (!message.kinds || message.kinds.includes(e.kind)) && (e.photos?.length || !(message.with_photos || message.photo_kinds?.includes(e.kind))));
+      const facets = message.cursor ? null : { kinds: [...new Set(all.map(e => e.kind))], has_photos: all.some(e => e.photos?.length), water: [...new Set(waterDays().map(d => d.kind))] };
+      let list = message.care === false ? [] : all.filter(e => (!message.kinds || message.kinds.includes(e.kind)) && (e.photos?.length || !(message.with_photos || message.photo_kinds?.includes(e.kind))));
       if (message.cursor) {
         const [at, id] = message.cursor.split("|"); const t = Date.parse(at);
         list = list.filter(e => Date.parse(e.occurred_at) < t || (Date.parse(e.occurred_at) === t && e.id > id));
       }
       const limit = message.limit ?? 50; const page = list.slice(0, limit); const last = page.at(-1);
       const care_photos = Object.fromEntries(page.flatMap(e => e.photos ?? []).filter(id => state.carePhotos[id]).map(id => [id, copy(state.carePhotos[id])]));
-      return { events: page, care_photos, next_cursor: list.length > limit && last ? `${new Date(Date.parse(last.occurred_at)).toISOString()}|${last.id}` : null, facets };
+      return { events: page, care_photos, next_cursor: list.length > limit && last ? `${new Date(Date.parse(last.occurred_at)).toISOString()}|${last.id}` : null, facets, ...message.water ? { water: message.cursor ? [] : waterDays().filter(d => message.water.includes(d.kind)) } : {} };
     }
     case "smart_plants/care/add_watering":
     case "smart_plants/care/add": {

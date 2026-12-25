@@ -12,10 +12,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   state or set a wet or dry reminder.
 - The admin action `smart_plants.get_care_history` returns a plant’s care events and their origin.
 - **Shed or garage** as a placement.
-- **Rain:** choose a rain sensor under **⋮** > **Rain** on the overview. A preview shows the rain of
+- **Rain:** choose a rain sensor under **⋮** > **Rain and irrigation** on the overview. A preview shows the rain of
   the last 7 days first. The care history of the plants it reaches then shows rainy days with
   their amount, and rain is no longer mistaken for a watering. When Smart Plants can't tell, it
   asks. *Too wet* waits 24 hours after rain. Without a rain sensor nothing changes.
+- **Irrigation:** add a valve, switch or running sensor and its plants on the same page. Runs show
+  in the care history with their length and the soil moisture, count as *Last watered*, and are no
+  longer mistaken for a watering. *Needs water* waits until 2 hours after the first run of a day;
+  an alert that is on stays on. Smart Plants never switches anything. Without an irrigation nothing
+  changes.
+- **Soil got wet** on that page lists what Smart Plants couldn't explain in the last 7 days.
+- The care timeline has filters for rain and irrigation, both off at first.
 - *Needs water* and *Too wet* have the attribute `resting_until` while they stay off because the
   soil just got wet.
 

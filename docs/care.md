@@ -184,8 +184,8 @@ still open.
 
 ### Rain
 
-A rain sensor of your own shows when rain has watered your plants. Open **⋮** > **Rain** on the
-overview and choose **Choose a rain sensor**. Smart Plants lists the sensors that measure rain
+A rain sensor of your own shows when rain has watered your plants. Open **⋮** > **Rain and
+irrigation** on the overview and choose **Choose a rain sensor**. Smart Plants lists the sensors that measure rain
 (device class *precipitation* or *precipitation intensity*) and wet/dry sensors (*moisture*),
 but not the sensors your plants already use, such as a contact in a water tray.
 
@@ -223,6 +223,54 @@ in a day is kept but gets no line. Amounts use Home Assistant's unit for precipi
 
 Smart Plants keeps 13 months of rain. When you remove the sensor, the rain so far stays in the
 history.
+
+### Irrigation
+
+A drip line or a sprinkler that Home Assistant controls can show in the care history when water
+ran. Smart Plants only reads its state. It never opens a valve or switches anything.
+
+Open **⋮** > **Rain and irrigation** on the overview and choose **Add irrigation**:
+
+- **Valve or switch:** a valve (device class *water* or none), a switch, or a binary sensor that
+  is on while water runs (device class *running* or none). An entity can belong to one irrigation,
+  and sensors your plants use aren't offered.
+- **Check:** the dialog says how often it ran in the last 7 days. If it has been on for 12 hours
+  or more, it asks whether this is the switch that turns an automation on and off; choose the
+  valve itself then. It also tells you when an automation of yours
+  [already logs these runs](automations.md#actions) as waterings.
+- **Name and plants:** choose the plants its water reaches. Recording starts when you save;
+  earlier runs aren't taken over.
+
+A plant's **Care history** then has a line for each run, for example *Irrigation, 20 min* with
+*Soil 22 → 48%*, or *Soil 18% afterwards* when the soil didn't get wetter. From the next day on,
+the runs of a day share one line, and days with nothing but rain and irrigation share one too.
+Tap a line to open it. Today, open questions and runs that need a look keep their own line. The
+chip **Irrigation** lists all runs and sums up the last 30 days.
+
+- **Irrigation is not a watering in the care log.** It never completes a care task, and it isn't
+  counted in the number of waterings. *Last watered* does show the latest run, marked
+  *(irrigation)*.
+- **Irrigation or watering:** when the soil gets wet from 15 minutes before a run until 2 hours
+  after it, it was the irrigation, and no watering is logged. If it rained at the same time, both
+  lines show the soil. Up to 6 hours after the run, while the source had no data, or when it is on
+  for unusually long, Smart Plants asks you. If it was wrong, choose **⋮** > **This was a
+  watering**.
+- **Needs water waits** until 2 hours after the end of the first run of the day. Later runs that
+  day don't make it wait again, and an alert that is already on stays on. So a clogged drip line
+  doesn't hide a dry plant. **Too wet** waits 24 hours after a run that wet the soil, as after a
+  watering.
+- **On for 12 hours or more** without a break counts as neither *Last watered* nor a reason to
+  wait. The page asks whether this is the switch for the automation.
+- **No data is never "off".** While the entity is unavailable, a run stays open. When it comes back
+  within 12 hours and is still on, the run goes on; when it is off, the run ends at the last time
+  it was known to be on and says *Exact end unknown*. A restart of Home Assistant works the same way.
+- **An entity that is gone** raises a repair issue. A renamed one keeps working.
+
+Below the irrigations, **Soil got wet** lists the open questions of all plants from the last 7
+days, only while there are any. An answer can be undone.
+
+The **Care timeline** of all plants can show rain and irrigation too. Both are off at first; turn
+them on under **Filter**. The filters only show once there is rain or irrigation.
 
 ### Waterings from the soil moisture sensor
 
@@ -268,7 +316,7 @@ Rain raises the soil moisture just the same, so by default the plant's
 The **Detect waterings** switch in the **Placement and water** card on the plant's **Settings**
 tab shows what applies and why. Use it to choose differently for one plant. If you turn it on
 where rain arrives, rain counts as a watering there too, unless a [rain sensor](#rain) covers the
-plant. Once a plant has its own choice, it
+plant. Water from an [irrigation](#irrigation) you added is never logged as a watering. Once a plant has its own choice, it
 keeps it when you change the placement. While that choice differs from the default, **Use the
 default for this placement** goes back to it. A retired plant keeps its choice when you restore
 it.

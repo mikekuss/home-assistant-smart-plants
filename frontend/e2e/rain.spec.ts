@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { audit } from "./audit.js";
 
-// The Rain page and rain in a plant's care history, in the packaged artifact
+// The Rain and irrigation page and rain in a plant's care history, in the packaged artifact
 // with synthetic data.
 type HarnessWindow = { __smartPlantsHarness: { messages: Array<Record<string, unknown>>; unexpected: string[] } };
 const sent = (page: Page, type: string) => page.evaluate(name => (window as unknown as HarnessWindow).__smartPlantsHarness.messages.filter(m => m.type === `smart_plants/water/${name}`), type);
@@ -11,8 +11,8 @@ const history = (page: Page) => page.locator("smart-plants-panel .care-history")
 test("a rain sensor is chosen with a preview, changed and removed", async ({ page }, info) => {
   await page.goto("/frontend/e2e/harness.html?seed&rain");
   await page.getByRole("button", { name: "Menu", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Rain", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Rain", exact: true })).toBeVisible();
+  await page.getByRole("menuitem", { name: "Rain and irrigation", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Rain and irrigation", exact: true })).toBeVisible();
   await audit(page, info, "rain-empty");
 
   await rainPage(page).getByRole("button", { name: "Choose a rain sensor" }).focus();
