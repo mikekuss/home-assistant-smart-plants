@@ -66,6 +66,11 @@ class _GuardedStore(Store[dict[str, Any]]):
         if not self.keep_file:
             super().async_delay_save(data_func, delay)
 
+    async def _async_handle_write_data(self, *args: Any) -> None:
+        # Also a write that was scheduled before the file became read-only.
+        if not self.keep_file:
+            await super()._async_handle_write_data(*args)  # type: ignore[no-untyped-call]
+
     async def async_load_guarded(self, what: str) -> Mapping[str, Any]:
         """Return the stored data, or nothing; never raise."""
         try:
@@ -109,6 +114,10 @@ class WaterSourceStore:
             hass, WATER_SOURCES_STORAGE_VERSION, WATER_SOURCES_STORAGE_KEY
         )
 
+    def keep_file(self) -> None:
+        """Leave the file as it is until the next start."""
+        self._store.keep_file = True
+
     async def async_load(self) -> dict[str, WaterSource]:
         stored = await self._store.async_load_guarded("rain and irrigation settings")
         sources = _parse_all(
@@ -140,6 +149,10 @@ class WaterLogStore:
         self._store = _GuardedStore(
             hass, WATER_LOG_STORAGE_VERSION, WATER_LOG_STORAGE_KEY
         )
+
+    def keep_file(self) -> None:
+        """Leave the file as it is until the next start."""
+        self._store.keep_file = True
 
     async def async_load(self) -> StoredWaterLog:
         stored = await self._store.async_load_guarded("rain and irrigation records")

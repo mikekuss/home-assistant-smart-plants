@@ -24,6 +24,7 @@ from .water_rules import (
     COUNTER_RESET_MM,
     COUNTER_RESET_SHARE,
     COUNTER_RETURN_WINDOW,
+    GAP_MIN,
     INTENSITY_HOLD,
     RAIN_MAX_MM_PER_HOUR,
     RAIN_MAX_STEP_MM,
@@ -179,11 +180,14 @@ class RainReader:
         )
 
     def _count(self, now: datetime, value: float) -> RainStep | None:
-        last, late = self.last, self._gap
+        last = self.last
         if last is None:
             # The counter may have been running for years.
             self.last = LastReading(value, now)
             return None
+        # A restart or a hiccup takes a moment; only after a real gap nobody
+        # knows when the rain fell.
+        late = self._gap and now - last.at >= GAP_MIN
         before, before_at = last.before, last.before_at
         if before_at is None or now - before_at > COUNTER_RETURN_WINDOW:
             before = before_at = None

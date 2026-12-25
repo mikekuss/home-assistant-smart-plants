@@ -78,7 +78,6 @@ class WaterLog:
                 running=step.running,
                 amount_mm=add_amounts(latest.amount_mm, step.amount_mm),
                 estimated=latest.estimated or step.estimated,
-                late=latest.late or step.late,
             )
             return
         if latest is not None and latest.running:
@@ -108,11 +107,16 @@ class WaterLog:
     def _continues(
         latest: WaterRecord, step: RainStep, plant_ids: Collection[str]
     ) -> bool:
-        return (
-            latest.plants.keys() == set(plant_ids)
-            and local_day(latest.start) == local_day(step.start)
-            and step.start - latest.end < RECORD_MERGE_PAUSE
-        )
+        if latest.plants.keys() != set(plant_ids) or local_day(
+            latest.start
+        ) != local_day(step.start):
+            return False
+        if step.late == latest.late:
+            return step.start - latest.end < RECORD_MERGE_PAUSE
+        # When a late amount fell is only known roughly, when a watched shower
+        # fell is known. After a short gap the late amount belongs to the
+        # shower around it, whose times still hold; otherwise they stay apart.
+        return step.late and step.end - latest.end < RECORD_MERGE_PAUSE
 
     def add_gap(self, source_id: str, start: datetime, end: datetime) -> bool:
         """Note that a source had no data; return whether it was worth noting."""
@@ -188,7 +192,15 @@ class WaterLog:
         plants: Mapping[str, datetime],
     ) -> None:
         """Add rain from before the source was set up, for plants that existed."""
+        # Another or the same sensor may have been set up before. Its rain is
+        # still in the log, so only what fell after it is new.
+        known_until = max(
+            (record.end for record in self._records.values() if record.kind == "rain"),
+            default=None,
+        )
         for step in steps:
+            if known_until is not None and step.start <= known_until:
+                continue
             self.add_rain(
                 source,
                 step,

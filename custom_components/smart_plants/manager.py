@@ -776,8 +776,7 @@ class SmartPlantsManager:
             await tracker.async_load()
             tracker.start()
             self._water = WaterTracker(self._hass, self)
-            await self._water.async_load()
-            self._water.start()
+            await self._water.async_setup()
             self._sync_snooze_timers()
             self._sync_winter_check()
             self._loaded = True
@@ -787,9 +786,7 @@ class SmartPlantsManager:
             if self._unsub_registry is not None:
                 self._unsub_registry()
                 self._unsub_registry = None
-            if self._water is not None:
-                await self._water.async_close()
-                self._water = None
+            await self._async_close_water()
             if self._reading_tracker is not None:
                 await self._reading_tracker.async_close()
                 self._reading_tracker = None
@@ -1056,7 +1053,16 @@ class SmartPlantsManager:
                 if role not in changed:
                     controller.refresh()
 
-    async def async_unload(self) -> None:  # noqa: PLR0915
+    async def _async_close_water(self) -> None:
+        if self._water is None:
+            return
+        try:
+            await self._water.async_close()
+        except Exception:
+            _LOGGER.exception("Smart Plants could not save its rain records")
+        self._water = None
+
+    async def async_unload(self) -> None:
         # Close admission before waiting so queued mutations cannot overtake
         # unload and write through a stale manager reference.
         self._closing = True
@@ -1106,12 +1112,7 @@ class SmartPlantsManager:
             except Exception:
                 _LOGGER.exception("Smart Plants reading task tracker close failed")
             self._reading_tracker = None
-        if self._water is not None:
-            try:
-                await self._water.async_close()
-            except Exception:
-                _LOGGER.exception("Smart Plants could not save its rain records")
-            self._water = None
+        await self._async_close_water()
         try:
             self._close_all_controllers()
         except Exception:

@@ -65,7 +65,7 @@ from .rain_reader import (
 from .water import WaterSource, new_id
 from .water_log import WaterLog
 from .water_rules import RAIN_PREVIEW_DAYS, TICK_INTERVAL, TICKS_PER_SAVE
-from .water_store import WaterLogStore, WaterSourceStore
+from .water_store import StoredWaterLog, WaterLogStore, WaterSourceStore
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -171,7 +171,29 @@ class WaterTracker:
 
     # --- Lifecycle ---------------------------------------------------------
 
-    async def async_load(self) -> None:
+    async def async_setup(self) -> None:
+        """
+        Load and start. An error here never keeps the plants from loading.
+
+        Rain is then off until the next start, and both files stay as they are.
+        """
+        try:
+            await self._async_load()
+            self._start()
+        except Exception:
+            _LOGGER.exception(
+                "Smart Plants could not start reading rain; the plants are not affected"
+            )
+            self._source_store.keep_file()
+            self._log_store.keep_file()
+            self._stop_watching()
+            self._running = False
+            self._sources = {}
+            self._readers = {}
+            self._reached = {}
+            self._log = WaterLog(StoredWaterLog())
+
+    async def _async_load(self) -> None:
         self._sources = await self._source_store.async_load()
         self._log = WaterLog(await self._log_store.async_load())
         snapshot = self._manager.snapshot
@@ -183,7 +205,7 @@ class WaterTracker:
         if self._log.prune(dt_util.utcnow()) or changed:
             self._schedule_save()
 
-    def start(self) -> None:
+    def _start(self) -> None:
         self._running = True
         self._unsub_stop = self._hass.bus.async_listen_once(
             EVENT_HOMEASSISTANT_STOP, self._on_stop
@@ -346,7 +368,8 @@ class WaterTracker:
         controller = self._manager.get_moisture_controller(plant_id)
         if controller is None:
             return None
-        return role_reading("moisture", controller.current_evaluation)
+        value = role_reading("moisture", controller.current_evaluation)
+        return value if isinstance(value, float) else None
 
     @callback
     def _on_tick(self, now: datetime) -> None:

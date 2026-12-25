@@ -248,9 +248,51 @@ async def test_restart_during_rain(
     await rain(4)
     assert water.has_data(water.sources[0].id)
     (record,) = water.log.for_plant(aloe.id)
-    assert (record.amount_mm, record.late) == (4, True)
+    assert (record.amount_mm, record.late) == (4, False)
     (gap,) = water.log.gaps
     assert gap.end - gap.start == 35 * MINUTE
+
+
+async def test_a_quick_restart_does_not_make_a_shower_late(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, rain: Rain
+) -> None:
+    await rain(0)
+    entry = await _setup(hass)
+    aloe = await _plant(entry.runtime_data.manager, "Aloe")
+    await entry.runtime_data.manager.water.async_set_rain_source(RAIN)
+    await rain(1)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    hass.states.async_set(RAIN, "1.5", COUNTER)
+    freezer.tick(MINUTE)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    await rain(3)
+    (record,) = entry.runtime_data.manager.water.log.for_plant(aloe.id)
+    assert (record.amount_mm, record.late) == (3, False)
+
+
+async def test_late_rain_and_a_watched_shower(hass: HomeAssistant, rain: Rain) -> None:
+    """A long gap is a late record of its own; a watched shower stays exact."""
+    await rain(0)
+    manager = (await _setup(hass)).runtime_data.manager
+    aloe = await _plant(manager, "Aloe")
+    await manager.water.async_set_rain_source(RAIN)
+    await rain(1)
+    # Away for 20 minutes in the middle of the shower: still one shower.
+    await rain(STATE_UNAVAILABLE)
+    await rain(4, 20 * MINUTE)
+    await rain(5)
+    # Away for three hours: nobody knows when these 6 mm fell.
+    await rain(STATE_UNAVAILABLE)
+    await rain(11, 3 * HOUR)
+    # And from here on it is watched again.
+    await rain(12)
+    records = manager.water.log.for_plant(aloe.id)
+    assert [(record.amount_mm, record.late) for record in records] == [
+        (5, False),
+        (6, True),
+        (1, False),
+    ]
 
 
 async def test_home_assistant_stopping_saves_how_far_it_read(
@@ -289,7 +331,7 @@ async def test_outage_is_a_gap_and_not_dry(hass: HomeAssistant, rain: Rain) -> N
     await rain(STATE_UNAVAILABLE)
     await rain(0.8, MINUTE)
     assert len(manager.water.log.gaps) == 1
-    assert _seen(manager.water, aloe.id) == [("10. 10:27", 0.8)]
+    assert _seen(manager.water, aloe.id) == [("10. 10:28", 0.8)]
 
 
 async def test_removed_state_is_an_outage(hass: HomeAssistant, rain: Rain) -> None:
@@ -537,6 +579,32 @@ async def test_setup_takes_over_the_previewed_days(
     assert _seen(manager.water, aloe.id)[-1] == ("10. 10:05", 0.5)
 
 
+@pytest.mark.parametrize("same_sensor", [True, False])
+async def test_setting_the_sensor_up_again_adds_no_rain_twice(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    same_sensor: bool,  # noqa: FBT001
+) -> None:
+    manager = (await _setup(hass)).runtime_data.manager
+    freezer.move_to(NOW - 72 * HOUR)
+    aloe = await _plant(manager, "Aloe")
+    freezer.move_to(NOW)
+    water = manager.water
+    first = _history((60 * HOUR, 0), (59 * HOUR, 4), (24 * HOUR, 9))
+    source = await _with_history(hass, water, first, method="async_set_rain_source")
+    before = _seen(water, aloe.id)
+    assert [amount for _, amount in before] == [4, 5]
+    await water.async_remove_source(source.id)
+
+    # The other sensor saw the same rain a little differently, and an hour ago
+    # another 2 mm that nobody watched.
+    again = [*first, *_history((HOUR, 11))]
+    if not same_sensor:
+        again = _history((60 * HOUR, 100), (58.9 * HOUR, 104), (HOUR, 106))
+    await _with_history(hass, water, again, method="async_set_rain_source")
+    assert _seen(water, aloe.id) == [*before, ("10. 09:00", 2)]
+
+
 async def test_change_and_remove_the_sensor(hass: HomeAssistant, rain: Rain) -> None:
     await rain(1)
     other = "sensor.mock_other_rain"
@@ -743,6 +811,39 @@ async def test_damaged_file_never_stops_the_plants(
     assert manager.water.sources == ()
     assert manager.water.log.records == ()
     await _plant(manager, "Aloe")
+
+
+@pytest.mark.parametrize("step", ["_async_load", "_start", "_add_reader"])
+async def test_an_unexpected_error_never_stops_the_plants(
+    hass: HomeAssistant, hass_storage: dict[str, Any], rain: Rain, step: str
+) -> None:
+    await rain(0)
+    entry = await _setup(hass)
+    manager = entry.runtime_data.manager
+    aloe = await _plant(manager, "Aloe")
+    await manager.water.async_set_rain_source(RAIN)
+    await rain(1)
+    await hass.config_entries.async_unload(entry.entry_id)
+    keys = (WATER_SOURCES_STORAGE_KEY, WATER_LOG_STORAGE_KEY)
+    stored = json.dumps([hass_storage[key] for key in keys])
+
+    with patch.object(WaterTracker, step, side_effect=RuntimeError("boom")):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    manager = entry.runtime_data.manager
+    assert manager.get_plant(aloe.id).name == "Aloe"
+    assert manager.water.sources == ()
+    await rain(5)
+    with pytest.raises(SmartPlantsStorageError):
+        await manager.water.async_set_rain_source(RAIN)
+    diagnostics = await async_get_config_entry_diagnostics(hass, entry)
+    assert diagnostics["water"]["sources"] == []
+    await hass.config_entries.async_unload(entry.entry_id)
+    # Nothing was overwritten, so the next start has it all again.
+    assert json.dumps([hass_storage[key] for key in keys]) == stored
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert len(_seen(entry.runtime_data.manager.water, aloe.id)) == 1
 
 
 async def test_damaged_entries_are_left_out(
