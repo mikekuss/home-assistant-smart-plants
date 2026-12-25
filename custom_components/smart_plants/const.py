@@ -33,6 +33,13 @@ STORAGE_MINOR_VERSION = 25
 # sensor-driven changes never bump a plant revision.
 READING_STATE_STORAGE_KEY = f"{DOMAIN}.reading_state"
 READING_STATE_STORAGE_VERSION = 1
+# Sensors that measure rain, and later irrigation; settings the user made.
+WATER_SOURCES_STORAGE_KEY = f"{DOMAIN}.water_sources"
+WATER_SOURCES_STORAGE_VERSION = 1
+# When water arrived, with the last value of each source. Kept apart from the
+# sources, because it grows on its own and can be lost without breaking setup.
+WATER_LOG_STORAGE_KEY = f"{DOMAIN}.water_log"
+WATER_LOG_STORAGE_VERSION = 1
 # ThumbHash placeholders of the stored photos, plus size and content hash of
 # the photos on care entries; a cache that is rebuilt from the photo files
 # when it is missing. Version 2 added the care photo fields.

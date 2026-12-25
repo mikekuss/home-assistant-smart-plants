@@ -1,0 +1,347 @@
+"""
+Rain and irrigation as facts of their own, apart from the care history.
+
+A ``WaterSource`` is an entity that tells when water arrived. A
+``WaterRecord`` is one shower, one irrigation run, or a rise of the soil
+moisture nobody has explained yet. A record never crosses local midnight, and
+all its plants got all of its water: when the plants change while it rains, a
+new record starts. Amounts are always in millimetres.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import TYPE_CHECKING, Any, Final, Self
+from uuid import uuid4
+
+from .care import parse_utc_timestamp, utc_timestamp
+from .models import SensorSource, rain_reach
+
+if TYPE_CHECKING:
+    from .models import PlantRecord
+
+SOURCE_KINDS: Final = frozenset({"rain", "irrigation"})
+# "unclear": the soil got wet and no source explains it. It has no source.
+RECORD_KINDS: Final = SOURCE_KINDS | {"unclear"}
+# What the entity's state means:
+# counter: rain since midnight, this month or ever, rising until it restarts
+# report: rain since the sensor's last report
+# intensity: rain per hour, right now
+# wet: whether it rains (binary sensor)
+# running: whether water flows (valve, switch or binary sensor)
+RAIN_READINGS: Final = frozenset({"counter", "report", "intensity", "wet"})
+SOURCE_READINGS: Final[Mapping[str, frozenset[str]]] = {
+    "rain": RAIN_READINGS,
+    "irrigation": frozenset({"running"}),
+}
+# Which plants a source reaches: all but the listed ones, or only those. Rain
+# also needs a placement it can reach.
+PLANT_MODES: Final = frozenset({"except", "only"})
+# What someone said a record's rise of the soil moisture was for one plant.
+WATER_ANSWERS: Final = frozenset({"watering", "rain", "irrigation", "other"})
+
+_MAX_NAME: Final = 120
+_MAX_REASON: Final = 60
+_ID_LENGTH: Final = 32
+
+
+def new_id() -> str:
+    return uuid4().hex
+
+
+def _text(value: object, name: str, maximum: int) -> str:
+    if not isinstance(value, str) or not value or len(value) > maximum:
+        raise ValueError(f"{name} is invalid")
+    return value
+
+
+def _optional_text(value: object, name: str, maximum: int) -> str | None:
+    return None if value is None else _text(value, name, maximum)
+
+
+def _choice(value: object, name: str, choices: Iterable[str]) -> str:
+    if not isinstance(value, str) or value not in choices:
+        raise ValueError(f"{name} is not a known value")
+    return value
+
+
+def _optional_number(value: object, name: str) -> float | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise ValueError(f"{name} is not a number")
+    if not math.isfinite(value) or value < 0:
+        raise ValueError(f"{name} is out of range")
+    return float(value)
+
+
+def _boolean(value: object, name: str) -> bool:
+    if not isinstance(value, bool):
+        raise ValueError(f"{name} is not true or false")
+    return value
+
+
+def _time(value: object, name: str) -> datetime:
+    if not isinstance(value, str):
+        raise ValueError(f"{name} is not a time")
+    return parse_utc_timestamp(value, name)
+
+
+def _optional_time(value: object, name: str) -> datetime | None:
+    return None if value is None else _time(value, name)
+
+
+def _mapping(value: object, name: str) -> Mapping[str, Any]:
+    if not isinstance(value, Mapping):
+        raise ValueError(f"{name} is not an object")
+    return value
+
+
+def _time_or_none(value: datetime | None) -> str | None:
+    return None if value is None else utc_timestamp(value)
+
+
+@dataclass(frozen=True, slots=True)
+class WaterSource:
+    """Where water comes from, and which plants it reaches."""
+
+    id: str
+    kind: str
+    reading: str
+    entity: SensorSource
+    created_at: datetime
+    # Irrigation has a name; rain needs none.
+    name: str | None = None
+    # A flow meter that measures what the entity only switches.
+    amount_entity: SensorSource | None = None
+    plant_mode: str = "except"
+    plant_ids: tuple[str, ...] = ()
+
+    @classmethod
+    def from_storage(cls, data: object) -> Self:
+        values = _mapping(data, "water source")
+        kind = _choice(values.get("kind"), "kind", SOURCE_KINDS)
+        amount_entity = values.get("amount_entity")
+        plant_ids = values.get("plant_ids")
+        if not isinstance(plant_ids, list):
+            raise ValueError("plant_ids is not a list")
+        return cls(
+            id=_text(values.get("id"), "id", _ID_LENGTH),
+            kind=kind,
+            reading=_choice(values.get("reading"), "reading", SOURCE_READINGS[kind]),
+            entity=SensorSource.from_storage(values.get("entity")),
+            created_at=_time(values.get("created_at"), "created_at"),
+            name=_optional_text(values.get("name"), "name", _MAX_NAME),
+            amount_entity=(
+                None
+                if amount_entity is None
+                else SensorSource.from_storage(amount_entity)
+            ),
+            plant_mode=_choice(values.get("plant_mode"), "plant_mode", PLANT_MODES),
+            plant_ids=tuple(
+                dict.fromkeys(_text(item, "plant id", 64) for item in plant_ids)
+            ),
+        )
+
+    def as_storage(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "kind": self.kind,
+            "reading": self.reading,
+            "entity": self.entity.as_storage(),
+            "created_at": utc_timestamp(self.created_at),
+            "name": self.name,
+            "amount_entity": (
+                None if self.amount_entity is None else self.amount_entity.as_storage()
+            ),
+            "plant_mode": self.plant_mode,
+            "plant_ids": list(self.plant_ids),
+        }
+
+    def reaches(self, plant: PlantRecord) -> bool:
+        """Return whether water from this source arrives at ``plant`` now."""
+        if plant.lifecycle_state != "active":
+            return False
+        if (plant.id in self.plant_ids) != (self.plant_mode == "only"):
+            return False
+        return self.kind != "rain" or rain_reach(plant.placement) == "open"
+
+
+@dataclass(frozen=True, slots=True)
+class PlantWater:
+    """What one record meant for one plant."""
+
+    moisture_before: float | None = None
+    moisture_after: float | None = None
+    moisture_after_at: datetime | None = None
+    # A correction by the user, and the care entry it created, if any.
+    answer: str | None = None
+    care_event_id: str | None = None
+    # Removed from this plant's history; other plants still show the record.
+    hidden: bool = False
+
+    @classmethod
+    def from_storage(cls, data: object) -> Self:
+        values = _mapping(data, "plant water")
+        answer = values.get("answer")
+        return cls(
+            moisture_before=_optional_number(
+                values.get("moisture_before"), "moisture_before"
+            ),
+            moisture_after=_optional_number(
+                values.get("moisture_after"), "moisture_after"
+            ),
+            moisture_after_at=_optional_time(
+                values.get("moisture_after_at"), "moisture_after_at"
+            ),
+            answer=None if answer is None else _choice(answer, "answer", WATER_ANSWERS),
+            care_event_id=_optional_text(
+                values.get("care_event_id"), "care_event_id", 64
+            ),
+            hidden=_boolean(values.get("hidden", False), "hidden"),
+        )
+
+    def as_storage(self) -> dict[str, Any]:
+        """Return only what is set; most records reach many plants."""
+        stored = {
+            "moisture_before": self.moisture_before,
+            "moisture_after": self.moisture_after,
+            "moisture_after_at": _time_or_none(self.moisture_after_at),
+            "answer": self.answer,
+            "care_event_id": self.care_event_id,
+            "hidden": self.hidden or None,
+        }
+        return {key: value for key, value in stored.items() if value is not None}
+
+
+@dataclass(frozen=True, slots=True)
+class WaterRecord:
+    """One shower, one run, or one unexplained rise of the soil moisture."""
+
+    id: str
+    kind: str
+    start: datetime
+    # The last time water was seen. While ``running`` it keeps moving.
+    end: datetime
+    source_id: str | None = None
+    # The source's name back then, so the entry stays readable without it.
+    source_name: str | None = None
+    running: bool = False
+    amount_mm: float | None = None
+    # For a flow meter, which knows litres but not the area they fell on.
+    amount_l: float | None = None
+    # The amount was worked out from the intensity.
+    estimated: bool = False
+    # The amount arrived after a time without data: it fell at some point
+    # between ``start`` and ``end``.
+    late: bool = False
+    # Why an unclear record is unclear.
+    reason: str | None = None
+    plants: Mapping[str, PlantWater] = field(default_factory=dict)
+
+    @classmethod
+    def from_storage(cls, data: object) -> Self:
+        values = _mapping(data, "water record")
+        start = _time(values.get("start"), "start")
+        end = _time(values.get("end"), "end")
+        if end < start:
+            raise ValueError("a water record ends before it starts")
+        return cls(
+            id=_text(values.get("id"), "id", _ID_LENGTH),
+            kind=_choice(values.get("kind"), "kind", RECORD_KINDS),
+            start=start,
+            end=end,
+            source_id=_optional_text(values.get("source_id"), "source_id", _ID_LENGTH),
+            source_name=_optional_text(
+                values.get("source_name"), "source_name", _MAX_NAME
+            ),
+            running=_boolean(values.get("running", False), "running"),
+            amount_mm=_optional_number(values.get("amount_mm"), "amount_mm"),
+            amount_l=_optional_number(values.get("amount_l"), "amount_l"),
+            estimated=_boolean(values.get("estimated", False), "estimated"),
+            late=_boolean(values.get("late", False), "late"),
+            reason=_optional_text(values.get("reason"), "reason", _MAX_REASON),
+            plants={
+                _text(plant_id, "plant id", 64): PlantWater.from_storage(water)
+                for plant_id, water in _mapping(values.get("plants"), "plants").items()
+            },
+        )
+
+    def as_storage(self) -> dict[str, Any]:
+        stored = {
+            "id": self.id,
+            "kind": self.kind,
+            "start": utc_timestamp(self.start),
+            "end": utc_timestamp(self.end),
+            "source_id": self.source_id,
+            "source_name": self.source_name,
+            "running": self.running or None,
+            "amount_mm": self.amount_mm,
+            "amount_l": self.amount_l,
+            "estimated": self.estimated or None,
+            "late": self.late or None,
+            "reason": self.reason,
+            "plants": {key: water.as_storage() for key, water in self.plants.items()},
+        }
+        return {key: value for key, value in stored.items() if value is not None}
+
+
+@dataclass(frozen=True, slots=True)
+class WaterGap:
+    """A time a source had no data; whether water arrived then is unknown."""
+
+    source_id: str
+    start: datetime
+    end: datetime
+
+    @classmethod
+    def from_storage(cls, data: object) -> Self:
+        values = _mapping(data, "water gap")
+        start = _time(values.get("start"), "start")
+        end = _time(values.get("end"), "end")
+        if end < start:
+            raise ValueError("a water gap ends before it starts")
+        return cls(_text(values.get("source_id"), "source_id", _ID_LENGTH), start, end)
+
+    def as_storage(self) -> dict[str, Any]:
+        return {
+            "source_id": self.source_id,
+            "start": utc_timestamp(self.start),
+            "end": utc_timestamp(self.end),
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class LastReading:
+    """The last value of a source, so a restart doesn't lose or invent rain."""
+
+    value: float
+    # When the source was last known to have this value.
+    at: datetime
+    # The value before a counter fell to about zero, while it may still return.
+    before: float | None = None
+    before_at: datetime | None = None
+
+    @classmethod
+    def from_storage(cls, data: object) -> Self:
+        values = _mapping(data, "last reading")
+        value = _optional_number(values.get("value"), "value")
+        if value is None:
+            raise ValueError("a last reading needs a value")
+        return cls(
+            value,
+            _time(values.get("at"), "at"),
+            _optional_number(values.get("before"), "before"),
+            _optional_time(values.get("before_at"), "before_at"),
+        )
+
+    def as_storage(self) -> dict[str, Any]:
+        return {
+            "value": self.value,
+            "at": utc_timestamp(self.at),
+            "before": self.before,
+            "before_at": _time_or_none(self.before_at),
+        }
