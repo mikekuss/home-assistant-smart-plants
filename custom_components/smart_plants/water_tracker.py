@@ -49,22 +49,26 @@ from homeassistant.helpers.event import (
 from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_conversion import DistanceConverter, SpeedConverter
 
+from .care import utc_timestamp
 from .const import DOMAIN
 from .events import PlantDeletedEvent, PlantEvent
 from .models import SensorSource
-from .overview import role_reading
 from .rain_reader import (
     RainDay,
     RainReader,
     RainStep,
     counter_signs,
+    local_day,
     rain_days,
     read_history,
     split_by_day,
 )
-from .water import WaterSource, new_id
+from .roles import role_definitions
+from .water import WaterGap, WaterRecord, WaterSource, new_id
+from .water_effect import SoilWatch
+from .water_history import plant_water_history
 from .water_log import WaterLog
-from .water_rules import RAIN_PREVIEW_DAYS, TICK_INTERVAL, TICKS_PER_SAVE
+from .water_rules import GAP_MIN, RAIN_PREVIEW_DAYS, TICK_INTERVAL, TICKS_PER_SAVE
 from .water_store import StoredWaterLog, WaterLogStore, WaterSourceStore
 
 if TYPE_CHECKING:
@@ -97,6 +101,7 @@ class UnsuitableSensorError(ValueError):
         ROLLING_SUM: "a sum over the last hour or day can't be turned into amounts",
         "needs_answer": "it isn't clear what this sensor shows",
         "already_set_up": "a rain sensor is already set up",
+        "plant_sensor": "this entity is assigned to a plant",
     }
 
     def __init__(self, reason: str) -> None:
@@ -106,6 +111,10 @@ class UnsuitableSensorError(ValueError):
 
 class WaterSourceNotFoundError(LookupError):
     """No source has this id."""
+
+
+class WaterRecordNotFoundError(LookupError):
+    """The plant has no such record, or it can't be answered."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,6 +165,7 @@ class WaterTracker:
         self._log_store = WaterLogStore(hass)
         self._sources: dict[str, WaterSource] = {}
         self._log: WaterLog | None = None
+        self._soil: SoilWatch | None = None
         self._readers: dict[str, RainReader] = {}
         # source id -> the plants it reaches, kept so that rain up to a change
         # of the plants still goes to the plants from before it.
@@ -167,6 +177,9 @@ class WaterTracker:
         self._unsaved = False
         # Changes of the sources wait for each other, so none is lost.
         self._change_lock = asyncio.Lock()
+        # Not the lock above: an answer writes a care entry, and delivering that
+        # change may have to wait for a deleted plant that needs the other one.
+        self._answer_lock = asyncio.Lock()
         self._unsub_stop: Callable[[], None] | None = None
 
     # --- Lifecycle ---------------------------------------------------------
@@ -187,6 +200,7 @@ class WaterTracker:
             self._source_store.keep_file()
             self._log_store.keep_file()
             self._stop_watching()
+            self._close_soil()
             self._running = False
             self._sources = {}
             self._readers = {}
@@ -213,7 +227,20 @@ class WaterTracker:
         self._follow_renames()
         for source in self._sources.values():
             self._add_reader(source, resume=True)
+        self._soil = SoilWatch(
+            self._hass,
+            self._manager,
+            self.log,
+            gaps=self._gaps_for,
+            changed=self._on_log_changed,
+        )
+        self._soil.start(self._plants_with_rain())
         self._watch()
+
+    def _close_soil(self) -> None:
+        if self._soil is not None:
+            self._soil.close()
+            self._soil = None
 
     @callback
     def _on_stop(self, _event: Event[Any]) -> None:
@@ -235,6 +262,7 @@ class WaterTracker:
             return
         self._running = False
         self._tick_all(dt_util.utcnow())
+        self._close_soil()
         # Also replaces a batched write, which must not come after the files
         # were removed together with the integration.
         if self._sources or self._unsaved:
@@ -253,6 +281,13 @@ class WaterTracker:
     def has_data(self, source_id: str) -> bool:
         reader = self._readers.get(source_id)
         return reader is not None and reader.has_data
+
+    def no_data_since(self, source_id: str) -> str | None:
+        """Return the time of the last value of a sensor that has none now."""
+        reader = self._readers.get(source_id)
+        if reader is None or reader.has_data or reader.last is None:
+            return None
+        return utc_timestamp(reader.last.at)
 
     def is_missing(self, source: WaterSource) -> bool:
         """Whether the source's entity was removed from Home Assistant."""
@@ -336,10 +371,20 @@ class WaterTracker:
         if value is None:
             step = reader.drop_out(now)
         else:
-            last = reader.last
-            if last is not None and not reader.has_data:
-                self.log.add_gap(source.id, last.at, max(now, last.at))
+            last, was_gap = reader.last, not reader.has_data
             step = reader.observe(now, value)
+            if last is not None and was_gap:
+                # A counter that goes on where it was has missed nothing: what
+                # it added meanwhile is this step.
+                known = (
+                    source.reading == "counter"
+                    and value >= last.value
+                    and local_day(last.at) == local_day(now)
+                )
+                if not known:
+                    self.log.add_gap(source.id, last.at, max(now, last.at))
+                elif step is None and self._soil is not None:
+                    self._soil.rain_changed(self._reached[source.id], known_dry=True)
         self._keep(source, reader, step)
 
     def _keep(
@@ -356,20 +401,50 @@ class WaterTracker:
         self._schedule_save()
 
     def _add_step(self, source: WaterSource, step: RainStep) -> None:
-        plants = {
-            plant_id: self._moisture(plant_id)
-            for plant_id in sorted(self._reached[source.id])
-        }
+        reached = sorted(self._reached[source.id])
         for part in split_by_day(step):
-            self.log.add_rain(source, part, plants)
+            soil = self._soil
+            record_id = self.log.add_rain(
+                source,
+                part,
+                {
+                    plant_id: None
+                    if soil is None
+                    else soil.moisture_before(plant_id, part.start, late=part.late)
+                    for plant_id in reached
+                },
+            )
+            if soil is not None and record_id is not None:
+                soil.rain_changed(
+                    reached,
+                    began=None if part.earliest is None else (record_id, part.earliest),
+                )
         self._notify()
 
-    def _moisture(self, plant_id: str) -> float | None:
-        controller = self._manager.get_moisture_controller(plant_id)
-        if controller is None:
-            return None
-        value = role_reading("moisture", controller.current_evaluation)
-        return value if isinstance(value, float) else None
+    def _on_log_changed(self) -> None:
+        self._schedule_save()
+        self._notify()
+
+    def _gaps_for(self, plant_id: str, now: datetime) -> list[WaterGap]:
+        """Return the times in which nobody knows whether it rained on a plant."""
+        source_ids = {
+            source_id
+            for source_id, reached in self._reached.items()
+            if plant_id in reached and self._sources[source_id].kind == "rain"
+        }
+        gaps = [gap for gap in self.log.gaps if gap.source_id in source_ids]
+        for source_id in source_ids:
+            reader = self._readers[source_id]
+            if reader.has_data:
+                continue
+            since = (
+                self._sources[source_id].created_at
+                if reader.last is None
+                else reader.last.at
+            )
+            if now - since >= GAP_MIN:
+                gaps.append(WaterGap(source_id, since, now))
+        return gaps
 
     @callback
     def _on_tick(self, now: datetime) -> None:
@@ -392,6 +467,18 @@ class WaterTracker:
 
     # --- Plants ------------------------------------------------------------
 
+    def _plants_with_rain(self) -> frozenset[str]:
+        return frozenset(
+            plant_id
+            for source_id, reached in self._reached.items()
+            if self._sources[source_id].kind == "rain"
+            for plant_id in reached
+        )
+
+    def _watch_soil(self) -> None:
+        if self._soil is not None:
+            self._soil.watch(self._plants_with_rain())
+
     def _plants_reached(self, source: WaterSource) -> frozenset[str]:
         return frozenset(
             plant.id
@@ -409,6 +496,8 @@ class WaterTracker:
         if changed:
             self._tick_all(dt_util.utcnow())
             self._reached.update(changed)
+        # Also without a change: the plant may have got a new controller.
+        self._watch_soil()
         if isinstance(event, PlantDeletedEvent):
             await self.async_forget_plant(event.plant_id)
 
@@ -432,6 +521,81 @@ class WaterTracker:
             if kept != self._sources:
                 await self._source_store.async_save(kept.values())
                 self._sources = kept
+
+    # --- What a plant's history shows and changes --------------------------
+
+    def history(self, plant_id: str) -> dict[str, Any]:
+        """Return a plant's rainy days and what nobody could explain."""
+        return plant_water_history(
+            plant_id, self.log.for_plant(plant_id), self._care_event_ids(plant_id)
+        )
+
+    def _care_event_ids(self, plant_id: str) -> frozenset[str]:
+        plant = self._manager.snapshot.plants.get(plant_id)
+        if plant is None:
+            return frozenset()
+        return frozenset(event.id for event in plant.care_events)
+
+    def _plant_record(self, plant_id: str, record_id: str) -> WaterRecord:
+        record = self.log.get(record_id)
+        if record is None or plant_id not in record.plants:
+            raise WaterRecordNotFoundError(record_id)
+        return record
+
+    async def async_answer(
+        self, plant_id: str, record_id: str, answer: str | None
+    ) -> None:
+        """
+        Say what a rise of the soil moisture was, or take that back.
+
+        A watering becomes a normal care entry. Taking it back removes the
+        entry again, unless someone added a note or a photo to it.
+        """
+        async with self._answer_lock:
+            record = self._plant_record(plant_id, record_id)
+            water = record.plants[plant_id]
+            if record.kind == "rain" and answer not in (None, "watering"):
+                raise WaterRecordNotFoundError(record_id)
+            plant = self._manager.get_plant(plant_id)
+            entry = next(
+                (item for item in plant.care_events if item.id == water.care_event_id),
+                None,
+            )
+            care_event_id = None if entry is None else entry.id
+            if answer == "watering" and entry is None:
+                when = record.end
+                if record.kind == "rain" and water.moisture_after_at is not None:
+                    when = water.moisture_after_at
+                _, event = await self._manager.async_add_care_event(
+                    plant_id,
+                    expected_revision=None,
+                    kind="watering",
+                    occurred_at=dt_util.as_local(when).isoformat(),
+                    payload={"note": None},
+                )
+                care_event_id = event.id
+            elif answer != "watering":
+                care_event_id = None
+                if entry is not None and entry.note is None and not entry.photos:
+                    await self._manager.async_delete_care_event(
+                        plant_id, expected_revision=plant.revision, event_id=entry.id
+                    )
+            # The record can be gone meanwhile, for example with the plant.
+            self._plant_record(plant_id, record_id)
+            self.log.update_plant(
+                record_id, plant_id, answer=answer, care_event_id=care_event_id
+            )
+        self._on_log_changed()
+
+    def set_hidden(
+        self, plant_id: str, record_ids: Collection[str], *, hidden: bool
+    ) -> None:
+        """Remove records from one plant's history, or bring them back."""
+        for record_id in record_ids:
+            self._plant_record(plant_id, record_id)
+        for record_id in record_ids:
+            self.log.update_plant(record_id, plant_id, hidden=hidden)
+        self._on_log_changed()
 
     # --- Entity registry ---------------------------------------------------
 
@@ -504,6 +668,10 @@ class WaterTracker:
             raise UnsuitableSensorError("not_found")
         if entry is not None and entry.platform == DOMAIN:
             raise UnsuitableSensorError("own_entity")
+        if self._is_plant_sensor(entity_id):
+            # A leak sensor under a pot has the same device class as a sensor
+            # that says whether it rains.
+            raise UnsuitableSensorError("plant_sensor")
         domain = split_entity_id(entity_id)[0]
         device_class = state.attributes.get(ATTR_DEVICE_CLASS)
         if domain == "weather":
@@ -520,6 +688,16 @@ class WaterTracker:
         if state.attributes.get(ATTR_UNIT_OF_MEASUREMENT) not in units:
             raise UnsuitableSensorError("wrong_unit")
         return state
+
+    def _is_plant_sensor(self, entity_id: str) -> bool:
+        """Return whether a plant uses the entity as one of its own sensors."""
+        return any(
+            source.entity_id == entity_id
+            for plant in self._manager.snapshot.plants.values()
+            for definition in role_definitions()
+            if (config := definition.config_for(plant)) is not None
+            for source in getattr(config, "sources", ())
+        )
 
     @staticmethod
     def _amount_reading(
@@ -652,12 +830,18 @@ class WaterTracker:
                     for plant_id in self._plants_reached(source)
                 },
             )
+            if self._soil is not None:
+                self._soil.rain_changed(
+                    self._plants_reached(source),
+                    since=now - timedelta(days=RAIN_PREVIEW_DAYS + 1),
+                )
         if old is not None and same and reading == old.reading:
             self._reached[source.id] = self._plants_reached(source)
         else:
             if old is not None:
                 self.log.forget_source(source.id)
             self._add_reader(source, resume=False)
+        self._watch_soil()
         self._watch()
         self._schedule_save()
         self._notify()
@@ -676,6 +860,7 @@ class WaterTracker:
         self._readers.pop(source_id, None)
         self._reached.pop(source_id, None)
         self.log.forget_source(source_id)
+        self._watch_soil()
         self._watch()
         self._schedule_save()
         self._notify()

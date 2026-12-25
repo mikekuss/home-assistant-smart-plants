@@ -322,4 +322,18 @@ def plant_overview(manager: SmartPlantsManager, plant: PlantRecord) -> dict[str,
         "resting": is_resting(plant.rest_period, today),
         "snoozed_until": plant.snoozed_until,
         "winter": winter_view(plant, today),
+        "moisture_rest": _moisture_rest(manager, plant.id, disabled=disabled),
+    }
+
+
+def _moisture_rest(
+    manager: SmartPlantsManager, plant_id: str, *, disabled: bool
+) -> dict[str, Any]:
+    """Return until when the soil moisture alerts stay off, and why."""
+    controller = None if disabled else manager.get_moisture_controller(plant_id)
+    needs_water = getattr(controller, "needs_water_rest_until", None)
+    too_wet = getattr(controller, "too_wet_rest_until", None)
+    return {
+        "needs_water_until": _iso_timestamp(needs_water),
+        "too_wet_until": _iso_timestamp(too_wet),
     }

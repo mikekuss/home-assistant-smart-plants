@@ -10,7 +10,7 @@ counted between values that belong together.
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from typing import Final
 
@@ -29,6 +29,7 @@ from .water_rules import (
     RAIN_MAX_MM_PER_HOUR,
     RAIN_MAX_STEP_MM,
     RAIN_MIN_STEP_TIME,
+    REPORT_SPAN_MAX,
     ROLLING_MIN_FALLS,
 )
 
@@ -47,6 +48,8 @@ class RainStep:
     running: bool = False
     estimated: bool = False
     late: bool = False
+    # The rain may have begun as early as this: when the sensor reported before.
+    earliest: datetime | None = field(default=None, compare=False)
 
 
 def local_day(moment: datetime) -> date:
@@ -152,7 +155,9 @@ class RainReader:
             # The first report after a gap may be an old one, restored.
             first = not self.has_data
             self.last = LastReading(value, now)
-            return None if first or value <= 0 else RainStep(now, now, value)
+            if first or value <= 0:
+                return None
+            return RainStep(now, now, value, earliest=self._report_before(now))
         return self._hold(now, value)
 
     def _hold(self, now: datetime, value: float) -> RainStep | None:
@@ -213,7 +218,14 @@ class RainReader:
         possible = min(RAIN_MAX_STEP_MM, RAIN_MAX_MM_PER_HOUR * (elapsed / _HOUR))
         if amount <= 0 or amount > possible:
             return None
-        return RainStep(last.at if late else now, now, amount, late=late)
+        if late:
+            return RainStep(last.at, now, amount, late=True, earliest=last.at)
+        return RainStep(now, now, amount, earliest=self._report_before(now))
+
+    def _report_before(self, now: datetime) -> datetime | None:
+        """Return the report before the one at ``now``, if it is close to it."""
+        before = self._reported_at
+        return None if before is None or now - before > REPORT_SPAN_MAX else before
 
 
 @dataclass(frozen=True, slots=True)

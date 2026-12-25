@@ -3,9 +3,9 @@ Rain and irrigation as facts of their own, apart from the care history.
 
 A ``WaterSource`` is an entity that tells when water arrived. A
 ``WaterRecord`` is one shower, one irrigation run, or a rise of the soil
-moisture nobody has explained yet. A record never crosses local midnight, and
-all its plants got all of its water: when the plants change while it rains, a
-new record starts. Amounts are always in millimetres.
+moisture nobody has explained yet. Rain and irrigation never cross local
+midnight, and all plants of a record got all of its water: when the plants
+change while it rains, a new record starts. Amounts are always in millimetres.
 """
 
 from __future__ import annotations
@@ -42,6 +42,12 @@ SOURCE_READINGS: Final[Mapping[str, frozenset[str]]] = {
 PLANT_MODES: Final = frozenset({"except", "only"})
 # What someone said a record's rise of the soil moisture was for one plant.
 WATER_ANSWERS: Final = frozenset({"watering", "rain", "irrigation", "other"})
+# Why an unclear record is unclear. "waiting" is a rise of the last minutes that
+# isn't judged yet, because the rain may not have been reported so far.
+REASON_WAITING: Final = "waiting"
+REASON_AFTER_RAIN: Final = "after_rain"
+REASON_LIGHT_RAIN: Final = "light_rain"
+REASON_NO_DATA: Final = "no_data"
 
 _MAX_NAME: Final = 120
 _MAX_REASON: Final = 60
@@ -177,6 +183,8 @@ class PlantWater:
     moisture_before: float | None = None
     moisture_after: float | None = None
     moisture_after_at: datetime | None = None
+    # "Too wet" waits until then, because this water raised the soil moisture.
+    quiet_until: datetime | None = None
     # A correction by the user, and the care entry it created, if any.
     answer: str | None = None
     care_event_id: str | None = None
@@ -197,6 +205,7 @@ class PlantWater:
             moisture_after_at=_optional_time(
                 values.get("moisture_after_at"), "moisture_after_at"
             ),
+            quiet_until=_optional_time(values.get("quiet_until"), "quiet_until"),
             answer=None if answer is None else _choice(answer, "answer", WATER_ANSWERS),
             care_event_id=_optional_text(
                 values.get("care_event_id"), "care_event_id", 64
@@ -210,6 +219,7 @@ class PlantWater:
             "moisture_before": self.moisture_before,
             "moisture_after": self.moisture_after,
             "moisture_after_at": _time_or_none(self.moisture_after_at),
+            "quiet_until": _time_or_none(self.quiet_until),
             "answer": self.answer,
             "care_event_id": self.care_event_id,
             "hidden": self.hidden or None,
@@ -238,7 +248,7 @@ class WaterRecord:
     # The amount arrived after a time without data: it fell at some point
     # between ``start`` and ``end``.
     late: bool = False
-    # Why an unclear record is unclear.
+    # Why an unclear record is unclear; one of the ``REASON_*`` above.
     reason: str | None = None
     plants: Mapping[str, PlantWater] = field(default_factory=dict)
 

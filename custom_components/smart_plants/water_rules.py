@@ -29,6 +29,29 @@ GAP_MIN: Final = timedelta(minutes=5)
 TICK_INTERVAL: Final = timedelta(minutes=15)
 TICKS_PER_SAVE: Final = 4
 
+# --- What a rise of the soil moisture came from -----------------------------
+
+# A rise from this long before the first rain until this long after the last is
+# the rain's. Sensors report late, and water takes a while to reach the roots.
+RAIN_EFFECT_BEFORE: Final = timedelta(minutes=15)
+RAIN_EFFECT_AFTER: Final = timedelta(hours=2)
+# Until this long after the rain nobody can tell, so the user is asked.
+RAIN_UNCLEAR_AFTER: Final = timedelta(hours=6)
+# Less rain than this, in millimetres, doesn't wet the soil: it explains no
+# rise by itself and gets no line of its own in a plant's history.
+RAIN_MIN_MM: Final = 1.0
+# With enough rain a rise of this many points is the rain's. Without a known
+# cause it takes ``DETECTION_RISE_POINTS``.
+RAIN_RISE_POINTS: Final = 5.0
+# A rise waits this long before it is written down as something else than rain.
+RISE_WAIT: Final = timedelta(minutes=15)
+# "Too wet" stays quiet for this long after a rise from rain, and then again
+# only after the soil wasn't too wet for as long.
+TOO_WET_REST: Final = timedelta(hours=24)
+# Rain a sensor reports may have fallen since its report before, if that isn't
+# longer ago than this.
+REPORT_SPAN_MAX: Final = timedelta(minutes=60)
+
 # --- Rain counters ----------------------------------------------------------
 
 # A counter that falls to about zero started a new period: at most this many

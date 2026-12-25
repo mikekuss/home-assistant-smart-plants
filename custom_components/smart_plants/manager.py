@@ -152,6 +152,7 @@ from .storage import (
     SmartPlantsStore,
     _utcnow_iso,
 )
+from .water_effect import is_untouched_detection
 from .water_tracker import WaterTracker
 from .watering_detector import DETECTION_QUIET, watered_near
 from .winter import (
@@ -1206,6 +1207,54 @@ class SmartPlantsManager:
             self._discard_detected_watering(plant_id)
         else:
             _LOGGER.debug("Logged a watering detected for plant %s", plant_id)
+
+    @callback
+    def take_back_detected_waterings(
+        self, plant_id: str, event_ids: Collection[str]
+    ) -> None:
+        """Remove detected waterings that turned out to be rain."""
+        if self._closing or self._unavailable:
+            return
+        task = self._hass.async_create_task(
+            self._async_take_back_detected_waterings(plant_id, frozenset(event_ids)),
+            eager_start=False,
+        )
+        self._detected_watering_tasks.add(task)
+        task.add_done_callback(self._detected_watering_tasks.discard)
+
+    async def _async_take_back_detected_waterings(
+        self, plant_id: str, event_ids: frozenset[str]
+    ) -> None:
+        try:
+            self._raise_if_unavailable()
+            async with self._mutation_lock:
+                self._raise_if_unavailable()
+                current = self._require_plant(plant_id)
+                # An entry that got a note or a photo meanwhile stays.
+                removed = tuple(
+                    event
+                    for event in current.care_events
+                    if event.id in event_ids and is_untouched_detection(event)
+                )
+                if not removed:
+                    return
+                events = tuple(
+                    event for event in current.care_events if event not in removed
+                )
+                updated = current.with_next_revision(
+                    care_events=events,
+                    care_tasks=_recompute_last_done(
+                        current.care_tasks, events, removed
+                    ),
+                )
+                change = await self._async_publish_plant_change(current, updated)
+            await self._dispatch_event(change)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning(
+                "Could not take back a watering of plant %s that was rain: %s",
+                plant_id,
+                err,
+            )
 
     @callback
     def _discard_detected_watering(self, plant_id: str) -> None:

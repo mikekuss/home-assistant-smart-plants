@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from .rain_reader import RainStep, add_amounts, local_day
@@ -61,14 +61,44 @@ class WaterLog:
             if (water := record.plants.get(plant_id)) is not None and not water.hidden
         ]
 
+    def recent(self, plant_id: str, since: datetime) -> list[WaterRecord]:
+        """Return a plant's records that ended after ``since``, oldest first."""
+        found: list[WaterRecord] = []
+        for record in reversed(self._records.values()):
+            # Records are kept in the order they came in, which is only roughly
+            # the order of their times.
+            if record.end < since - timedelta(days=1):
+                break
+            if record.end >= since and plant_id in record.plants:
+                found.append(record)
+        return found[::-1]
+
+    def get(self, record_id: str) -> WaterRecord | None:
+        return self._records.get(record_id)
+
+    def put(self, record: WaterRecord) -> None:
+        """Add a record, or replace the one with its id."""
+        self._records[record.id] = record
+
+    def update_plant(self, record_id: str, plant_id: str, **changes: Any) -> None:
+        """Change what a record meant for one plant."""
+        record = self._records[record_id]
+        water = replace(record.plants[plant_id], **changes)
+        self.put(replace(record, plants={**record.plants, plant_id: water}))
+
+    def remove(self, record_id: str) -> None:
+        self._records.pop(record_id, None)
+
     def add_rain(
         self, source: WaterSource, step: RainStep, plants: Mapping[str, float | None]
-    ) -> None:
+    ) -> str | None:
         """
         Add a step within one day to the shower it belongs to, or start one.
 
-        ``plants`` are the plants it reached, with the soil moisture each has
-        right now; a new record keeps that as the value before the rain.
+        Returns the id of its record, or ``None`` when it reached no plant.
+
+        ``plants`` are the plants it reached, with the soil moisture each had
+        before; a new record keeps that.
         """
         latest = self._records.get(self._latest.get(source.id, ""))
         if latest is not None and self._continues(latest, step, plants.keys()):
@@ -78,12 +108,19 @@ class WaterLog:
                 running=step.running,
                 amount_mm=add_amounts(latest.amount_mm, step.amount_mm),
                 estimated=latest.estimated or step.estimated,
+                # Only a value from after the rain shows what it did.
+                plants={
+                    plant_id: replace(
+                        water, moisture_after=None, moisture_after_at=None
+                    )
+                    for plant_id, water in latest.plants.items()
+                },
             )
-            return
+            return latest.id
         if latest is not None and latest.running:
             self._records[latest.id] = replace(latest, running=False)
         if not plants:
-            return
+            return None
         record = WaterRecord(
             id=new_id(),
             kind=source.kind,
@@ -102,6 +139,7 @@ class WaterLog:
         )
         self._records[record.id] = record
         self._latest[source.id] = record.id
+        return record.id
 
     @staticmethod
     def _continues(

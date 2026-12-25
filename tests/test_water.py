@@ -31,6 +31,7 @@ from custom_components.smart_plants.water import (
     WaterRecord,
     WaterSource,
 )
+from custom_components.smart_plants.water_history import last_rain
 from custom_components.smart_plants.water_log import WaterLog
 from custom_components.smart_plants.water_rules import WATER_LOG_RETENTION
 from custom_components.smart_plants.water_store import StoredWaterLog
@@ -249,8 +250,8 @@ async def test_restart_during_rain(
     assert water.has_data(water.sources[0].id)
     (record,) = water.log.for_plant(aloe.id)
     assert (record.amount_mm, record.late) == (4, False)
-    (gap,) = water.log.gaps
-    assert gap.end - gap.start == 35 * MINUTE
+    # The counter saw it all, so nothing is unknown.
+    assert water.log.gaps == ()
 
 
 async def test_a_quick_restart_does_not_make_a_shower_late(
@@ -324,14 +325,20 @@ async def test_outage_is_a_gap_and_not_dry(hass: HomeAssistant, rain: Rain) -> N
     await rain("unknown")
     await rain("not a number")
     await rain(0, 2 * MINUTE)
+    # The counter goes on where it was, so it is known that no rain fell.
+    assert manager.water.log.gaps == ()
+    await rain(2)
+    await rain(STATE_UNAVAILABLE)
+    # It started over meanwhile, so what fell before that is unknown.
+    await rain(0, 7 * MINUTE)
     (gap,) = manager.water.log.gaps
-    assert gap.end - gap.start == 12 * MINUTE
-    assert _seen(manager.water, aloe.id) == []
+    assert gap.end - gap.start == 7 * MINUTE
+    assert _seen(manager.water, aloe.id) == [("10. 10:27", 2)]
     # A blink of an outage isn't worth noting, but its rain still arrives.
     await rain(STATE_UNAVAILABLE)
     await rain(0.8, MINUTE)
     assert len(manager.water.log.gaps) == 1
-    assert _seen(manager.water, aloe.id) == [("10. 10:28", 0.8)]
+    assert _seen(manager.water, aloe.id) == [("10. 10:27", 2.8)]
 
 
 async def test_removed_state_is_an_outage(hass: HomeAssistant, rain: Rain) -> None:
@@ -969,13 +976,37 @@ async def test_websocket_round_trip(
         "plant_mode": "except",
         "plant_ids": [aloe.id],
         "has_data": True,
+        "no_data_since": None,
         "missing": False,
+        "last_rain": None,
     }
     assert (await _call("sources"))["result"] == {"sources": [source]}
     missing = await _call("remove_source", source_id="nope")
     assert missing["error"]["code"] == "not_found"
     assert (await _call("remove_source", source_id=source["id"]))["success"]
     assert (await _call("sources"))["result"] == {"sources": []}
+
+
+async def test_the_page_shows_the_last_rain_and_outages(
+    hass: HomeAssistant, rain: Rain
+) -> None:
+    await rain(0)
+    manager = (await _setup(hass)).runtime_data.manager
+    await _plant(manager, "Aloe")
+    source = await manager.water.async_set_rain_source(RAIN)
+    records = manager.water.log
+    assert last_rain(records.records, source.id) is None
+    await rain(2)
+    await rain(5, 3 * HOUR)
+    assert last_rain(records.records, source.id) == {
+        "date": "2026-06-10",
+        "amount_mm": 5,
+    }
+    assert manager.water.no_data_since(source.id) is None
+    await rain(STATE_UNAVAILABLE)
+    since = manager.water.no_data_since(source.id)
+    await rain("unknown")
+    assert manager.water.no_data_since(source.id) == since == "2026-06-10T13:15:00Z"
 
 
 def test_hidden_entries_stay_out_of_one_plants_history() -> None:
@@ -1014,7 +1045,7 @@ def test_format_has_room_for_irrigation() -> None:
         running=True,
         amount_l=12.5,
         plants={
-            "p1": PlantWater(22, 48, NOW + HOUR, "irrigation"),
+            "p1": PlantWater(22, 48, NOW + HOUR, NOW + 24 * HOUR, "irrigation"),
             "p2": PlantWater(hidden=True),
         },
     )

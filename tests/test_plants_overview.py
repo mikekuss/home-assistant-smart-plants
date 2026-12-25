@@ -143,6 +143,7 @@ async def test_overview_plant_without_sensors(
             "resting": False,
             "snoozed_until": None,
             "winter": None,
+            "moisture_rest": {"needs_water_until": None, "too_wet_until": None},
         }
     }
 
@@ -556,6 +557,7 @@ async def test_overview_payload_has_no_provider_data(
         "resting",
         "snoozed_until",
         "winter",
+        "moisture_rest",
     }
 
 
