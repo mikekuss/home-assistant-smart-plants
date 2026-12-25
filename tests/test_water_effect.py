@@ -820,15 +820,12 @@ async def test_rain_that_was_a_watering(plant: Plant) -> None:
 
 async def test_moving_the_plant_ends_the_watch(plant: Plant) -> None:
     garden = await plant()
-    await garden.soil(48, 20 * MINUTE)
     await garden.manager.async_update_plant(
         garden.plant_id, expected_revision=garden.plant.revision, placement=COVERED
     )
     await garden.wait(HOUR)
-    assert garden.manager.water.log.records == ()
-    await garden.soil(30, 6 * HOUR)
     await garden.soil(60)
-    assert garden.waterings() == ["10. 15:21"]
+    assert garden.waterings() == ["10. 09:01"]
 
 
 async def test_another_soil_sensor_is_watched_too(
@@ -902,3 +899,273 @@ async def test_only_a_clear_rise_can_be_corrected(
     [day] = garden.manager.water.history(garden.plant_id)["rain"]
     assert (day["moisture_before"], day["moisture_after"]) == (30, after)
     assert (day["rise_id"] is not None) is offered
+
+
+# --- One watering is one entry -------------------------------------------------
+
+
+def _history(garden: Garden) -> tuple[Any, ...]:
+    """Return everything an answer can change, without the revision."""
+    return garden.plant.care_events, garden.plant.care_tasks, garden.questions()
+
+
+async def test_an_answer_leaves_another_detected_watering_alone(plant: Plant) -> None:
+    garden = await plant()
+    water = garden.manager.water
+    record_id = await _question(garden)
+    await garden.soil(30, 4 * HOUR)
+    await garden.soil(60)
+    await garden.wait(15 * MINUTE)
+    assert garden.waterings() == ["10. 15:18"]
+    before = _history(garden)
+
+    await water.async_answer(garden.plant_id, record_id, "watering")
+    assert sorted(garden.waterings()) == ["10. 11:02", "10. 15:18"]
+    await water.async_answer(garden.plant_id, record_id, None)
+    assert _history(garden) == before
+
+
+async def _log(garden: Garden, ago: timedelta = 0 * MINUTE) -> None:
+    await garden.manager.async_add_care_event(
+        garden.plant_id,
+        expected_revision=None,
+        kind="watering",
+        occurred_at=(dt_util.now() - ago).isoformat(),
+        payload={"note": None},
+    )
+    await garden.hass.async_block_till_done()
+
+
+async def test_a_logged_watering_leaves_nothing_to_ask(plant: Plant) -> None:
+    garden = await plant()
+    await garden.rain(4)
+    await garden.soil(30, 3 * HOUR)
+    await garden.soil(48)
+    await garden.wait(2 * MINUTE)
+    await _log(garden)
+    await garden.wait(15 * MINUTE)
+    assert garden.questions() == []
+    assert garden.manager.water.unclear_rises() == []
+    assert garden.waterings() == ["10. 11:04"]
+
+
+async def test_an_answer_uses_the_entry_that_is_there(plant: Plant) -> None:
+    garden = await plant()
+    water = garden.manager.water
+    record_id = await _question(garden)
+    # Written down later, for the time it happened.
+    await _log(garden, 13 * MINUTE)
+    before = _history(garden)
+    for _ in range(2):
+        await water.async_answer(garden.plant_id, record_id, "watering")
+        assert garden.waterings() == ["10. 11:04"]
+        assert garden.questions() == []
+    await garden.reload()
+    # Taking the answer back keeps what someone wrote themselves.
+    water = garden.manager.water
+    await water.async_answer(garden.plant_id, record_id, None)
+    assert _history(garden) == before
+    await water.async_answer(garden.plant_id, record_id, "watering")
+    await water.async_answer(garden.plant_id, record_id, "rain")
+    assert garden.waterings() == ["10. 11:04"]
+
+
+async def test_a_watering_hours_later_is_another_one(plant: Plant) -> None:
+    garden = await plant()
+    record_id = await _question(garden)
+    await garden.wait(3 * HOUR)
+    await _log(garden)
+    await garden.manager.water.async_answer(garden.plant_id, record_id, "watering")
+    assert sorted(garden.waterings()) == ["10. 11:02", "10. 14:17"]
+
+
+async def test_rain_that_was_a_logged_watering(plant: Plant) -> None:
+    garden = await plant()
+    await garden.rain(4)
+    await garden.soil(48)
+    await _log(garden)
+    [day] = garden.manager.water.history(garden.plant_id)["rain"]
+    await garden.manager.water.async_answer(garden.plant_id, day["rise_id"], "watering")
+    assert garden.waterings() == ["10. 08:02"]
+
+
+# --- Rain that raised the soil is always there ---------------------------------
+
+
+async def test_a_little_rain_on_both_sides_of_midnight(plant: Plant) -> None:
+    garden = await plant()
+    water = garden.manager.water
+    await garden.soil(30, timedelta(hours=13, minutes=40))
+    await garden.rain(0.6, 15 * MINUTE)
+    # Midnight is at 22:00 UTC.
+    await garden.rain(1.2, 10 * MINUTE)
+    await garden.soil(48)
+    await garden.wait(HOUR)
+    assert garden.waterings() == []
+    assert garden.questions() == []
+    assert garden.days() == [("11", 0.6, 30, 48)]
+    [day] = water.days(None)
+    assert (day.day.day, day.amount_mm, day.plant_ids) == (11, 0.6, [garden.plant_id])
+
+    rise_id = water.history(garden.plant_id)["rain"][0]["rise_id"]
+    await water.async_answer(garden.plant_id, rise_id, "watering")
+    assert garden.waterings() == ["10. 22:06"]
+    # Without the rise it is only drizzle again.
+    assert garden.days() == []
+    assert water.days(None) == []
+    await water.async_answer(garden.plant_id, rise_id, None)
+    assert garden.days() == [("11", 0.6, 30, 48)]
+
+
+async def test_a_rise_while_it_rains_can_be_corrected(plant: Plant) -> None:
+    garden = await plant()
+    await garden.rain(4)
+    await garden.soil(48)
+    # The rain goes on, and the soil sensor has nothing new to say.
+    await garden.rain(5, 10 * MINUTE)
+    [day] = garden.manager.water.history(garden.plant_id)["rain"]
+    assert day["moisture_after"] is None
+    await garden.manager.water.async_answer(garden.plant_id, day["rise_id"], "watering")
+    assert garden.waterings() == ["10. 08:02"]
+
+
+async def test_a_replaced_watering_can_be_brought_back(plant: Plant) -> None:
+    garden = await plant()
+    await _polled_shower(garden)
+    await garden.rain(5, 20 * MINUTE)
+    assert garden.waterings() == []
+    [day] = garden.manager.water.history(garden.plant_id)["rain"]
+    await garden.manager.water.async_answer(garden.plant_id, day["rise_id"], "watering")
+    assert garden.waterings() == ["10. 08:11"]
+
+
+# --- Removed rain ----------------------------------------------------------------
+
+
+def _hide(garden: Garden, *, hidden: bool = True) -> None:
+    ids = [
+        record.id
+        for record in garden.manager.water.log.records
+        if record.kind == "rain"
+    ]
+    garden.manager.water.set_hidden(garden.plant_id, ids, hidden=hidden)
+
+
+async def test_removed_rain_explains_nothing(plant: Plant) -> None:
+    garden = await plant()
+    await garden.rain(4)
+    _hide(garden)
+    await garden.soil(48, 5 * MINUTE)
+    await garden.wait(16 * MINUTE)
+    assert garden.waterings() == ["10. 08:06"]
+    assert garden.days() == []
+
+
+async def test_removed_rain_keeps_no_alert_quiet(plant: Plant) -> None:
+    garden = await plant(detection=False)
+    await garden.rain(9)
+    await garden.soil(85)
+    assert garden.alert() == "ok"
+    _hide(garden)
+    assert garden.alert() == "wet"
+
+
+# --- A restart while the soil is too wet ---------------------------------------
+
+
+async def test_a_restart_does_not_start_the_wait_again(plant: Plant) -> None:
+    garden = await plant()
+    await garden.rain(9)
+    await garden.soil(85)
+    # A dip between two showers is no new start of the wait either.
+    await garden.soil(50, 17 * HOUR)
+    await garden.rain(18, HOUR)
+    await garden.soil(90)
+    assert garden.alert() == "ok"
+    await garden.reload()
+    assert garden.alert() == "ok"
+    await garden.soil(89, 6 * HOUR)
+    assert garden.alert() == "wet"
+    for _ in range(2):
+        await garden.reload()
+        assert garden.alert() == "wet"
+        await garden.soil(88, HOUR)
+        assert garden.alert() == "wet"
+
+
+async def test_an_alert_from_before_the_rain_stays_on_after_a_restart(
+    plant: Plant,
+) -> None:
+    garden = await plant(detection=False)
+    await garden.soil(70)
+    # Below the maximum of 55, but not yet below where the alert ends.
+    await garden.soil(54, 2 * HOUR)
+    await garden.rain(9)
+    await garden.soil(80)
+    assert garden.alert() == "wet"
+    await garden.reload()
+    assert garden.alert() == "wet"
+    await garden.soil(79, HOUR)
+    assert garden.alert() == "wet"
+
+
+async def test_soil_that_dried_while_off_is_no_old_alert(plant: Plant) -> None:
+    garden = await plant(detection=False)
+    await garden.soil(70)
+    await garden.wait(MINUTE)
+    garden.hass.states.async_set(SOIL, "40", PERCENT)
+    await garden.reload()
+    await garden.rain(9)
+    await garden.soil(80)
+    assert garden.alert() == "ok"
+
+
+async def test_an_alert_from_days_ago_is_no_reason(plant: Plant) -> None:
+    garden = await plant(detection=False)
+    await garden.soil(70)
+    await garden.soil(54, 2 * HOUR)
+    assert garden.alert() == "wet"
+    assert await garden.hass.config_entries.async_unload(garden.entry.entry_id)
+    garden.freezer.tick(48 * HOUR)
+    garden.hass.states.async_set(RAIN, "9", garden.attributes)
+    garden.hass.states.async_set(SOIL, "54", PERCENT, force_update=True)
+    assert await garden.hass.config_entries.async_setup(garden.entry.entry_id)
+    await garden.hass.async_block_till_done()
+    await garden.soil(80)
+    assert garden.alert() == "ok"
+
+
+# --- A rise that waits when its rain sensor goes ----------------------------------
+
+
+@pytest.mark.parametrize("detection", [True, False])
+@pytest.mark.parametrize("change", ["remove", "move"])
+async def test_a_waiting_rise_without_a_rain_sensor(
+    plant: Plant, change: str, *, detection: bool
+) -> None:
+    garden = await plant(detection=detection)
+    await garden.soil(48)
+    await garden.wait(5 * MINUTE)
+    if change == "remove":
+        [source] = garden.manager.water.sources
+        await garden.manager.water.async_remove_source(source.id)
+    else:
+        await garden.manager.async_update_plant(
+            garden.plant_id, expected_revision=garden.plant.revision, placement=COVERED
+        )
+    await garden.wait(HOUR)
+    assert garden.waterings() == (["10. 08:01"] if detection else [])
+    assert garden.manager.water.log.records == ()
+
+
+async def test_a_waiting_rise_of_a_deleted_plant(
+    plant: Plant, caplog: pytest.LogCaptureFixture
+) -> None:
+    garden = await plant()
+    await garden.soil(48)
+    await garden.manager.async_archive_plant(
+        garden.plant_id, expected_revision=garden.plant.revision
+    )
+    await garden.wait(HOUR)
+    assert garden.manager.water.log.records == ()
+    assert "Could not log" not in caplog.text

@@ -54,7 +54,9 @@ Commands (all admin-only):
   without a history; ``amount_mm`` is ``null`` for rain without an amount.
 * ``smart_plants/water/set_rain_sensor`` -> ``{"source": WaterSourceView}``;
   sets up the rain sensor, or changes the one with ``source_id``. An entity
-  that can't be used fails with ``unsuitable_sensor`` and the reason as text.
+  that can't be used fails with ``unsuitable_sensor`` and the reason as text,
+  a second rain sensor with ``already_set_up``. A ``source_id`` that isn't a
+  rain sensor's fails with ``not_found``.
 * ``smart_plants/water/check_irrigation`` -> ``{"error", "on_since",
   "long_run", "runs", "last_run", "logged_plant_ids"}``; ``runs`` counts the
   runs of the last week, or is ``null`` without a history.
@@ -62,7 +64,7 @@ Commands (all admin-only):
   time of a run, so an automation logs the same water already.
 * ``smart_plants/water/set_irrigation`` -> ``{"source": WaterSourceView}``;
   sets up an irrigation, or changes the one with ``source_id``. Errors as for
-  the rain sensor.
+  the rain sensor; an entity of another irrigation fails with ``already_used``.
 * ``smart_plants/water/remove_source`` -> ``{}``; its records stay.
 * ``smart_plants/water/unclear`` -> ``{"rises": [Rise, ...]}``; the open
   questions of all plants from the last 7 days, newest first, each with
@@ -372,6 +374,8 @@ ERR_BUSY = "busy"
 ERR_CONFLICT = "conflict"
 ERR_LIMIT = "limit"
 ERR_UNSUITABLE_SENSOR = "unsuitable_sensor"
+# These say nothing against the entity, so the panel has other words for them.
+ERR_SOURCE_TAKEN = frozenset({"already_set_up", "already_used"})
 ERR_PROVIDER_AUTH = "provider_authentication"
 ERR_PROVIDER_RATE_LIMIT = "provider_rate_limit"
 ERR_PROVIDER_TIMEOUT = "provider_timeout"
@@ -497,7 +501,8 @@ def _manager_error(err: Exception) -> tuple[str, str] | None:
     elif isinstance(err, (SmartPlantsArchiveFullError, SmartPlantsPlantLimitError)):
         result = (ERR_LIMIT, str(err))
     elif isinstance(err, UnsuitableSensorError):
-        result = (ERR_UNSUITABLE_SENSOR, str(err))
+        taken = err.reason in ERR_SOURCE_TAKEN
+        result = (err.reason if taken else ERR_UNSUITABLE_SENSOR, str(err))
     elif isinstance(err, WaterSourceNotFoundError):
         result = (ERR_NOT_FOUND, "source not found")
     elif isinstance(err, WaterRecordNotFoundError):

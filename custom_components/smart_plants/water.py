@@ -19,6 +19,7 @@ from uuid import uuid4
 
 from .care import parse_utc_timestamp, utc_timestamp
 from .models import SensorSource, rain_reach
+from .water_rules import TOO_WET_REST
 
 if TYPE_CHECKING:
     from .models import PlantRecord
@@ -109,8 +110,41 @@ def _mapping(value: object, name: str) -> Mapping[str, Any]:
     return value
 
 
+def _listed(number: object, plant_ids: Sequence[object]) -> str:
+    """Return the plant a stored record has only the number of."""
+    if not isinstance(number, str) or not number.isdecimal():
+        raise ValueError("plant number is invalid")
+    if int(number) >= len(plant_ids):
+        raise ValueError("plant number is unknown")
+    return _text(plant_ids[int(number)], "plant id", 64)
+
+
 def _time_or_none(value: datetime | None) -> str | None:
     return None if value is None else utc_timestamp(value)
+
+
+def _number_text(value: float | None) -> str:
+    return "" if value is None else repr(round(value, 6)).removesuffix(".0")
+
+
+def _numbers(value: object, name: str, count: int) -> list[float | None]:
+    if not isinstance(value, str) or value.count(",") != count - 1:
+        raise ValueError(f"{name} is invalid")
+    numbers = [float(item) if item else None for item in value.split(",")]
+    if not all(item is None or math.isfinite(item) for item in numbers):
+        raise ValueError(f"{name} is out of range")
+    return numbers
+
+
+def _seconds_after(value: datetime | None, start: datetime) -> float | None:
+    return None if value is None else (value - start).total_seconds()
+
+
+def _after_seconds(value: float | None, start: datetime) -> datetime | None:
+    try:
+        return None if value is None else start + timedelta(seconds=value)
+    except OverflowError as err:
+        raise ValueError("a time is out of range") from err
 
 
 @dataclass(frozen=True, slots=True)
@@ -186,11 +220,16 @@ class PlantWater:
     moisture_before: float | None = None
     moisture_after: float | None = None
     moisture_after_at: datetime | None = None
+    # When this water was found to have raised the soil moisture. Stays while it
+    # goes on raining, when ``moisture_after`` is forgotten.
+    rose_at: datetime | None = None
     # "Too wet" waits until then, because this water raised the soil moisture.
     quiet_until: datetime | None = None
     # A correction by the user, and the care entry it created, if any.
     answer: str | None = None
     care_event_id: str | None = None
+    # The care entry was there before the answer, so taking it back keeps it.
+    entry_was_logged: bool = False
     # Removed from this plant's history; other plants still show the record.
     hidden: bool = False
     # "Needs water" was on when this run began. Water on its way is no reason to
@@ -198,41 +237,63 @@ class PlantWater:
     was_dry: bool = False
 
     @classmethod
-    def from_storage(cls, data: object) -> Self:
-        values = _mapping(data, "plant water")
+    def from_storage(cls, data: object, start: datetime) -> Self:
+        """Read what ``as_storage`` returned for a record that began at ``start``."""
+        values = _mapping({"soil": data} if isinstance(data, str) else data, "water")
+        before, after, after_at, rose_at = _numbers(
+            values.get("soil", ",,,"), "soil", 4
+        )
+        quiet = values.get("quiet")
+        if quiet is not None and (
+            isinstance(quiet, bool) or not isinstance(quiet, int | float)
+        ):
+            raise ValueError("quiet is not a number")
         answer = values.get("answer")
         return cls(
-            moisture_before=_optional_number(
-                values.get("moisture_before"), "moisture_before"
-            ),
-            moisture_after=_optional_number(
-                values.get("moisture_after"), "moisture_after"
-            ),
-            moisture_after_at=_optional_time(
-                values.get("moisture_after_at"), "moisture_after_at"
-            ),
-            quiet_until=_optional_time(values.get("quiet_until"), "quiet_until"),
+            moisture_before=_optional_number(before, "moisture before"),
+            moisture_after=_optional_number(after, "moisture after"),
+            moisture_after_at=_after_seconds(after_at, start),
+            rose_at=_after_seconds(rose_at, start),
+            quiet_until=_after_seconds(quiet, start),
             answer=None if answer is None else _choice(answer, "answer", WATER_ANSWERS),
             care_event_id=_optional_text(
                 values.get("care_event_id"), "care_event_id", 64
+            ),
+            entry_was_logged=_boolean(
+                values.get("entry_was_logged", False), "entry_was_logged"
             ),
             hidden=_boolean(values.get("hidden", False), "hidden"),
             was_dry=_boolean(values.get("was_dry", False), "was_dry"),
         )
 
-    def as_storage(self) -> dict[str, Any]:
-        """Return only what is set; most records reach many plants."""
+    def as_storage(self, start: datetime) -> dict[str, Any] | str:
+        """
+        Return only what is set, as short as possible.
+
+        A year holds thousands of records with many plants each, and all of them
+        are written with every save. ``soil`` is the soil moisture before and
+        after, and when it was measured and rose, in seconds after ``start``.
+        """
+        soil = ",".join(
+            _number_text(value)
+            for value in (
+                self.moisture_before,
+                self.moisture_after,
+                _seconds_after(self.moisture_after_at, start),
+                _seconds_after(self.rose_at, start),
+            )
+        )
         stored = {
-            "moisture_before": self.moisture_before,
-            "moisture_after": self.moisture_after,
-            "moisture_after_at": _time_or_none(self.moisture_after_at),
-            "quiet_until": _time_or_none(self.quiet_until),
+            "soil": None if soil == ",,," else soil,
+            "quiet": _seconds_after(self.quiet_until, start),
             "answer": self.answer,
             "care_event_id": self.care_event_id,
+            "entry_was_logged": self.entry_was_logged or None,
             "hidden": self.hidden or None,
             "was_dry": self.was_dry or None,
         }
-        return {key: value for key, value in stored.items() if value is not None}
+        stored = {key: value for key, value in stored.items() if value is not None}
+        return soil if stored.keys() == {"soil"} else stored
 
 
 @dataclass(frozen=True, slots=True)
@@ -269,7 +330,8 @@ class WaterRecord:
     plants: Mapping[str, PlantWater] = field(default_factory=dict)
 
     @classmethod
-    def from_storage(cls, data: object) -> Self:
+    def from_storage(cls, data: object, plant_ids: Sequence[object] = ()) -> Self:
+        """Read a stored record; ``plant_ids`` are the plants it has numbers for."""
         values = _mapping(data, "water record")
         start = _time(values.get("start"), "start")
         end = _time(values.get("end"), "end")
@@ -294,12 +356,13 @@ class WaterRecord:
             open_end=_boolean(values.get("open_end", False), "open_end"),
             reason=_optional_text(values.get("reason"), "reason", _MAX_REASON),
             plants={
-                _text(plant_id, "plant id", 64): PlantWater.from_storage(water)
-                for plant_id, water in _mapping(values.get("plants"), "plants").items()
+                _listed(number, plant_ids): PlantWater.from_storage(water, start)
+                for number, water in _mapping(values.get("plants"), "plants").items()
             },
         )
 
-    def as_storage(self) -> dict[str, Any]:
+    def as_storage(self, numbers: dict[str, str]) -> dict[str, Any]:
+        """Return the record; plants get their number, a new one the next."""
         stored = {
             "id": self.id,
             "kind": self.kind,
@@ -316,7 +379,12 @@ class WaterRecord:
             "long_run": self.long_run or None,
             "open_end": self.open_end or None,
             "reason": self.reason,
-            "plants": {key: water.as_storage() for key, water in self.plants.items()},
+            "plants": {
+                numbers.setdefault(plant_id, str(len(numbers))): water.as_storage(
+                    self.start
+                )
+                for plant_id, water in self.plants.items()
+            },
         }
         return {key: value for key, value in stored.items() if value is not None}
 
@@ -385,6 +453,54 @@ class LastReading:
         }
 
 
+@dataclass(frozen=True, slots=True)
+class WetSoil:
+    """Since when a plant's soil is too wet, so a restart starts no new wait."""
+
+    start: datetime
+    # The last time it was known to be too wet.
+    end: datetime
+    # "Too wet" was on.
+    alert: bool = False
+
+    @classmethod
+    def from_storage(cls, data: object) -> Self:
+        values = _mapping(data, "wet soil")
+        return cls(
+            _time(values.get("start"), "start"),
+            _time(values.get("end"), "end"),
+            _boolean(values.get("alert", False), "alert"),
+        )
+
+    def is_over(self, now: datetime) -> bool:
+        """Return whether the soil had time enough to dry since."""
+        return now - self.end >= TOO_WET_REST
+
+    def as_storage(self) -> dict[str, Any]:
+        return {
+            "start": utc_timestamp(self.start),
+            "end": utc_timestamp(self.end),
+            "alert": self.alert,
+        }
+
+
+def separate(records: Iterable[WaterRecord]) -> list[WaterRecord]:
+    """
+    Leave out records whose water is in another one as well.
+
+    After someone removes a shower from one plant's history, more rain is a new
+    record for that plant, while the other plants go on with theirs.
+    """
+    kept: list[WaterRecord] = []
+    ends: dict[str | None, datetime] = {}
+    for record in sorted(records, key=lambda item: (item.start, -item.end.timestamp())):
+        end = ends.get(record.source_id)
+        if end is None or record.end > end:
+            kept.append(record)
+            ends[record.source_id] = record.end
+    return kept
+
+
 def whole_runs(
     records: Iterable[WaterRecord], pause: timedelta = timedelta(0)
 ) -> dict[str, list[WaterRecord]]:
@@ -400,7 +516,7 @@ def whole_runs(
         if record.kind != "irrigation":
             continue
         parts = latest.get(record.source_id)
-        if parts is None or record.start - parts[-1].end > pause:
+        if parts is None or record.start - max(part.end for part in parts) > pause:
             parts = latest[record.source_id] = []
         parts.append(record)
         runs[record.id] = parts
@@ -412,5 +528,6 @@ def joined(parts: Sequence[WaterRecord]) -> WaterRecord:
     return replace(
         parts[-1],
         start=parts[0].start,
-        on_seconds=sum(part.on_seconds or 0 for part in parts),
+        end=max(part.end for part in parts),
+        on_seconds=sum(part.on_seconds or 0 for part in separate(parts)),
     )

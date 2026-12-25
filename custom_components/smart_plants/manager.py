@@ -1574,8 +1574,14 @@ class SmartPlantsManager:
         payload: Mapping[str, Any],
         provenance: str = "manual",
         task_id: str | None = None,
+        replace_detected: bool = True,
     ) -> tuple[PlantRecord, CareEvent]:
-        """Validate and durably append any supported care event."""
+        """
+        Validate and durably append any supported care event.
+
+        ``replace_detected``: a watering takes the place of a detected one within
+        a few hours. Not for one that is known to be another watering.
+        """
         return await self._async_append_care_event(
             plant_id,
             expected_revision=expected_revision,
@@ -1584,6 +1590,7 @@ class SmartPlantsManager:
             payload=payload,
             provenance=provenance,
             task_id=task_id,
+            replace_detected=replace_detected,
         )
 
     async def _async_append_care_event(  # noqa: PLR0913
@@ -1596,6 +1603,7 @@ class SmartPlantsManager:
         payload: Mapping[str, Any],
         provenance: str,
         task_id: str | None,
+        replace_detected: bool = True,
     ) -> tuple[PlantRecord, CareEvent]:
         self._raise_if_unavailable()
         async with self._mutation_lock:
@@ -1609,6 +1617,7 @@ class SmartPlantsManager:
                 payload=payload,
                 provenance=provenance,
                 task_id=task_id,
+                replace_detected=replace_detected,
             )
             change = await self._async_publish_plant_change(current, updated)
         await self._dispatch_event(change)
@@ -5240,6 +5249,7 @@ def _with_care_event(  # noqa: PLR0913
     payload: Mapping[str, Any],
     provenance: str,
     task_id: str | None,
+    replace_detected: bool = True,
 ) -> tuple[PlantRecord, CareEvent]:
     """Return the plant with a validated care event appended, and the event."""
     if provenance not in CARE_PROVENANCES:
@@ -5261,7 +5271,7 @@ def _with_care_event(  # noqa: PLR0913
     # button and the log_care action) passes here, so each replaces a
     # detected watering the same way.
     base = current
-    if event.kind == "watering" and event.provenance != "sensor":
+    if replace_detected and event.kind == "watering" and event.provenance != "sensor":
         base, event = _without_detected_watering(current, event)
     updated = base.with_next_revision(**_care_append_changes(base, event))
     return updated, event

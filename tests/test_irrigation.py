@@ -31,7 +31,10 @@ from custom_components.smart_plants.water import (
 from custom_components.smart_plants.water_effect import explain
 from custom_components.smart_plants.water_log import WaterLog
 from custom_components.smart_plants.water_store import StoredWaterLog
-from custom_components.smart_plants.water_tracker import UnsuitableSensorError
+from custom_components.smart_plants.water_tracker import (
+    UnsuitableSensorError,
+    WaterSourceNotFoundError,
+)
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
@@ -1032,11 +1035,11 @@ def test_new_fields_survive_a_round_trip_and_may_be_missing() -> None:
         open_end=True,
         plants={"p": PlantWater(was_dry=True)},
     )
-    stored = json.loads(json.dumps(run.as_storage()))
-    assert WaterRecord.from_storage(stored) == run
+    stored = json.loads(json.dumps(run.as_storage({})))
+    assert WaterRecord.from_storage(stored, ["p"]) == run
     for key in ("on_seconds", "long_run", "open_end"):
         stored.pop(key, None)
-    old = WaterRecord.from_storage(stored)
+    old = WaterRecord.from_storage(stored, ["p"])
     assert (old.on_seconds, old.long_run, old.open_end) == (None, False, False)
 
     reading = LastReading(1, NOW, since=NOW - HOUR)
@@ -1108,7 +1111,8 @@ async def test_commands(
     assert created["result"]["source"]["name"] == "Pump"
     for fields, code in (
         ({"name": " "}, "invalid_format"),
-        ({"entity_id": VALVE}, "unsuitable_sensor"),
+        ({"entity_id": VALVE}, "already_used"),
+        ({"entity_id": SOIL}, "unsuitable_sensor"),
         ({"source_id": "nope"}, "not_found"),
     ):
         reply = await _call(
@@ -1232,3 +1236,123 @@ def test_source_keeps_its_plants() -> None:
     assert WaterSource.from_storage(json.loads(json.dumps(source.as_storage()))) == (
         source
     )
+
+
+# --- Runs someone removed, and changes while nobody sees the valve ---------------
+
+
+async def test_a_removed_run_explains_nothing(balcony: Make) -> None:
+    home = await balcony()
+    await home.run()
+    await home.soil(5)
+    assert home.alert() == "ok"
+    [day] = home.history()["irrigation"]
+    home.manager.water.set_hidden(home.plant_id, [day["runs"][0]["id"]], hidden=True)
+    # Nothing is on its way to the roots.
+    assert home.alert() == "dry"
+    assert home.manager.water.last_irrigation(home.plant_id) is None
+    await home.soil(48, 5 * MINUTE)
+    await home.wait(16 * MINUTE)
+    assert home.runs() == []
+    assert home.waterings() == 1
+
+
+async def test_a_run_removed_while_the_valve_is_open_stays_removed(
+    balcony: Make,
+) -> None:
+    home = await balcony()
+    # Midnight is at 22:00 UTC.
+    await home.valve("open", timedelta(hours=13, minutes=30))
+    await home.wait(15 * MINUTE)
+    ids = [run["id"] for run in home.history()["irrigation"][0]["runs"]]
+    home.manager.water.set_hidden(home.plant_id, ids, hidden=True)
+    await home.wait(30 * MINUTE)
+    await home.valve("closed")
+    assert home.runs() == []
+    # The next burst is new water.
+    await home.valve("open", 10 * MINUTE)
+    await home.valve("closed", 5 * MINUTE)
+    assert [run[:2] for run in home.runs()] == [("11", 5)]
+
+
+async def _second_plant(home: Balcony) -> str:
+    other = await home.manager.async_create_plant(name="Basil", placement=INDOOR)
+    await home.manager.water.async_set_irrigation(
+        VALVE,
+        name="Drip line",
+        plant_ids=[home.plant_id, other.id],
+        source_id=home.source_id,
+    )
+    return other.id
+
+
+@pytest.mark.parametrize("restart", [False, True])
+async def test_a_plant_added_while_the_valve_has_no_data(
+    balcony: Make, *, restart: bool
+) -> None:
+    home = await balcony()
+    await home.valve("open")
+    await home.valve("unavailable", 5 * MINUTE)
+    await home.wait(10 * MINUTE)
+    other = await _second_plant(home)
+    if restart:
+        await home.reload()
+    await home.valve("closed", 10 * MINUTE)
+    water = home.manager.water
+    assert water.history(other)["irrigation"] == []
+    assert water.last_irrigation(other) is None
+    [run] = home.history()["irrigation"][0]["runs"]
+    assert (run["minutes"], run["open_end"]) == (5, True)
+
+
+async def test_a_plant_added_before_the_valve_is_back_and_still_open(
+    balcony: Make,
+) -> None:
+    home = await balcony()
+    await home.valve("open")
+    await home.valve("unavailable", 5 * MINUTE)
+    await home.wait(10 * MINUTE)
+    other = await _second_plant(home)
+    await home.valve("open", 10 * MINUTE)
+    await home.valve("closed", 5 * MINUTE)
+    [day] = home.manager.water.history(other)["irrigation"]
+    assert [run["minutes"] for run in day["runs"]] == [15]
+    last = home.manager.water.last_irrigation(home.plant_id)
+    assert last is not None
+    assert last.at == NOW + MINUTE
+    view = home.manager.water.irrigation_view(home.source_id)
+    assert view["last_run"]["minutes"] == 30
+
+
+async def test_a_run_is_counted_once_after_it_was_removed_from_one_plant(
+    balcony: Make,
+) -> None:
+    home = await balcony()
+    other = await _second_plant(home)
+    water = home.manager.water
+    await home.run(10)
+    ids = [run["id"] for run in home.history()["irrigation"][0]["runs"]]
+    water.set_hidden(home.plant_id, ids, hidden=True)
+    await home.valve("open", 10 * MINUTE)
+    await home.valve("closed", 10 * MINUTE)
+    assert [run[1] for run in home.runs()] == [10]
+    [day] = water.history(other)["irrigation"]
+    assert [run["minutes"] for run in day["runs"]] == [20]
+    assert water.irrigation_view(home.source_id)["last_run"]["minutes"] == 20
+
+
+async def test_each_kind_of_source_keeps_its_command(
+    hass: HomeAssistant, balcony: Make
+) -> None:
+    home = await balcony()
+    water = home.manager.water
+    hass.states.async_set(RAIN, "0", COUNTER)
+    rain = await water.async_set_rain_source(RAIN)
+    before = water.sources
+    with pytest.raises(WaterSourceNotFoundError):
+        await water.async_set_rain_source(RAIN, source_id=home.source_id)
+    with pytest.raises(WaterSourceNotFoundError):
+        await water.async_set_irrigation(
+            VALVE, name="Rain", plant_ids=[], source_id=rain.id
+        )
+    assert water.sources == before

@@ -13,6 +13,7 @@ import pytest
 from custom_components.smart_plants.const import (
     CONF_PRESERVE_INVENTORY_ON_REMOVAL,
     DOMAIN,
+    EVENT_ARCHIVE_UPDATED,
     WATER_LOG_STORAGE_KEY,
     WATER_SOURCES_STORAGE_KEY,
 )
@@ -31,7 +32,7 @@ from custom_components.smart_plants.water import (
     WaterRecord,
     WaterSource,
 )
-from custom_components.smart_plants.water_history import last_rain
+from custom_components.smart_plants.water_history import last_irrigation, last_rain
 from custom_components.smart_plants.water_log import WaterLog
 from custom_components.smart_plants.water_rules import WATER_LOG_RETENTION
 from custom_components.smart_plants.water_store import StoredWaterLog
@@ -47,6 +48,7 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
+    async_capture_events,
     async_fire_time_changed,
 )
 from pytest_homeassistant_custom_component.typing import WebSocketGenerator
@@ -984,6 +986,8 @@ async def test_websocket_round_trip(
         "irrigation": None,
     }
     assert (await _call("sources"))["result"] == {"sources": [source]}
+    again = await _call("set_rain_sensor", entity_id=RAIN, excluded_plant_ids=[])
+    assert again["error"]["code"] == "already_set_up"
     missing = await _call("remove_source", source_id="nope")
     assert missing["error"]["code"] == "not_found"
     assert (await _call("remove_source", source_id=source["id"]))["success"]
@@ -1055,8 +1059,12 @@ def test_format_has_room_for_irrigation() -> None:
         running=True,
         amount_l=12.5,
         plants={
-            "p1": PlantWater(22, 48, NOW + HOUR, NOW + 24 * HOUR, "irrigation"),
+            "p1": PlantWater(
+                22, 48, NOW + HOUR, NOW - MINUTE, NOW + 24 * HOUR, "irrigation"
+            ),
             "p2": PlantWater(hidden=True),
+            "p3": PlantWater(30.5, None, None, NOW + timedelta(microseconds=123456)),
+            "p4": PlantWater(),
         },
     )
     rise = WaterRecord(
@@ -1065,15 +1073,22 @@ def test_format_has_room_for_irrigation() -> None:
         start=NOW,
         end=NOW,
         reason="no_data",
-        plants={"p1": PlantWater(answer="watering", care_event_id="e1")},
+        plants={
+            "p3": PlantWater(
+                answer="watering", care_event_id="e1", entry_was_logged=True
+            )
+        },
     )
     stored = json.loads(json.dumps([source.as_storage()]))
     assert WaterSource.from_storage(stored[0]) == source
-    for record in (run, rise):
-        assert (
-            WaterRecord.from_storage(json.loads(json.dumps(record.as_storage())))
-            == record
-        )
+    log = json.loads(json.dumps(WaterLog(StoredWaterLog([run, rise])).payload()))
+    # A plant is named once, and what isn't known is left out.
+    assert log["plant_ids"] == ["p1", "p2", "p3", "p4"]
+    assert log["records"][0]["plants"]["2"] == "30.5,,,0.123456"
+    assert log["records"][0]["plants"]["3"] == {}
+    assert [
+        WaterRecord.from_storage(item, log["plant_ids"]) for item in log["records"]
+    ] == [run, rise]
 
 
 async def test_a_counter_over_several_days_with_everything(
@@ -1109,3 +1124,149 @@ async def test_a_counter_over_several_days_with_everything(
         "2026-10-25": pytest.approx(3.8),
         "2026-10-26": 0.4,
     }
+
+
+async def test_rain_after_a_shower_was_removed(hass: HomeAssistant, rain: Rain) -> None:
+    await rain(0)
+    entry = await _setup(hass)
+    manager = entry.runtime_data.manager
+    aloe = await _plant(manager, "Aloe")
+    basil = await _plant(manager, "Basil")
+    water = manager.water
+    await water.async_set_rain_source(RAIN)
+    await rain(1)
+    [first] = water.log.for_plant(aloe.id)
+    water.set_hidden(aloe.id, [first.id], hidden=True)
+    await rain(3)
+    assert _seen(water, aloe.id) == [("10. 10:15", 2)]
+    assert _seen(water, basil.id) == [("10. 10:10", 3)]
+    # The page and the timeline count no rain twice.
+    rained = last_rain(water.log.records)
+    assert rained is not None
+    assert rained["amount_mm"] == 3
+    [day] = water.days(None)
+    assert (day.amount_mm, sorted(day.plant_ids)) == (3, sorted([aloe.id, basil.id]))
+
+    water = await _reload(hass, entry)
+    await rain(4)
+    assert _seen(water, aloe.id) == [("10. 10:15", 3)]
+    assert _seen(water, basil.id) == [("10. 10:10", 4)]
+    # The removed part can still come back.
+    water.set_hidden(aloe.id, [first.id], hidden=False)
+    assert _seen(water, aloe.id) == [("10. 10:10", 1), ("10. 10:15", 3)]
+
+
+async def test_a_plant_added_while_the_rain_sensor_has_no_data(
+    hass: HomeAssistant, rain: Rain
+) -> None:
+    await rain(0)
+    manager = (await _setup(hass)).runtime_data.manager
+    aloe = await _plant(manager, "Aloe")
+    await manager.water.async_set_rain_source(RAIN)
+    await rain(1)
+    await rain(STATE_UNAVAILABLE)
+    await rain(STATE_UNAVAILABLE, HOUR)
+    basil = await _plant(manager, "Basil")
+    await rain(6, HOUR)
+    assert sum(amount or 0 for _, amount in _seen(manager.water, aloe.id)) == 6
+    # Nobody knows whether it fell before the plant was there.
+    assert _seen(manager.water, basil.id) == []
+    await rain(7)
+    assert [amount for _, amount in _seen(manager.water, basil.id)] == [1]
+
+
+@pytest.mark.parametrize("retired", [True, False])
+async def test_deleting_a_plant_while_the_settings_are_read_only(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture, rain: Rain, *, retired: bool
+) -> None:
+    await rain(0)
+    manager = (await _setup(hass)).runtime_data.manager
+    aloe = await _plant(manager, "Aloe")
+    await manager.water.async_set_rain_source(RAIN, excluded_plant_ids=[aloe.id])
+    manager.water._source_store.keep_file()
+    if retired:
+        await manager.async_archive_plant(aloe.id, expected_revision=aloe.revision)
+        events = async_capture_events(hass, EVENT_ARCHIVE_UPDATED)
+        archived = manager.get_archived(aloe.id)
+        await manager.async_delete_archived(
+            aloe.id, expected_revision=archived.revision
+        )
+        await hass.async_block_till_done()
+        assert [event.data for event in events] == [{"plant_id": aloe.id}]
+    else:
+        await manager.async_delete_plant(aloe.id, expected_revision=aloe.revision)
+    assert manager.water.sources[0].plant_ids == ()
+    assert "Could not remove a deleted plant" in caplog.text
+
+
+# --- A log of thirteen months ------------------------------------------------
+
+
+def _year() -> tuple[WaterLog, list[str]]:
+    """Return 30 plants that got rain and irrigation three times a day each."""
+    plant_ids = [f"{number:032x}" for number in range(30)]
+    records = []
+    for day in range(397, 0, -1):
+        for part in range(6):
+            start = NOW - timedelta(days=day) + 3 * part * HOUR
+            end = start + 20 * MINUTE
+            water = PlantWater(
+                moisture_before=31,
+                moisture_after=48,
+                moisture_after_at=end + 7 * MINUTE,
+                rose_at=end + 7 * MINUTE,
+                quiet_until=end + 24 * HOUR,
+            )
+            records.append(
+                WaterRecord(
+                    id=f"{day:016x}{part:016x}",
+                    kind="irrigation" if part % 2 else "rain",
+                    start=start,
+                    end=end,
+                    source_id="ab"[part % 2] * 32,
+                    plants=dict.fromkeys(plant_ids, water),
+                )
+            )
+    return WaterLog(StoredWaterLog(records)), plant_ids
+
+
+def test_a_long_log_is_small_and_only_changes_are_written_again() -> None:
+    log, plant_ids = _year()
+    log.prune(NOW)
+    payload = log.payload()
+    assert len(payload["records"]) == 397 * 6
+    # As Home Assistant writes it.
+    size = len(json.dumps(payload, indent=2))
+    assert size < 5_000_000
+    log.update_plant(log.records[-1].id, plant_ids[0], moisture_after=50)
+    again = log.payload()
+    changed = [
+        new is not old
+        for new, old in zip(again["records"], payload["records"], strict=True)
+    ]
+    assert changed == [False] * (397 * 6 - 1) + [True]
+    # Nothing is lost.
+    stored = json.loads(json.dumps(again))
+    assert log.records == tuple(
+        WaterRecord.from_storage(item, stored["plant_ids"])
+        for item in stored["records"]
+    )
+
+
+def test_the_last_run_is_found_without_reading_the_log() -> None:
+    log, plant_ids = _year()
+    records = log.last_runs(plant_ids[0])
+    assert len(records) < 15
+    assert last_irrigation(plant_ids[0], records, (), {}) == (
+        last_irrigation(plant_ids[0], log.records, (), {})
+    )
+
+
+def test_deleted_plants_leave_no_trace() -> None:
+    log, plant_ids = _year()
+    log.payload()
+    log.forget_plants(plant_ids[:29])
+    assert plant_ids[0] not in json.dumps(log.payload())
+    assert len(log.for_plant(plant_ids[29])) == 397 * 6
+    assert log.forget_plants({plant_ids[29]})
+    assert log.records == ()

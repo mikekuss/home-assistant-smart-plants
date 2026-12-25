@@ -33,6 +33,7 @@ from .water import (
     PlantWater,
     WaterGap,
     WaterRecord,
+    WetSoil,
     joined,
     new_id,
     whole_runs,
@@ -49,6 +50,7 @@ from .water_rules import (
     RUN_REST,
     TOO_WET_REST,
 )
+from .watering_detector import watered_near
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -172,13 +174,18 @@ def _doubt(
 
 
 class _Soil:
-    """The latest values of one plant, and since when its soil is too wet."""
+    """
+    The latest values of one plant, and since when its soil is too wet.
 
-    def __init__(self) -> None:
+    ``known`` is what was saved before a restart.
+    """
+
+    def __init__(self, known: WetSoil | None = None) -> None:
         self._samples: deque[tuple[datetime, float]] = deque()
         self._soaked = False
-        self._soaked_from: datetime | None = None
-        self._soaked_to: datetime | None = None
+        self._soaked_from = None if known is None else known.start
+        self._soaked_to = None if known is None else known.end
+        self._alert_was_on = known is not None and known.alert
 
     def add(self, now: datetime, value: float, maximum: float) -> None:
         if self._soaked:
@@ -188,6 +195,8 @@ class _Soil:
         if self._soaked:
             if self._soaked_to is None or now - self._soaked_to >= TOO_WET_REST:
                 self._soaked_from = now
+                # An alert from days ago says nothing about the soil since.
+                self._alert_was_on = False
             self._soaked_to = now
         if not self._samples or self._samples[-1][1] != value:
             self._samples.append((now, value))
@@ -197,6 +206,18 @@ class _Soil:
     @property
     def soaked(self) -> bool:
         return self._soaked
+
+    def keeps_alert(self) -> bool:
+        """Return whether "Too wet" was on before a restart and still has to be."""
+        was_on, self._alert_was_on = self._alert_was_on, False
+        return was_on and self._soaked
+
+    def wet_soil(self, now: datetime, *, alert: bool) -> WetSoil | None:
+        """Return what a restart must not forget."""
+        if self._soaked_from is None or self.rest_limit(now) is None:
+            return None
+        end = now if self._soaked else self._soaked_to
+        return WetSoil(self._soaked_from, end or now, alert)
 
     def lowest(self, start: datetime, end: datetime) -> float | None:
         """Return the lowest value between two times, or the oldest known one."""
@@ -248,20 +269,25 @@ class SoilWatch:
         for record in self._log.records:
             if record.reason != REASON_WAITING:
                 continue
-            if record.plants.keys().isdisjoint(plant_ids):
-                self._log.remove(record.id)
-            else:
-                self._judge_later(record.id, dt_util.utcnow() + RISE_WAIT)
+            for plant_id in record.plants:
+                controller = self._manager.get_moisture_controller(plant_id)
+                if plant_id in plant_ids and controller is not None:
+                    self._judge_later(record.id, dt_util.utcnow() + RISE_WAIT)
+                else:
+                    self._settle(plant_id, record, controller)
         self.watch(plant_ids, forget_alert=True)
 
     def watch(self, plant_ids: Collection[str], *, forget_alert: bool = False) -> None:
         """Watch exactly these plants from now on."""
         for plant_id in [*self._watched]:
             controller = self._manager.get_moisture_controller(plant_id)
-            if plant_id not in plant_ids or controller is not self._watched[plant_id]:
-                self._watched.pop(plant_id).set_water_watch(None)
-                self._soils.pop(plant_id, None)
-                self._drop_waiting(plant_id)
+            if plant_id in plant_ids and controller is self._watched[plant_id]:
+                continue
+            before = self._watched.pop(plant_id)
+            if plant_id not in plant_ids or controller is None:
+                self._settle_waiting(plant_id, controller or before)
+            before.set_water_watch(None)
+            self._soils.pop(plant_id, None)
         for plant_id in plant_ids:
             if plant_id in self._watched:
                 continue
@@ -280,10 +306,35 @@ class SoilWatch:
         self._watched.clear()
         self._soils.clear()
 
-    def _drop_waiting(self, plant_id: str) -> None:
+    def note_wet_soils(self) -> None:
+        """Write down whose soil is too wet, before the log is saved."""
+        now = dt_util.utcnow()
+        wet = self._log.wet_soils
+        for plant_id, soil in self._soils.items():
+            controller = self._watched.get(plant_id)
+            alert = controller is not None and controller.current_evaluation.too_wet
+            if (known := soil.wet_soil(now, alert=bool(alert))) is not None:
+                wet[plant_id] = known
+            else:
+                wet.pop(plant_id, None)
+        for plant_id in [key for key, item in wet.items() if item.is_over(now)]:
+            del wet[plant_id]
+
+    def _settle_waiting(self, plant_id: str, controller: Any) -> None:
+        """Decide on a rise whose plant no known water reaches any more."""
         for record in self._log.recent(plant_id, dt_util.utcnow() - _RECENT):
             if record.reason == REASON_WAITING:
-                self._remove(record.id)
+                self._settle(plant_id, record, controller)
+
+    def _settle(self, plant_id: str, record: WaterRecord, controller: Any) -> None:
+        """Count a rise as the watering it is without rain and irrigation."""
+        self._remove(record.id)
+        if (
+            controller is not None
+            and controller.detects_waterings
+            and self._plant(plant_id) is not None
+        ):
+            controller.count_as_watering(record.end)
 
     def _remove(self, record_id: str) -> None:
         unsub = self._timers.pop(record_id, None)
@@ -314,10 +365,14 @@ class SoilWatch:
     ) -> datetime | None:
         """Take a value; return until when it is no reason for Too wet."""
         maximum = self._maximum(plant_id)
-        soil = self._soils.setdefault(plant_id, _Soil())
+        soil = self._soils.get(plant_id)
+        if soil is None:
+            soil = self._soils[plant_id] = _Soil(self._log.wet_soils.get(plant_id))
         soil.add(now, value, maximum)
         if measured_at is not None:
             self._measure(plant_id, now, value, measured_at)
+        if soil.keeps_alert():
+            return None
         ends: list[datetime] = []
         for record in self._log.recent(plant_id, now - _RECENT):
             water = record.plants[plant_id]
@@ -356,24 +411,17 @@ class SoilWatch:
         water = record.plants[plant_id]
         before = water.moisture_before
         changes: dict[str, Any] = {}
+        rises = before is not None and value - before >= RAIN_RISE_POINTS
         # While water runs, dry soil says nothing yet, but wet soil does.
-        wet_in_run = (
-            record.kind == "irrigation"
-            and record.running
-            and before is not None
-            and value - before >= RAIN_RISE_POINTS
-        )
+        wet_in_run = record.kind == "irrigation" and record.running and rises
         if (measured_at > record.end or wet_in_run) and (
             water.moisture_after is None or value > water.moisture_after
         ):
             changes = {"moisture_after": value, "moisture_after_at": measured_at}
-        if (
-            before is not None
-            and value - before >= RAIN_RISE_POINTS
-            and water.quiet_until is None
-            and self._may_rest(plant_id, water)
-        ):
-            changes["quiet_until"] = now + TOO_WET_REST
+        if rises and water.rose_at is None:
+            changes["rose_at"] = measured_at
+            if water.quiet_until is None and self._may_rest(plant_id, water):
+                changes["quiet_until"] = now + TOO_WET_REST
         # Around a watering the soil doesn't show what this water did.
         if changes and not self._watered_around(plant_id, record):
             self._log.update_plant(record.id, plant_id, **changes)
@@ -511,6 +559,8 @@ class SoilWatch:
         """
         Decide what an unclear record was; water and waterings remove it.
 
+        A watering someone logged meanwhile leaves nothing to ask.
+
         ``waited``: the wait for reports is over. ``known_dry``: a sensor that had
         no data came back, and it didn't rain meanwhile.
         """
@@ -528,10 +578,13 @@ class SoilWatch:
         elif record.reason != REASON_NO_DATA or not known_dry or cause.reason:
             return
         controller = self._watched.get(plant_id)
+        plant = self._plant(plant_id)
         if controller is None or not controller.detects_waterings:
             # Without watering detection a rise only matters for known water.
             self._remove(record.id)
-        elif cause.reason is None:
+        elif cause.reason is None or watered_near(
+            () if plant is None else plant.care_events, record.end
+        ):
             controller.count_as_watering(record.end)
             self._remove(record.id)
         else:
@@ -573,7 +626,11 @@ class SoilWatch:
             for value in (water.moisture_before, rise.moisture_before)
             if value is not None
         ]
-        water = replace(water, moisture_before=min(lows, default=None))
+        water = replace(
+            water,
+            moisture_before=min(lows, default=None),
+            rose_at=at if water.rose_at is None else water.rose_at,
+        )
         if at > record.end:
             highs = [
                 value
@@ -662,6 +719,14 @@ def is_open_question(record: WaterRecord, water: PlantWater) -> bool:
         and record.reason != REASON_WAITING
         and water.answer is None
         and not water.hidden
+    )
+
+
+def raised_soil(water: PlantWater) -> bool:
+    """Return whether a record is known to have raised the soil moisture."""
+    before, after = water.moisture_before, water.moisture_after
+    return water.rose_at is not None or (
+        after is not None and (before is None or after - before >= RAIN_RISE_POINTS)
     )
 
 

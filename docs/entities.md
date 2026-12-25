@@ -73,7 +73,7 @@ These binary sensors have the *problem* device class. On means there is a proble
 
 | Entity | Created | Attributes |
 | --- | --- | --- |
-| Needs water | Always | `last_watered`, `resting_until` |
+| Needs water | Always | `last_watered`, `last_watered_by`, `resting_until` |
 | Too wet | Always | `resting_until` |
 | Sensor stale | Always | `sources`, `input_problems`, `stress_problems`, `water_presence`, `photo_id` |
 | Temperature stress | First temperature sensor | `reason`, `confidence`, `cold_threshold_celsius`, `cold_clear_celsius`, `hot_threshold_celsius`, `hot_clear_celsius` |

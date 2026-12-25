@@ -10,16 +10,23 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.util import dt as dt_util
 
 from .care import utc_timestamp
 from .rain_reader import add_amounts, local_day
-from .water import REASON_WAITING, PlantWater, WaterRecord, joined, whole_runs
-from .water_effect import logs_run
-from .water_rules import RAIN_MIN_MM, RAIN_RISE_POINTS
+from .water import (
+    REASON_WAITING,
+    PlantWater,
+    WaterRecord,
+    joined,
+    separate,
+    whole_runs,
+)
+from .water_effect import logs_run, raised_soil
+from .water_rules import RAIN_MIN_MM
 
 if TYPE_CHECKING:
     from .care import CareEvent
@@ -57,9 +64,10 @@ def plant_water_history(  # noqa: PLR0913
     """
     Return rain, irrigation and the open questions of a plant, newest first.
 
-    Less than ``RAIN_MIN_MM`` on a day is not listed. ``names`` are the current
-    names of the sources, ``silent`` the ones without data, and ``causes`` the
-    kinds of water that reach the plant now.
+    Less than ``RAIN_MIN_MM`` on a day is not listed, unless it raised the soil
+    moisture together with the rain of the day before or after. ``names`` are
+    the current names of the sources, ``silent`` the ones without data, and
+    ``causes`` the kinds of water that reach the plant now.
     """
     events = tuple(care_events)
     event_ids = {event.id for event in events}
@@ -145,9 +153,7 @@ def _run(
     before, after = water.moisture_before, water.moisture_after
     lost = record.running and record.source_id in silent
     answered = record.kind == "unclear"
-    raised = after is not None and (
-        before is None or after - before >= RAIN_RISE_POINTS
-    )
+    raised = raised_soil(water)
     return {
         "id": record.id,
         "start": utc_timestamp(record.end if answered else record.start),
@@ -289,7 +295,9 @@ def water_days(
         for plant_id, water in record.plants.items():
             if plant_id not in plant_ids or water.hidden:
                 continue
-            if record.kind == "unclear" and plant_id not in event_ids:
+            if (
+                record.kind == "unclear" or water.answer is not None
+            ) and plant_id not in event_ids:
                 event_ids[plant_id] = {event.id for event in care_events(plant_id)}
             kind = _kind(record, plant_id, event_ids.get(plant_id, ()))
             if kind is None or kind not in kinds:
@@ -313,7 +321,8 @@ def water_days(
     for day, reached in rain.items():
         for plant_id, found in reached.items():
             amount, listed = _rain_amount(found)
-            if not listed:
+            ids = event_ids.get(plant_id, ())
+            if not listed and not any(_rose(item, plant_id, ids) for item in found):
                 continue
             key = f"rain-{day.isoformat()}"
             at = max(record.start for record in found)
@@ -338,11 +347,14 @@ def last_rain(records: Iterable[WaterRecord]) -> dict[str, Any] | None:
     ]
     if not seen:
         return None
-    day = max(local_day(record.start) for record in seen)
+    latest = max(record.start for record in seen)
+    day = local_day(latest)
     amount: float | None = None
     # Plants that were moved while it rained split a shower into records with
     # different plants; each record is rain of its own.
-    for record in seen:
+    for record in separate(
+        record for record in seen if record.start > latest - timedelta(days=2)
+    ):
         if local_day(record.start) == day:
             amount = add_amounts(amount, record.amount_mm)
     return {"date": day.isoformat(), "amount_mm": amount}
@@ -359,6 +371,12 @@ def _rain_amount(records: Iterable[WaterRecord]) -> tuple[float | None, bool]:
     return amount, not known or (amount is not None and amount >= RAIN_MIN_MM)
 
 
+def _rose(record: WaterRecord, plant_id: str, event_ids: Collection[str]) -> bool:
+    """Return whether the soil got wet from this rain, also as the user sees it."""
+    water = record.plants[plant_id]
+    return raised_soil(water) and current_answer(water, event_ids) != "watering"
+
+
 def _day(
     day: date,
     plant_id: str,
@@ -366,7 +384,9 @@ def _day(
     care_event_ids: Collection[str],
 ) -> dict[str, Any] | None:
     amount, listed = _rain_amount(records)
-    if not listed:
+    if not listed and not any(
+        _rose(record, plant_id, care_event_ids) for record in records
+    ):
         return None
     before = after = None
     rise_id: str | None = None
@@ -374,12 +394,11 @@ def _day(
         water = record.plants[plant_id]
         if current_answer(water, care_event_ids) == "watering":
             continue
+        if raised_soil(water):
+            rise_id = record.id
         # From before the first shower to after the last one that has a value.
         if water.moisture_after is not None:
             after = water.moisture_after
-            low = water.moisture_before
-            if low is None or after - low >= RAIN_RISE_POINTS:
-                rise_id = record.id
         if before is None:
             before = water.moisture_before
     return {

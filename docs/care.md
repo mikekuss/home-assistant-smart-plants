@@ -205,7 +205,8 @@ but not the sensors your plants already use, such as a contact in a water tray.
 A plant's **Care history** then has a line for each day with rain, for example *Rain 12 mm* and
 *Soil 22 → 48%*. Several rainy days in a row share one line, such as *3 rainy days, 22 mm*; tap
 it to see each day. The chip **Rain** lists every day and sums up the last 30 days. Less than 1 mm
-in a day is kept but gets no line. Amounts use Home Assistant's unit for precipitation.
+in a day is kept but gets no line, unless it wetted the soil together with rain before or after
+midnight. Amounts use Home Assistant's unit for precipitation.
 
 - **Rain is never a watering.** *Last watered*, the number of waterings and the care plan stay as
   they are.
@@ -213,13 +214,16 @@ in a day is kept but gets no line. Amounts use Home Assistant's unit for precipi
   after the last, and at least 1 mm fell, it was the rain, and no watering is logged. Up to 6
   hours after the rain, after less rain, or while the rain sensor sent nothing, Smart Plants asks
   you: *Soil got wet*, with **Watering**, **Rain** and **False reading**. If it was wrong, choose
-  **⋮** > **This was a watering** on the rain's line.
+  **⋮** > **This was a watering** on the rain's line. Your answer adds one entry; when you logged
+  that watering yourself, up to an hour before or after, it uses that one.
 - **Rain that arrives late**, after the rain sensor or its station was offline, counts for the day
   it arrives and is marked *Exact time unknown*. It takes the place of a watering that Smart
   Plants had detected in that time, unless that has a note or a photo.
 - **Too wet waits:** after rain has reached the soil, *Too wet* stays off for 24 hours, as after a
   watering. *Needs water* doesn't wait, so a pot that stays dry in the rain still asks for water.
-- **Remove rain from history** in the **⋮** menu hides a day for that plant only.
+- **Remove rain from history** in the **⋮** menu hides a day for that plant only. For that plant it
+  then explains nothing any more, and *Too wet* doesn't wait because of it. If it goes on raining,
+  the new rain gets a line of its own.
 
 Smart Plants keeps 13 months of rain. When you remove the sensor, the rain so far stays in the
 history.

@@ -24,7 +24,7 @@ from .const import (
     WATER_SOURCES_STORAGE_VERSION,
 )
 from .storage import SmartPlantsStorageError
-from .water import LastReading, WaterGap, WaterRecord, WaterSource
+from .water import LastReading, WaterGap, WaterRecord, WaterSource, WetSoil
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -106,6 +106,19 @@ def _parse_all[T](items: object, parse: Callable[[Any], T], what: str) -> list[T
     return parsed
 
 
+def _parse_values[T](
+    items: object, parse: Callable[[Any], T], what: str
+) -> dict[str, T]:
+    """Parse the values of a stored object, leaving out what is damaged."""
+    if not isinstance(items, dict):
+        return {}
+    return {
+        key: value
+        for key, item in items.items()
+        for value in _parse_all([item], parse, what)
+    }
+
+
 class WaterSourceStore:
     """Persist the sources at once: they are settings the user made."""
 
@@ -140,6 +153,8 @@ class StoredWaterLog:
     records: list[WaterRecord] = field(default_factory=list)
     gaps: list[WaterGap] = field(default_factory=list)
     readings: dict[str, LastReading] = field(default_factory=dict)
+    # plant id -> its soil that is too wet right now.
+    wet_soils: dict[str, WetSoil] = field(default_factory=dict)
 
 
 class WaterLogStore:
@@ -156,22 +171,23 @@ class WaterLogStore:
 
     async def async_load(self) -> StoredWaterLog:
         stored = await self._store.async_load_guarded("rain and irrigation records")
-        readings: dict[str, LastReading] = {}
-        raw_readings = stored.get("readings")
-        if isinstance(raw_readings, dict):
-            for source_id, value in raw_readings.items():
-                # Without its last value a source starts over: it loses the
-                # rain since then, but never makes any up.
-                for reading in _parse_all(
-                    [value], LastReading.from_storage, "last reading"
-                ):
-                    readings[source_id] = reading
+        plant_ids = stored.get("plant_ids")
+        numbered = plant_ids if isinstance(plant_ids, list) else []
         return StoredWaterLog(
             records=_parse_all(
-                stored.get("records"), WaterRecord.from_storage, "water records"
+                stored.get("records"),
+                lambda item: WaterRecord.from_storage(item, numbered),
+                "water records",
             ),
             gaps=_parse_all(stored.get("gaps"), WaterGap.from_storage, "water gaps"),
-            readings=readings,
+            # Without its last value a source starts over: it loses the rain
+            # since then, but never makes any up.
+            readings=_parse_values(
+                stored.get("readings"), LastReading.from_storage, "last reading"
+            ),
+            wet_soils=_parse_values(
+                stored.get("wet_soils"), WetSoil.from_storage, "wet soil"
+            ),
         )
 
     def async_schedule_save(self, payload: Callable[[], dict[str, Any]]) -> None:
