@@ -1,10 +1,10 @@
 """
-Find out whether a rise of the soil moisture came from rain or a watering.
+Find out whether a rise of the soil moisture came from rain, irrigation or a watering.
 
-``explain`` holds the rules. ``SoilWatch`` applies them to the plants rain
-reaches: it takes over the sudden rises the watering detector sees there, so a
-shower is never logged as a watering, and says how long "Too wet" waits.
-Plants no rain reaches never get here.
+``explain`` holds the rules. ``SoilWatch`` applies them to the plants a rain
+sensor or an irrigation reaches: it takes over the sudden rises the watering
+detector sees there, so a shower or a run is never logged as a watering, and
+says how long the alerts wait. Other plants never get here.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import logging
 from collections import deque
 from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
 
 from homeassistant.core import callback
@@ -23,9 +23,13 @@ from homeassistant.util import dt as dt_util
 from .rain_reader import add_amounts, local_day
 from .water import (
     REASON_AFTER_RAIN,
+    REASON_AFTER_RUN,
     REASON_LIGHT_RAIN,
+    REASON_LONG_RUN,
     REASON_NO_DATA,
+    REASON_NO_RUN_DATA,
     REASON_WAITING,
+    SOURCE_KINDS,
     PlantWater,
     WaterGap,
     WaterRecord,
@@ -38,6 +42,8 @@ from .water_rules import (
     RAIN_RISE_POINTS,
     RAIN_UNCLEAR_AFTER,
     RISE_WAIT,
+    RUN_LOGGED_AFTER,
+    RUN_REST,
     TOO_WET_REST,
 )
 
@@ -62,11 +68,22 @@ _RECENT: Final = timedelta(days=2)
 
 @dataclass(frozen=True, slots=True)
 class Cause:
-    """What a rise came from; ``record`` is the rain, ``reason`` the doubt."""
+    """
+    What a rise came from: ``records``, or nothing known, or ``reason``, a doubt.
 
-    kind: str  # "rain", "unclear" or "none"
-    record: WaterRecord | None = None
+    Rain and irrigation at the same time are both a cause. Nobody knows how much
+    each of them did.
+    """
+
+    records: tuple[WaterRecord, ...] = ()
     reason: str | None = None
+
+    @property
+    def kind(self) -> str:
+        """Return "none", "unclear", or the kinds of the records."""
+        if self.reason is not None:
+            return "unclear"
+        return "+".join(record.kind for record in self.records) or "none"
 
 
 def enough_rain(records: Iterable[WaterRecord]) -> bool:
@@ -92,7 +109,7 @@ def explain(
 
     A sensor that reports rarely leaves a long time in which the water came,
     and all of it counts. ``began`` is the id of a record and the earliest time
-    its rain can have begun, when that is before its start.
+    its water can have begun, when that is before its start.
     """
 
     def start(record: WaterRecord) -> datetime:
@@ -100,27 +117,55 @@ def explain(
             return min(began[1], record.start)
         return record.start
 
-    rain = [record for record in records if record.kind == "rain"]
-    showers = [
+    def latest(found: list[WaterRecord]) -> WaterRecord:
+        begun = [record for record in found if record.start <= at]
+        return max(begun or found, key=lambda item: item.start)
+
+    water = [record for record in records if record.kind in SOURCE_KINDS]
+    near = [
         record
-        for record in rain
+        for record in water
         if start(record) - RAIN_EFFECT_BEFORE <= at
         and low_at <= record.end + RAIN_EFFECT_AFTER
     ]
-    if showers:
-        if not enough_rain(showers):
-            return Cause("unclear", reason=REASON_LIGHT_RAIN)
-        begun = [record for record in showers if record.start <= at]
-        return Cause("rain", max(begun or showers, key=lambda item: item.start))
-    if any(gap.start <= at and low_at <= gap.end for gap in gaps):
-        return Cause("unclear", reason=REASON_NO_DATA)
-    if enough_rain(
+    showers = [record for record in near if record.kind == "rain"]
+    runs: dict[str | None, list[WaterRecord]] = {}
+    for record in near:
+        if record.kind == "irrigation" and not record.long_run:
+            runs.setdefault(record.source_id, []).append(record)
+    causes = [latest(found) for found in runs.values()]
+    if enough_rain(showers):
+        causes.insert(0, latest(showers))
+    if causes:
+        return Cause(tuple(causes))
+    return Cause(reason=_doubt(water, near, gaps, low_at, at))
+
+
+def _doubt(
+    water: list[WaterRecord],
+    near: list[WaterRecord],
+    gaps: Iterable[WaterGap],
+    low_at: datetime,
+    at: datetime,
+) -> str | None:
+    """Return why a rise without a clear cause may still have one."""
+    if any(record.kind == "irrigation" for record in near):
+        return REASON_LONG_RUN
+    if near:
+        return REASON_LIGHT_RAIN
+    silent = {gap.kind for gap in gaps if gap.start <= at and low_at <= gap.end}
+    if silent:
+        return REASON_NO_DATA if "rain" in silent else REASON_NO_RUN_DATA
+    before = [
         record
-        for record in rain
+        for record in water
         if record.start <= at and low_at <= record.end + RAIN_UNCLEAR_AFTER
-    ):
-        return Cause("unclear", reason=REASON_AFTER_RAIN)
-    return Cause("none")
+    ]
+    if enough_rain(record for record in before if record.kind == "rain"):
+        return REASON_AFTER_RAIN
+    if any(record.kind == "irrigation" for record in before):
+        return REASON_AFTER_RUN
+    return None
 
 
 class _Soil:
@@ -172,7 +217,7 @@ class _Soil:
 
 
 class SoilWatch:
-    """Compare the soil of the plants rain reaches with the rain."""
+    """Compare the soil of the plants rain or irrigation reaches with the water."""
 
     def __init__(
         self,
@@ -245,7 +290,7 @@ class SoilWatch:
 
     # --- What the controllers tell and ask ---------------------------------
 
-    def moisture_before(
+    def _moisture_before(
         self, plant_id: str, moment: datetime, *, late: bool
     ) -> float | None:
         """
@@ -273,10 +318,12 @@ class SoilWatch:
             water = record.plants[plant_id]
             if water.quiet_until is not None:
                 ends.append(water.quiet_until)
-            elif self._may_rest(plant_id, water) and enough_rain(
-                [record] if record.kind == "rain" else []
+            elif self._may_rest(plant_id, water) and (
+                not record.long_run
+                if record.kind == "irrigation"
+                else record.kind == "rain" and enough_rain([record])
             ):
-                # It rains or did just now; the rise may still come.
+                # Water arrives or did just now; the rise may still come.
                 ends.append(record.end + RAIN_EFFECT_AFTER)
         if not ends:
             return None
@@ -288,15 +335,23 @@ class SoilWatch:
     def _measure(
         self, plant_id: str, now: datetime, value: float, measured_at: datetime
     ) -> None:
-        """Note on the rain of the last hours what it did to the soil."""
+        """Note on the rain and runs of the last hours what they did to the soil."""
         records = self._log.recent(plant_id, measured_at - _RECENT)
-        rain = explain(records, (), measured_at, measured_at).record
-        if rain is None:
-            return
-        water = rain.plants[plant_id]
+        for record in explain(records, (), measured_at, measured_at).records:
+            self._measure_after(record, plant_id, now, value, measured_at)
+
+    def _measure_after(
+        self,
+        record: WaterRecord,
+        plant_id: str,
+        now: datetime,
+        value: float,
+        measured_at: datetime,
+    ) -> None:
+        water = record.plants[plant_id]
         before = water.moisture_before
         changes: dict[str, Any] = {}
-        if measured_at > rain.end and (
+        if measured_at > record.end and (
             water.moisture_after is None or value > water.moisture_after
         ):
             changes = {"moisture_after": value, "moisture_after_at": measured_at}
@@ -307,15 +362,13 @@ class SoilWatch:
             and self._may_rest(plant_id, water)
         ):
             changes["quiet_until"] = now + TOO_WET_REST
-        # Around a watering the soil doesn't show what the rain did.
-        if changes and not self._watered_since(
-            plant_id, rain.start - RAIN_EFFECT_AFTER
-        ):
-            self._log.update_plant(rain.id, plant_id, **changes)
+        # Around a watering the soil doesn't show what this water did.
+        if changes and not self._watered_around(plant_id, record):
+            self._log.update_plant(record.id, plant_id, **changes)
             self._changed()
 
     def hold_rise(self, plant_id: str, rise: Rise) -> None:
-        """Give a sudden rise to the rain, or wait whether rain is reported."""
+        """Give a sudden rise to its cause, or wait whether one is reported."""
         records = self._log.recent(plant_id, rise.low_at - _RECENT)
         cause = explain(records, self._gaps(plant_id, rise.at), rise.low_at, rise.at)
         water = PlantWater(
@@ -323,8 +376,8 @@ class SoilWatch:
             moisture_after=rise.value,
             moisture_after_at=rise.at,
         )
-        if cause.record is not None:
-            self._give_to_rain(plant_id, cause.record.id, water)
+        if cause.records:
+            self._give_to(plant_id, cause.records, water)
         elif not any(record.reason == REASON_WAITING for record in records):
             record = WaterRecord(
                 id=new_id(),
@@ -359,13 +412,51 @@ class SoilWatch:
     def _plant(self, plant_id: str) -> PlantRecord | None:
         return self._manager.snapshot.plants.get(plant_id)
 
-    def _watered_since(self, plant_id: str, start: datetime) -> bool:
+    def _watered_around(self, plant_id: str, record: WaterRecord) -> bool:
         plant = self._plant(plant_id)
+        start = record.start - RAIN_EFFECT_AFTER
         return plant is not None and any(
             event.kind == "watering"
             and (occurred := dt_util.parse_datetime(event.occurred_at)) is not None
             and occurred >= start
+            and not logs_run(event, record)
             for event in plant.care_events
+        )
+
+    def needs_water_rest(self, plant_id: str, now: datetime) -> datetime | None:
+        """
+        Return until when "Needs water" doesn't turn on after irrigation.
+
+        Only the first run of a day counts. With one every few hours a clogged
+        dripper would otherwise hide a dry pot forever.
+        """
+        first: dict[date, WaterRecord] = {}
+        for record in self._log.recent(plant_id, now - _RECENT):
+            if record.kind != "irrigation":
+                continue
+            day = local_day(record.start)
+            if day not in first or record.start < first[day].start:
+                first[day] = record
+        end = max(
+            (
+                # Short bursts all day are one record; its pauses don't count.
+                record.start + timedelta(seconds=record.on_seconds or 0) + RUN_REST
+                for record in first.values()
+                if not record.long_run and not record.plants[plant_id].was_dry
+            ),
+            default=now,
+        )
+        return end if end > now else None
+
+    def before_water(
+        self, plant_id: str, moment: datetime, *, late: bool
+    ) -> PlantWater:
+        """Return what is known about a plant when water begins to arrive."""
+        controller = self._watched.get(plant_id)
+        return PlantWater(
+            moisture_before=self._moisture_before(plant_id, moment, late=late),
+            was_dry=controller is not None
+            and bool(controller.current_evaluation.needs_water),
         )
 
     # --- Judging a rise ----------------------------------------------------
@@ -379,7 +470,7 @@ class SoilWatch:
                 return
             for plant_id in record.plants:
                 self._judge(plant_id, record, waited=True)
-                self._refresh(plant_id)
+                self.refresh(plant_id)
             self._changed()
 
         self._timers[record_id] = async_track_point_in_time(self._hass, _judge, when)
@@ -394,18 +485,18 @@ class SoilWatch:
         known_dry: bool = False,
     ) -> None:
         """
-        Decide what an unclear record was; rain and waterings remove it.
+        Decide what an unclear record was; water and waterings remove it.
 
-        ``waited``: the wait for rain is over. ``known_dry``: a sensor that had
+        ``waited``: the wait for reports is over. ``known_dry``: a sensor that had
         no data came back, and it didn't rain meanwhile.
         """
         water = record.plants[plant_id]
         records = self._log.recent(plant_id, record.start - _RECENT)
         gaps = self._gaps(plant_id, dt_util.utcnow())
         cause = explain(records, gaps, record.start, record.end, began=began)
-        if cause.record is not None:
+        if cause.records:
             self._remove(record.id)
-            self._give_to_rain(plant_id, cause.record.id, water)
+            self._give_to(plant_id, cause.records, water)
             return
         if record.reason == REASON_WAITING:
             if not waited:
@@ -414,7 +505,7 @@ class SoilWatch:
             return
         controller = self._watched.get(plant_id)
         if controller is None or not controller.detects_waterings:
-            # Without watering detection a rise is only looked at for the rain.
+            # Without watering detection a rise only matters for known water.
             self._remove(record.id)
         elif cause.reason is None:
             controller.count_as_watering(record.end)
@@ -439,20 +530,27 @@ class SoilWatch:
                 water = replace(water, moisture_before=known.moisture_before)
         self._log.put(replace(record, reason=reason, plants={plant_id: water}))
 
-    def _give_to_rain(self, plant_id: str, rain_id: str, rise: PlantWater) -> None:
-        """Note on a rain record that it raised the soil moisture."""
-        rain = self._log.get(rain_id)
-        if rain is None or rise.moisture_after_at is None:
+    def _give_to(
+        self, plant_id: str, records: Iterable[WaterRecord], rise: PlantWater
+    ) -> None:
+        """Note on the records that they raised the soil moisture."""
+        for record in records:
+            self._give_to_one(plant_id, record, rise)
+
+    def _give_to_one(
+        self, plant_id: str, record: WaterRecord, rise: PlantWater
+    ) -> None:
+        if rise.moisture_after_at is None:
             return
         at = rise.moisture_after_at
-        water = rain.plants[plant_id]
+        water = record.plants[plant_id]
         lows = [
             value
             for value in (water.moisture_before, rise.moisture_before)
             if value is not None
         ]
         water = replace(water, moisture_before=min(lows, default=None))
-        if at > rain.end:
+        if at > record.end:
             highs = [
                 value
                 for value in (water.moisture_after, rise.moisture_after)
@@ -463,24 +561,30 @@ class SoilWatch:
             )
         if water.quiet_until is None and self._may_rest(plant_id, water):
             water = replace(water, quiet_until=at + TOO_WET_REST)
-        self._log.put(replace(rain, plants={**rain.plants, plant_id: water}))
+        self._log.put(replace(record, plants={**record.plants, plant_id: water}))
 
-    def _refresh(self, plant_id: str) -> None:
+    def refresh(self, plant_id: str) -> None:
+        """Let the plant's alerts look at the water again."""
         controller = self._watched.get(plant_id)
         if controller is not None:
             controller.refresh()
 
-    # --- When the rain is known better -------------------------------------
+    # --- When the water is known better ------------------------------------
 
-    def rain_changed(
+    def water_changed(
         self,
         plant_ids: Collection[str],
         *,
         began: tuple[str, datetime] | None = None,
         since: datetime | None = None,
         known_dry: bool = False,
+        refresh: bool = False,
     ) -> None:
-        """Look again at what was written down before this rain was known."""
+        """
+        Look again at what was written down before this water was known.
+
+        ``refresh``: a run also decides how long "Needs water" waits.
+        """
         now = dt_util.utcnow()
         since = now - _RECENT if since is None else since
         for plant_id in plant_ids:
@@ -490,14 +594,14 @@ class SoilWatch:
                     self._judge(plant_id, record, began=began, known_dry=known_dry)
             self._replace_waterings(plant_id, since, began)
             soil = self._soils.get(plant_id)
-            if soil is not None and soil.soaked:
-                self._refresh(plant_id)
+            if refresh or (soil is not None and soil.soaked):
+                self.refresh(plant_id)
 
     def _replace_waterings(
         self, plant_id: str, since: datetime, began: tuple[str, datetime] | None
     ) -> None:
         """
-        Take back detected waterings that were the rain's.
+        Take back detected waterings that were rain or irrigation.
 
         A note or a photo shows that someone knows about the watering, so such
         an entry stays.
@@ -515,13 +619,14 @@ class SoilWatch:
                 continue
             if records is None:
                 records = self._log.recent(plant_id, since - _RECENT)
-            rain = explain(records, (), when, when, began=began).record
-            if rain is None:
+            causes = explain(records, (), when, when, began=began).records
+            if not causes:
                 continue
             found.append(event.id)
-            self._give_to_rain(
-                plant_id, rain.id, PlantWater(moisture_after_at=dt_util.as_utc(when))
+            self._give_to(
+                plant_id, causes, PlantWater(moisture_after_at=dt_util.as_utc(when))
             )
+            records = None
         if found:
             self._manager.take_back_detected_waterings(plant_id, found)
 
@@ -543,4 +648,28 @@ def is_untouched_detection(event: Any) -> bool:
         and event.provenance == "sensor"
         and event.note is None
         and not event.photos
+    )
+
+
+def logs_run(event: Any, record: WaterRecord) -> bool:
+    """
+    Return whether an action logged this watering for this run.
+
+    The user's own automation may do that after the valve closed. An entry with
+    a photo stays on its own, or the photo would be out of sight.
+    """
+    if (
+        record.kind != "irrigation"
+        or event.kind != "watering"
+        or event.provenance not in ("action", "automation")
+        or event.photos
+    ):
+        return False
+    occurred = dt_util.parse_datetime(event.occurred_at)
+    return (
+        occurred is not None
+        # The care log keeps whole seconds.
+        and record.start.replace(microsecond=0)
+        <= occurred
+        <= record.end + RUN_LOGGED_AFTER
     )

@@ -731,7 +731,7 @@ async def test_renamed_and_missing_sensor(hass: HomeAssistant, rain: Rain) -> No
     await hass.async_block_till_done()
     issue = issues.async_get_issue(DOMAIN, issue_id)
     assert issue is not None
-    assert issue.translation_placeholders == {"entity_id": renamed}
+    assert issue.translation_placeholders == {"entity_id": renamed, "name": ""}
     await _reload(hass, entry)
     assert issues.async_get_issue(DOMAIN, issue_id) is not None
     await entry.runtime_data.manager.water.async_remove_source(source.id)
@@ -926,6 +926,8 @@ async def test_diagnostics_say_nothing_private(hass: HomeAssistant, rain: Rain) 
             {
                 "kind": "rain",
                 "reading": "counter",
+                "domain": "sensor",
+                "long_run": False,
                 "has_data": True,
                 "missing": False,
                 "plant_mode": "except",
@@ -979,6 +981,7 @@ async def test_websocket_round_trip(
         "no_data_since": None,
         "missing": False,
         "last_rain": None,
+        "irrigation": None,
     }
     assert (await _call("sources"))["result"] == {"sources": [source]}
     missing = await _call("remove_source", source_id="nope")

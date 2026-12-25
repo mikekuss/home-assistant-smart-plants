@@ -314,6 +314,7 @@ def plant_overview(manager: SmartPlantsManager, plant: PlantRecord) -> dict[str,
         "problems": [problem.as_dict() for problem in result.problems],
         "roles": roles,
         "last_watered_at": plant.care_summary()["last_watered_at"],
+        "last_irrigation": _last_irrigation(manager, plant.id),
         "image": {"id": plant.image.id} if plant.image is not None else None,
         "care": _care_view(manager, plant, tz=tz, today=today),
         "rest_period": (
@@ -324,6 +325,16 @@ def plant_overview(manager: SmartPlantsManager, plant: PlantRecord) -> dict[str,
         "winter": winter_view(plant, today),
         "moisture_rest": _moisture_rest(manager, plant.id, disabled=disabled),
     }
+
+
+def _last_irrigation(
+    manager: SmartPlantsManager, plant_id: str
+) -> dict[str, Any] | None:
+    """Return when irrigation last watered the plant, and which one it was."""
+    run = manager.water.last_irrigation(plant_id)
+    if run is None:
+        return None
+    return {"at": _iso_timestamp(run.at), "name": run.name}
 
 
 def _moisture_rest(

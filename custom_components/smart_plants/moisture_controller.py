@@ -34,7 +34,7 @@ _LOGGER = logging.getLogger(__name__)
 
 
 class WaterWatch(Protocol):
-    """Follows the soil of a plant that rain reaches."""
+    """Follows the soil of a plant that rain or irrigation reaches."""
 
     def hold_rise(self, plant_id: str, rise: Rise) -> None:
         """Take over a sudden rise and find out what it came from."""
@@ -43,6 +43,9 @@ class WaterWatch(Protocol):
         self, plant_id: str, now: datetime, value: float, measured_at: datetime | None
     ) -> datetime | None:
         """Take a value; return until when it is no reason for Too wet."""
+
+    def needs_water_rest(self, plant_id: str, now: datetime) -> datetime | None:
+        """Return until when Needs water doesn't turn on after irrigation."""
 
 
 class MoisturePlantController:
@@ -77,6 +80,7 @@ class MoisturePlantController:
         self._water_watch: WaterWatch | None = None
         self._watering_rest: datetime | None = None
         self._water_rest: datetime | None = None
+        self._run_rest: datetime | None = None
         # The sources behind the value the detector saw last; when they
         # change, the value can jump without any water.
         self._detector_members: tuple[str, ...] | None = None
@@ -112,12 +116,13 @@ class MoisturePlantController:
 
     @property
     def needs_water_rest_until(self) -> datetime | None:
-        """Until when Needs water stays off because the plant was watered."""
-        return self._watering_rest
+        """Until when Needs water stays off because the plant got water."""
+        ends = [end for end in (self._watering_rest, self._run_rest) if end]
+        return max(ends, default=None)
 
     @property
     def too_wet_rest_until(self) -> datetime | None:
-        """Until when Too wet stays off after a watering or rain."""
+        """Until when Too wet stays off after a watering, irrigation or rain."""
         ends = [end for end in (self._watering_rest, self._water_rest) if end]
         return max(ends, default=None)
 
@@ -205,17 +210,19 @@ class MoisturePlantController:
         """
         Let ``watch`` follow the soil, or stop.
 
-        ``forget_alert`` is for the start, when "Too wet" can only be on since
-        a moment ago and nobody has seen it.
+        ``forget_alert`` is for the start, when an alert can only be on since a
+        moment ago and nobody has seen it.
         """
         if watch is self._water_watch:
             return
         self._water_watch = watch
-        self._water_rest = None
+        self._water_rest = self._run_rest = None
         if not self.detects_waterings:
             self._reset_watering_detector()
         if forget_alert:
             self._previous_too_wet = False
+            if self._ask_run_rest(dt_util.utcnow()) is not None:
+                self._previous_needs_water = False
         if self._active:
             self._recompute_and_notify(dt_util.utcnow())
 
@@ -337,13 +344,20 @@ class MoisturePlantController:
         if self._water_rest is not None and not self._previous_too_wet:
             # Rain soaks the soil as well. An alert that is on stays on.
             result = replace(result, too_wet=False)
+        self._run_rest = self._ask_run_rest(now)
+        if self._run_rest is not None and result.needs_water:
+            if self._previous_needs_water:
+                self._run_rest = None
+            else:
+                # The water is on its way to the roots.
+                result = replace(result, needs_water=False)
         # Unavailability is observational, not a healthy sample. Keep latches
         # until a future valid aggregate crosses an explicit off boundary.
         if result.computed_available:
             self._previous_needs_water = result.needs_water
             self._previous_too_wet = result.too_wet
         self._evaluation = result
-        ends = [end for end in (deadline, self._water_rest) if end is not None]
+        ends = [end for end in (deadline, self._water_rest, self._run_rest) if end]
         if self._active and ends:
             self._unsub_watering_deadline = async_track_point_in_time(
                 self._hass, self._handle_watering_deadline, min(ends)
@@ -372,7 +386,16 @@ class MoisturePlantController:
                 self._tracker.last_valid_at,
             )
         except Exception:
-            _LOGGER.exception("Smart Plants could not compare the soil with the rain")
+            _LOGGER.exception("Smart Plants could not compare the soil with the water")
+            return None
+
+    def _ask_run_rest(self, now: datetime) -> datetime | None:
+        if self._water_watch is None:
+            return None
+        try:
+            return self._water_watch.needs_water_rest(self._plant_id, now)
+        except Exception:
+            _LOGGER.exception("Smart Plants could not look up the irrigation")
             return None
 
     def _detect_watering(self, now: datetime, result: MoistureEvaluation) -> bool:
@@ -406,7 +429,7 @@ class MoisturePlantController:
         try:
             self._water_watch.hold_rise(self._plant_id, rise)
         except Exception:
-            _LOGGER.exception("Smart Plants could not compare a rise with the rain")
+            _LOGGER.exception("Smart Plants could not compare a rise with the water")
             return False
         # Someone may water soon after the rain, so the next rise counts too.
         self._watering_detector.forget_detected()

@@ -198,16 +198,17 @@ class MissingSourceRepairMonitor:
             self._active_issues.add((role, plant_id, entity_id, registry_id))
 
 
-_RAIN_ISSUE_PREFIX = "rain_sensor_missing"
+_WATER_ISSUES = {"rain": "rain_sensor_missing", "irrigation": "irrigation_missing"}
 
 
-class MissingRainSensorMonitor:
-    """Report a rain sensor that was removed from Home Assistant."""
+class MissingWaterSourceMonitor:
+    """Report a rain sensor or valve that was removed from Home Assistant."""
 
     def __init__(self, hass: HomeAssistant, manager: SmartPlantsManager) -> None:
         self._hass = hass
         self._water = manager.water
-        self._reported: set[str] = set()
+        # source id -> issue id.
+        self._reported: dict[str, str] = {}
 
     def start(self) -> Callable[[], None]:
         """Watch until the returned function is called."""
@@ -216,36 +217,36 @@ class MissingRainSensorMonitor:
 
         def _stop() -> None:
             remove_listener()
-            for source_id in self._reported:
-                self._delete(source_id)
+            for issue_id in self._reported.values():
+                ir.async_delete_issue(self._hass, DOMAIN, issue_id)
             self._reported.clear()
 
         return _stop
-
-    def _delete(self, source_id: str) -> None:
-        ir.async_delete_issue(self._hass, DOMAIN, f"{_RAIN_ISSUE_PREFIX}::{source_id}")
 
     def _reconcile(self) -> None:
         missing = {
             source.id: source
             for source in self._water.sources
-            if source.kind == "rain" and self._water.is_missing(source)
+            if self._water.is_missing(source)
         }
-        for source_id in self._reported - missing.keys():
-            self._delete(source_id)
-        for source_id in missing.keys() - self._reported:
+        for source_id in self._reported.keys() - missing.keys():
+            ir.async_delete_issue(self._hass, DOMAIN, self._reported.pop(source_id))
+        for source_id in missing.keys() - self._reported.keys():
+            source = missing[source_id]
+            issue = _WATER_ISSUES[source.kind]
+            self._reported[source_id] = f"{issue}::{source_id}"
             ir.async_create_issue(
                 self._hass,
                 DOMAIN,
-                f"{_RAIN_ISSUE_PREFIX}::{source_id}",
+                self._reported[source_id],
                 is_fixable=False,
                 severity=ir.IssueSeverity.WARNING,
-                translation_key=_RAIN_ISSUE_PREFIX,
+                translation_key=issue,
                 translation_placeholders={
-                    "entity_id": missing[source_id].entity.entity_id
+                    "entity_id": source.entity.entity_id,
+                    "name": source.name or "",
                 },
             )
-        self._reported = set(missing)
 
 
 class MissingSourceRepairFlow(RepairsFlow):

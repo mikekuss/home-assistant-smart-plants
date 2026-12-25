@@ -356,18 +356,29 @@ def ordered_events(events: tuple[CareEvent, ...]) -> list[CareEvent]:
     return ordered
 
 
-def timeline_cursor(event: CareEvent) -> str:
-    """Return the paging position just after ``event`` in ``ordered_events``."""
-    return f"{utc_timestamp(event_instant(event))}|{event.id}"
+_WATER_DAY_ID: Final = re.compile(
+    r"(?:rain|irrigation-(?:[0-9a-f]{32}|other))-\d{4}-\d\d-\d\d"
+)
+
+
+def timeline_cursor(instant: datetime, entry_id: str) -> str:
+    """Return the paging position just after an entry of the timeline."""
+    return f"{utc_timestamp(instant)}|{entry_id}"
 
 
 def parse_timeline_cursor(value: object) -> tuple[datetime, str]:
-    """Parse a ``timeline_cursor`` value into its instant and event id."""
+    """
+    Parse a ``timeline_cursor`` value into its instant and entry id.
+
+    The id is a care entry's, or that of a day with rain or irrigation.
+    """
     if not isinstance(value, str) or value.count("|") != 1:
         raise ValueError("invalid cursor")
     instant, event_id = value.split("|")
     try:
         parsed_time = parse_utc_timestamp(instant, "cursor")
+        if _WATER_DAY_ID.fullmatch(event_id):
+            return parsed_time, event_id
         parsed_id = UUID(event_id)
     except ValueError as err:
         raise ValueError("invalid cursor") from err

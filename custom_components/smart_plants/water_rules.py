@@ -31,8 +31,9 @@ TICKS_PER_SAVE: Final = 4
 
 # --- What a rise of the soil moisture came from -----------------------------
 
-# A rise from this long before the first rain until this long after the last is
-# the rain's. Sensors report late, and water takes a while to reach the roots.
+# A rise from this long before the first water until this long after the last is
+# the water's; the same times count for rain and for irrigation. Sensors report
+# late, and water takes a while to reach the roots.
 RAIN_EFFECT_BEFORE: Final = timedelta(minutes=15)
 RAIN_EFFECT_AFTER: Final = timedelta(hours=2)
 # Until this long after the rain nobody can tell, so the user is asked.
@@ -40,8 +41,8 @@ RAIN_UNCLEAR_AFTER: Final = timedelta(hours=6)
 # Less rain than this, in millimetres, doesn't wet the soil: it explains no
 # rise by itself and gets no line of its own in a plant's history.
 RAIN_MIN_MM: Final = 1.0
-# With enough rain a rise of this many points is the rain's. Without a known
-# cause it takes ``DETECTION_RISE_POINTS``.
+# With enough rain or a run a rise of this many points is the water's; drip
+# lines work slowly. Without a known cause it takes ``DETECTION_RISE_POINTS``.
 RAIN_RISE_POINTS: Final = 5.0
 # A rise waits this long before it is written down as something else than rain.
 RISE_WAIT: Final = timedelta(minutes=15)
@@ -51,6 +52,25 @@ TOO_WET_REST: Final = timedelta(hours=24)
 # Rain a sensor reports may have fallen since its report before, if that isn't
 # longer ago than this.
 REPORT_SPAN_MAX: Final = timedelta(minutes=60)
+
+# --- Irrigation --------------------------------------------------------------
+
+# A valve that was open for less than this was only tested or clicked by
+# mistake.
+RUN_MIN: Final = timedelta(seconds=10)
+# On for this long without a break, water hardly flowed all the time: the valve
+# is stuck, or the switch is the one for the schedule.
+RUN_LONG: Final = timedelta(hours=12)
+# After a time without data this long, a source that is on began a new run.
+RUN_RESUME_MAX: Final = RUN_LONG
+# "Needs water" doesn't turn on from the first run of a day until this long
+# after its end. A clogged dripper that runs daily must not hide a dry pot.
+RUN_REST: Final = timedelta(hours=2)
+# A watering an action logged between the start of a run and this long after
+# its end is the user's own automation logging that run.
+RUN_LOGGED_AFTER: Final = timedelta(minutes=30)
+# The list of rises nobody could explain goes back this far.
+UNCLEAR_LIST_DAYS: Final = 7
 
 # --- Rain counters ----------------------------------------------------------
 

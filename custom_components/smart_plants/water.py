@@ -48,6 +48,9 @@ REASON_WAITING: Final = "waiting"
 REASON_AFTER_RAIN: Final = "after_rain"
 REASON_LIGHT_RAIN: Final = "light_rain"
 REASON_NO_DATA: Final = "no_data"
+REASON_AFTER_RUN: Final = "after_irrigation"
+REASON_LONG_RUN: Final = "long_run"
+REASON_NO_RUN_DATA: Final = "no_irrigation_data"
 
 _MAX_NAME: Final = 120
 _MAX_REASON: Final = 60
@@ -190,6 +193,9 @@ class PlantWater:
     care_event_id: str | None = None
     # Removed from this plant's history; other plants still show the record.
     hidden: bool = False
+    # "Needs water" was on when this run began. Water on its way is no reason to
+    # take back an alert.
+    was_dry: bool = False
 
     @classmethod
     def from_storage(cls, data: object) -> Self:
@@ -211,6 +217,7 @@ class PlantWater:
                 values.get("care_event_id"), "care_event_id", 64
             ),
             hidden=_boolean(values.get("hidden", False), "hidden"),
+            was_dry=_boolean(values.get("was_dry", False), "was_dry"),
         )
 
     def as_storage(self) -> dict[str, Any]:
@@ -223,6 +230,7 @@ class PlantWater:
             "answer": self.answer,
             "care_event_id": self.care_event_id,
             "hidden": self.hidden or None,
+            "was_dry": self.was_dry or None,
         }
         return {key: value for key, value in stored.items() if value is not None}
 
@@ -248,6 +256,14 @@ class WaterRecord:
     # The amount arrived after a time without data: it fell at some point
     # between ``start`` and ``end``.
     late: bool = False
+    # For irrigation: how long water flowed, without the pauses.
+    on_seconds: float | None = None
+    # It was on for so long without a break that water hardly flowed all the
+    # time: a stuck valve, or a switch that means something else.
+    long_run: bool = False
+    # The source had no data when the run ended, so ``end`` is only the last
+    # time it was known to be on.
+    open_end: bool = False
     # Why an unclear record is unclear; one of the ``REASON_*`` above.
     reason: str | None = None
     plants: Mapping[str, PlantWater] = field(default_factory=dict)
@@ -273,6 +289,9 @@ class WaterRecord:
             amount_l=_optional_number(values.get("amount_l"), "amount_l"),
             estimated=_boolean(values.get("estimated", False), "estimated"),
             late=_boolean(values.get("late", False), "late"),
+            on_seconds=_optional_number(values.get("on_seconds"), "on_seconds"),
+            long_run=_boolean(values.get("long_run", False), "long_run"),
+            open_end=_boolean(values.get("open_end", False), "open_end"),
             reason=_optional_text(values.get("reason"), "reason", _MAX_REASON),
             plants={
                 _text(plant_id, "plant id", 64): PlantWater.from_storage(water)
@@ -293,6 +312,9 @@ class WaterRecord:
             "amount_l": self.amount_l,
             "estimated": self.estimated or None,
             "late": self.late or None,
+            "on_seconds": self.on_seconds,
+            "long_run": self.long_run or None,
+            "open_end": self.open_end or None,
             "reason": self.reason,
             "plants": {key: water.as_storage() for key, water in self.plants.items()},
         }
@@ -306,6 +328,8 @@ class WaterGap:
     source_id: str
     start: datetime
     end: datetime
+    # Of its source, which the file knows; filled in where it matters.
+    kind: str = "rain"
 
     @classmethod
     def from_storage(cls, data: object) -> Self:
@@ -334,6 +358,8 @@ class LastReading:
     # The value before a counter fell to about zero, while it may still return.
     before: float | None = None
     before_at: datetime | None = None
+    # For irrigation that is on: since when, without a break.
+    since: datetime | None = None
 
     @classmethod
     def from_storage(cls, data: object) -> Self:
@@ -346,6 +372,7 @@ class LastReading:
             _time(values.get("at"), "at"),
             _optional_number(values.get("before"), "before"),
             _optional_time(values.get("before_at"), "before_at"),
+            _optional_time(values.get("since"), "since"),
         )
 
     def as_storage(self) -> dict[str, Any]:
@@ -354,4 +381,5 @@ class LastReading:
             "at": utc_timestamp(self.at),
             "before": self.before,
             "before_at": _time_or_none(self.before_at),
+            "since": _time_or_none(self.since),
         }

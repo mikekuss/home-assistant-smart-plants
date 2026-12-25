@@ -179,10 +179,10 @@ def _inventory_summary(snapshot: Any) -> dict[str, Any]:
 
 def _water_summary(manager: Any) -> dict[str, Any]:
     """
-    Describe the rain sensor and the log without names, ids or amounts.
+    Describe the water sources and the log without names, ids or amounts.
 
-    An entity id can carry a name the user chose, and when it rained how much
-    says where the user lives.
+    An entity id or the name of an irrigation can say what the user chose, and
+    when it rained how much says where the user lives.
     """
     water = manager.water
     records = water.log.records
@@ -194,6 +194,9 @@ def _water_summary(manager: Any) -> dict[str, Any]:
             {
                 "kind": source.kind,
                 "reading": source.reading,
+                "domain": source.entity.entity_id.partition(".")[0],
+                "long_run": source.kind == "irrigation"
+                and water.irrigation_view(source.id)["long_run"],
                 "has_data": water.has_data(source.id),
                 "missing": water.is_missing(source),
                 "plant_mode": source.plant_mode,

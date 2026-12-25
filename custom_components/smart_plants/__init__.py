@@ -32,7 +32,7 @@ from .panel import (
 from .photo_meta import PhotoMetaStore
 from .provider import SpeciesProviderService
 from .providers import build_provider_registry
-from .repairs import MissingRainSensorMonitor, MissingSourceRepairMonitor
+from .repairs import MissingSourceRepairMonitor, MissingWaterSourceMonitor
 from .services import async_setup_services
 from .storage import (
     SmartPlantsStorageError,
@@ -288,7 +288,7 @@ async def async_setup_entry(  # noqa: PLR0915
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
         panel_registration_started = True
         await async_register_panel(hass)
-        entry.async_on_unload(MissingRainSensorMonitor(hass, manager).start())
+        entry.async_on_unload(MissingWaterSourceMonitor(hass, manager).start())
         # Photo placeholders for older photos are computed in the background
         # once Home Assistant has started, so the decoding does not slow down
         # the start; unloading the manager cancels this.

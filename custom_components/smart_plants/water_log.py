@@ -89,17 +89,20 @@ class WaterLog:
     def remove(self, record_id: str) -> None:
         self._records.pop(record_id, None)
 
-    def add_rain(
-        self, source: WaterSource, step: RainStep, plants: Mapping[str, float | None]
+    def add_step(
+        self, source: WaterSource, step: RainStep, plants: Mapping[str, PlantWater]
     ) -> str | None:
         """
-        Add a step within one day to the shower it belongs to, or start one.
+        Add a step within one day to the shower or run it belongs to, or start one.
 
         Returns the id of its record, or ``None`` when it reached no plant.
 
-        ``plants`` are the plants it reached, with the soil moisture each had
-        before; a new record keeps that.
+        ``plants`` are the plants it reached, with what is known from before it;
+        a new record keeps that.
         """
+        on_seconds: float | None = None
+        if source.kind == "irrigation":
+            on_seconds = (step.end - step.start).total_seconds()
         latest = self._records.get(self._latest.get(source.id, ""))
         if latest is not None and self._continues(latest, step, plants.keys()):
             self._records[latest.id] = replace(
@@ -108,6 +111,9 @@ class WaterLog:
                 running=step.running,
                 amount_mm=add_amounts(latest.amount_mm, step.amount_mm),
                 estimated=latest.estimated or step.estimated,
+                on_seconds=add_amounts(latest.on_seconds, on_seconds),
+                long_run=latest.long_run or step.long_run,
+                open_end=step.open_end,
                 # Only a value from after the rain shows what it did.
                 plants={
                     plant_id: replace(
@@ -132,10 +138,10 @@ class WaterLog:
             amount_mm=add_amounts(None, step.amount_mm),
             estimated=step.estimated,
             late=step.late,
-            plants={
-                plant_id: PlantWater(moisture_before=moisture)
-                for plant_id, moisture in plants.items()
-            },
+            on_seconds=on_seconds,
+            long_run=step.long_run,
+            open_end=step.open_end,
+            plants=dict(plants),
         )
         self._records[record.id] = record
         self._latest[source.id] = record.id
@@ -163,11 +169,18 @@ class WaterLog:
         self._gaps.append(WaterGap(source_id, start, end))
         return True
 
-    def end_running(self, source_ids: Collection[str] | None = None) -> None:
-        """Close the running records, of the given sources or of all."""
+    def end_running(
+        self,
+        source_ids: Collection[str] | None = None,
+        *,
+        keep: Collection[str] = (),
+    ) -> None:
+        """Close the running records, of the given sources or of all but some."""
         for record in list(self._records.values()):
-            if record.running and (
-                source_ids is None or record.source_id in source_ids
+            if (
+                record.running
+                and (source_ids is None or record.source_id in source_ids)
+                and record.source_id not in keep
             ):
                 self._records[record.id] = replace(record, running=False)
 
@@ -239,11 +252,11 @@ class WaterLog:
         for step in steps:
             if known_until is not None and step.start <= known_until:
                 continue
-            self.add_rain(
+            self.add_step(
                 source,
                 step,
                 {
-                    plant_id: None
+                    plant_id: PlantWater()
                     for plant_id, since in plants.items()
                     if since <= step.start
                 },

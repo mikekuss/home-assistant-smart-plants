@@ -154,7 +154,7 @@ class _MoistureBinaryBase(SmartPlantsBinarySensorEntity):
 
     _computed_gated: bool = True
     # Only the current state matters, so the history leaves it out.
-    _unrecorded_attributes = SNOOZE_ATTRIBUTES | {"resting_until"}
+    _unrecorded_attributes = SNOOZE_ATTRIBUTES | {"resting_until", "last_watered_by"}
 
     def __init__(self, manager: SmartPlantsManager, plant_id: str, role: str) -> None:
         super().__init__(manager, plant_id, role, role)
@@ -231,8 +231,10 @@ class _NeedsWaterBinary(_MoistureBinaryBase):
         if plant is None:
             return {}
         controller = self._manager.get_moisture_controller(self._plant_id)
+        last_watered, by_irrigation = self._manager.water.last_watered(plant)
         return {
-            "last_watered": plant.care_summary()["last_watered_at"],
+            "last_watered": last_watered,
+            **({"last_watered_by": "irrigation"} if by_irrigation else {}),
             **self._resting(controller and controller.needs_water_rest_until),
         }
 

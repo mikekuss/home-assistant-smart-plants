@@ -40,7 +40,7 @@ AMOUNT_DECIMALS: Final = 3
 
 @dataclass(frozen=True, slots=True)
 class RainStep:
-    """Rain between two times. Without an amount it only says that it rained."""
+    """Water between two times. Without an amount it only says that it came."""
 
     start: datetime
     end: datetime
@@ -50,6 +50,9 @@ class RainStep:
     late: bool = False
     # The rain may have begun as early as this: when the sensor reported before.
     earliest: datetime | None = field(default=None, compare=False)
+    # For irrigation; see ``WaterRecord``.
+    long_run: bool = False
+    open_end: bool = False
 
 
 def local_day(moment: datetime) -> date:
@@ -76,7 +79,9 @@ def split_by_day(step: RainStep) -> list[RainStep]:
         if amount is not None:
             before = amount * ((midnight - step.start) / (step.end - step.start))
             after = amount - before
-        parts.append(replace(step, end=midnight, amount_mm=before, running=False))
+        parts.append(
+            replace(step, end=midnight, amount_mm=before, running=False, open_end=False)
+        )
         step = replace(step, start=midnight, amount_mm=after)
     return [*parts, step]
 

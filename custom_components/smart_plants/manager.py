@@ -153,6 +153,7 @@ from .storage import (
     _utcnow_iso,
 )
 from .water_effect import is_untouched_detection
+from .water_history import WaterDay
 from .water_tracker import WaterTracker
 from .watering_detector import DETECTION_QUIET, watered_near
 from .winter import (
@@ -1452,6 +1453,7 @@ class SmartPlantsManager:
         kinds: Collection[str] | None = None,
         with_photos: bool = False,
         photo_kinds: Collection[str] = (),
+        water: Collection[str] = (),
         limit: int = 50,
         after: tuple[datetime, str] | None = None,
     ) -> dict[str, Any]:
@@ -1463,9 +1465,11 @@ class SmartPlantsManager:
         a parsed ``timeline_cursor``: the page starts right after that
         position, so entries added since the previous page do not shift it.
         Of the kinds in ``photo_kinds`` only entries with a photo are listed.
-        ``facets`` (the kinds present and whether any entry has photos, in
-        the plant scope, regardless of the filters) comes with the first page
-        only.
+        ``water`` adds days of rain or irrigation, one entry for all plants
+        together, in the same order and counted by the same limit.
+        ``facets`` (the kinds present, those of water too, and whether any
+        entry has photos, in the plant scope, regardless of the filters) comes
+        with the first page only.
         """
         self._raise_if_unavailable()
         records: list[tuple[PlantRecord | ArchivedPlant, bool]]
@@ -1479,7 +1483,7 @@ class SmartPlantsManager:
             records = [(record, isinstance(record, ArchivedPlant))]
         present: set[str] = set()
         any_photos = False
-        matches: list[tuple[datetime, CareEvent, str, bool]] = []
+        matches: list[tuple[datetime, str, CareEvent | WaterDay, str, bool]] = []
         for record, retired in records:
             for event in record.care_events:
                 present.add(event.kind)
@@ -1493,19 +1497,33 @@ class SmartPlantsManager:
                     instant > after[0] or (instant == after[0] and event.id <= after[1])
                 ):
                     continue
-                matches.append((instant, event, record.id, retired))
-        matches.sort(key=lambda match: match[1].id)
+                matches.append((instant, event.id, event, record.id, retired))
+        days = self.water.days(plant_id) if after is None or water else []
+        for day in days:
+            if day.kind not in water or (
+                after is not None
+                and (day.at > after[0] or (day.at == after[0] and day.id <= after[1]))
+            ):
+                continue
+            matches.append((day.at, day.id, day, "", False))
+        matches.sort(key=lambda match: match[1])
         matches.sort(key=lambda match: match[0], reverse=True)
         page = matches[:limit]
-        events = [match[1] for match in page]
+        events = [match[2] for match in page if isinstance(match[2], CareEvent)]
         result: dict[str, Any] = {
             "events": [
                 {**event.as_storage(), "plant_id": owner, "retired": retired}
-                for _instant, event, owner, retired in page
+                for _instant, _id, event, owner, retired in page
+                if isinstance(event, CareEvent)
+            ],
+            "water": [
+                match[2].as_view() for match in page if isinstance(match[2], WaterDay)
             ],
             "care_photos": self.care_photos_for(events),
             "next_cursor": (
-                timeline_cursor(events[-1]) if len(matches) > limit else None
+                timeline_cursor(page[-1][0], page[-1][1])
+                if len(matches) > limit
+                else None
             ),
             "facets": None,
         }
@@ -1513,6 +1531,7 @@ class SmartPlantsManager:
             result["facets"] = {
                 "kinds": [kind for kind in CARE_EVENT_KINDS if kind in present],
                 "has_photos": any_photos,
+                "water": sorted({day.kind for day in days}, reverse=True),
             }
         return result
 
