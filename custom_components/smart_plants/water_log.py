@@ -1,0 +1,200 @@
+"""The log of rain and irrigation in memory: showers, gaps, last readings."""
+
+from __future__ import annotations
+
+from collections.abc import Collection, Iterable, Mapping
+from dataclasses import replace
+from datetime import datetime
+from typing import TYPE_CHECKING, Any
+
+from .rain_reader import RainStep, add_amounts, local_day
+from .water import (
+    LastReading,
+    PlantWater,
+    WaterGap,
+    WaterRecord,
+    WaterSource,
+    new_id,
+)
+from .water_rules import (
+    GAP_MIN,
+    RECORD_MERGE_PAUSE,
+    WATER_LOG_MAX_GAPS,
+    WATER_LOG_MAX_RECORDS,
+    WATER_LOG_RETENTION,
+)
+
+if TYPE_CHECKING:
+    from .water_store import StoredWaterLog
+
+
+class WaterLog:
+    """Keep what arrived, oldest first, and answer for one plant."""
+
+    def __init__(self, stored: StoredWaterLog) -> None:
+        self._records = {
+            record.id: record
+            for record in sorted(stored.records, key=lambda item: item.start)
+        }
+        self._gaps = sorted(stored.gaps, key=lambda gap: gap.start)
+        self.readings: dict[str, LastReading] = dict(stored.readings)
+        # The newest record of each source, which more rain may continue.
+        self._latest: dict[str, str] = {
+            record.source_id: record.id
+            for record in self._records.values()
+            if record.source_id is not None
+        }
+
+    @property
+    def records(self) -> tuple[WaterRecord, ...]:
+        return tuple(self._records.values())
+
+    @property
+    def gaps(self) -> tuple[WaterGap, ...]:
+        return tuple(self._gaps)
+
+    def for_plant(self, plant_id: str) -> list[WaterRecord]:
+        """Return what reached one plant and wasn't removed from its history."""
+        return [
+            record
+            for record in self._records.values()
+            if (water := record.plants.get(plant_id)) is not None and not water.hidden
+        ]
+
+    def add_rain(
+        self, source: WaterSource, step: RainStep, plants: Mapping[str, float | None]
+    ) -> None:
+        """
+        Add a step within one day to the shower it belongs to, or start one.
+
+        ``plants`` are the plants it reached, with the soil moisture each has
+        right now; a new record keeps that as the value before the rain.
+        """
+        latest = self._records.get(self._latest.get(source.id, ""))
+        if latest is not None and self._continues(latest, step, plants.keys()):
+            self._records[latest.id] = replace(
+                latest,
+                end=max(latest.end, step.end),
+                running=step.running,
+                amount_mm=add_amounts(latest.amount_mm, step.amount_mm),
+                estimated=latest.estimated or step.estimated,
+                late=latest.late or step.late,
+            )
+            return
+        if latest is not None and latest.running:
+            self._records[latest.id] = replace(latest, running=False)
+        if not plants:
+            return
+        record = WaterRecord(
+            id=new_id(),
+            kind=source.kind,
+            start=step.start,
+            end=step.end,
+            source_id=source.id,
+            source_name=source.name,
+            running=step.running,
+            amount_mm=add_amounts(None, step.amount_mm),
+            estimated=step.estimated,
+            late=step.late,
+            plants={
+                plant_id: PlantWater(moisture_before=moisture)
+                for plant_id, moisture in plants.items()
+            },
+        )
+        self._records[record.id] = record
+        self._latest[source.id] = record.id
+
+    @staticmethod
+    def _continues(
+        latest: WaterRecord, step: RainStep, plant_ids: Collection[str]
+    ) -> bool:
+        return (
+            latest.plants.keys() == set(plant_ids)
+            and local_day(latest.start) == local_day(step.start)
+            and step.start - latest.end < RECORD_MERGE_PAUSE
+        )
+
+    def add_gap(self, source_id: str, start: datetime, end: datetime) -> bool:
+        """Note that a source had no data; return whether it was worth noting."""
+        if end - start < GAP_MIN:
+            return False
+        self._gaps.append(WaterGap(source_id, start, end))
+        return True
+
+    def end_running(self, source_ids: Collection[str] | None = None) -> None:
+        """Close the running records, of the given sources or of all."""
+        for record in list(self._records.values()):
+            if record.running and (
+                source_ids is None or record.source_id in source_ids
+            ):
+                self._records[record.id] = replace(record, running=False)
+
+    def forget_plants(self, plant_ids: Collection[str]) -> bool:
+        """Remove deleted plants; a record that reached only them goes too."""
+        changed = False
+        for record in list(self._records.values()):
+            if record.plants.keys().isdisjoint(plant_ids):
+                continue
+            changed = True
+            plants = {
+                plant_id: water
+                for plant_id, water in record.plants.items()
+                if plant_id not in plant_ids
+            }
+            if plants:
+                self._records[record.id] = replace(record, plants=plants)
+            else:
+                del self._records[record.id]
+        return changed
+
+    def plant_ids(self) -> set[str]:
+        return {
+            plant_id for record in self._records.values() for plant_id in record.plants
+        }
+
+    def forget_source(self, source_id: str) -> None:
+        """Forget how a source was read. What it measured stays in the log."""
+        self.end_running({source_id})
+        self.readings.pop(source_id, None)
+        self._latest.pop(source_id, None)
+        self._gaps = [gap for gap in self._gaps if gap.source_id != source_id]
+
+    def prune(self, now: datetime) -> bool:
+        """Drop what is older than the log keeps."""
+        oldest = now - WATER_LOG_RETENTION
+        records = [record for record in self._records.values() if record.end >= oldest]
+        records = records[-WATER_LOG_MAX_RECORDS:]
+        gaps = [gap for gap in self._gaps if gap.end >= oldest][-WATER_LOG_MAX_GAPS:]
+        if len(records) == len(self._records) and len(gaps) == len(self._gaps):
+            return False
+        self._records = {record.id: record for record in records}
+        self._gaps = gaps
+        return True
+
+    def payload(self) -> dict[str, Any]:
+        return {
+            "records": [record.as_storage() for record in self._records.values()],
+            "gaps": [gap.as_storage() for gap in self._gaps],
+            "readings": {
+                source_id: reading.as_storage()
+                for source_id, reading in self.readings.items()
+            },
+        }
+
+    def add_past_rain(
+        self,
+        source: WaterSource,
+        steps: Iterable[RainStep],
+        plants: Mapping[str, datetime],
+    ) -> None:
+        """Add rain from before the source was set up, for plants that existed."""
+        for step in steps:
+            self.add_rain(
+                source,
+                step,
+                {
+                    plant_id: None
+                    for plant_id, since in plants.items()
+                    if since <= step.start
+                },
+            )
