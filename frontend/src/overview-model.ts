@@ -76,7 +76,10 @@ export interface PlantOverview {
   snoozed_until: string | null;
   // Null or missing for a plant without winter values.
   winter?: WinterView | null;
+  // Until when the soil moisture alerts stay off after a watering or rain.
+  moisture_rest?: MoistureRest;
 }
+export interface MoistureRest { needs_water_until: string | null; too_wet_until: string | null }
 
 const READING_STATES: readonly ReadingState[] = ["ok", "low", "high", "stale", "unavailable"];
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -144,7 +147,7 @@ export function parseWinter(raw: unknown): WinterView | null | undefined {
 // entry never renders guessed values. Unknown roles are skipped.
 export function parseOverview(raw: unknown): PlantOverview | null {
   if (!isRecord(raw)) return null;
-  const { plant_id, revision, lifecycle_state, status, problems, roles, last_watered_at, image, care, rest_period, resting, snoozed_until, winter } = raw;
+  const { plant_id, revision, lifecycle_state, status, problems, roles, last_watered_at, image, care, rest_period, resting, snoozed_until, winter, moisture_rest } = raw;
   if (typeof plant_id !== "string" || typeof revision !== "number" || (lifecycle_state !== "active" && lifecycle_state !== "disabled")) return null;
   if (!isPlantStatus(status) || !Array.isArray(problems) || !isRecord(roles) || !strOrNull(last_watered_at)) return null;
   if (!(image === null || (isRecord(image) && typeof image.id === "string"))) return null;
@@ -157,6 +160,7 @@ export function parseOverview(raw: unknown): PlantOverview | null {
   if (snoozed_until !== undefined && !timestampOrNull(snoozed_until)) return null;
   const parsedWinter = parseWinter(winter);
   if (parsedWinter === undefined) return null;
+  if (moisture_rest !== undefined && !(isRecord(moisture_rest) && timestampOrNull(moisture_rest.needs_water_until) && timestampOrNull(moisture_rest.too_wet_until))) return null;
   const parsedProblems = problems.filter((p): p is PlantProblem => isRecord(p) && typeof p.role === "string" && typeof p.kind === "string").map(p => ({ role: p.role, kind: p.kind }));
   if (parsedProblems.length !== problems.length) return null;
   const parsedRoles: Partial<Record<ReadingRole, RoleReading>> = {};
@@ -166,7 +170,7 @@ export function parseOverview(raw: unknown): PlantOverview | null {
     if (!reading) return null;
     parsedRoles[role] = reading;
   }
-  return { plant_id, revision, lifecycle_state, status, problems: parsedProblems, roles: parsedRoles, last_watered_at, image: image === null ? null : { id: (image as { id: string }).id }, care: parsedCare, rest_period: parsedRest, resting, snoozed_until: (snoozed_until ?? null) as string | null, winter: parsedWinter };
+  return { plant_id, revision, lifecycle_state, status, problems: parsedProblems, roles: parsedRoles, last_watered_at, image: image === null ? null : { id: (image as { id: string }).id }, care: parsedCare, rest_period: parsedRest, resting, snoozed_until: (snoozed_until ?? null) as string | null, winter: parsedWinter, ...(moisture_rest === undefined ? {} : { moisture_rest: moisture_rest as unknown as MoistureRest }) };
 }
 
 // ---- Chip and reason text ----

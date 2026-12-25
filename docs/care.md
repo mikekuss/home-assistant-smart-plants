@@ -29,7 +29,8 @@ haven't saved yet are kept.
 
 Notes take up to 500 characters, other details up to 120. Every limit in Smart Plants counts
 characters, so an emoji counts as one. The **⋮** menu of an entry edits or
-deletes it. Chips at the top of **Care history** filter by type once there is more than one.
+deletes it. Chips at the top of **Care history** filter by type once there is more than one,
+for the types the plant has.
 **Care history** shows the 10 newest entries; **Show older** shows 10 more each time. Changing
 the filter starts again with 10.
 
@@ -181,6 +182,48 @@ covered**, or **Yes, open** if its rain exposure was full. Outdoors with no rain
 covered**. A balcony with full or no rain shows that answer; with partial rain the question is
 still open.
 
+### Rain
+
+A rain sensor of your own shows when rain has watered your plants. Open **⋮** > **Rain** on the
+overview and choose **Choose a rain sensor**. Smart Plants lists the sensors that measure rain
+(device class *precipitation* or *precipitation intensity*) and wet/dry sensors (*moisture*),
+but not the sensors your plants already use, such as a contact in a water tray.
+
+- **Preview:** before you save, the dialog shows the rain of the last 7 days as Smart Plants
+  reads it from that sensor.
+- **What the sensor shows:** Smart Plants finds out from the past values whether a sensor counts
+  since midnight or in total, or sends the rain since its last reading. Only when they don't tell,
+  it asks. A sensor that always shows the last 24 hours can't be used; most rain gauges have
+  another one that starts at 0 every day.
+- **An intensity** (mm/h) gives an estimated amount, shown as *about*. A wet/dry sensor only
+  tells that it rained.
+- **Plants:** rain counts for the plants it reaches by their [placement](#placement-and-rain).
+  Turn a plant off when this sensor isn't true for it. Answer the question for plants on a
+  balcony there too.
+- **When you save**, the last 7 days are taken over, as far as Home Assistant still has them.
+
+A plant's **Care history** then has a line for each day with rain, for example *Rain 12 mm* and
+*Soil 22 → 48%*. Several rainy days in a row share one line, such as *3 rainy days, 22 mm*; tap
+it to see each day. The chip **Rain** lists every day and sums up the last 30 days. Less than 1 mm
+in a day is kept but gets no line. Amounts use Home Assistant's unit for precipitation.
+
+- **Rain is never a watering.** *Last watered*, the number of waterings and the care plan stay as
+  they are.
+- **Rain or watering:** when the soil gets wet from 15 minutes before the first rain until 2 hours
+  after the last, and at least 1 mm fell, it was the rain, and no watering is logged. Up to 6
+  hours after the rain, after less rain, or while the rain sensor sent nothing, Smart Plants asks
+  you: *Soil got wet*, with **Watering**, **Rain** and **False reading**. If it was wrong, choose
+  **⋮** > **This was a watering** on the rain's line.
+- **Rain that arrives late**, after the rain sensor or its station was offline, counts for the day
+  it arrives and is marked *Exact time unknown*. It takes the place of a watering that Smart
+  Plants had detected in that time, unless that has a note or a photo.
+- **Too wet waits:** after rain has reached the soil, *Too wet* stays off for 24 hours, as after a
+  watering. *Needs water* doesn't wait, so a pot that stays dry in the rain still asks for water.
+- **Remove rain from history** in the **⋮** menu hides a day for that plant only.
+
+Smart Plants keeps 13 months of rain. When you remove the sensor, the rain so far stays in the
+history.
+
 ### Waterings from the soil moisture sensor
 
 Smart Plants can log a watering by itself when nobody presses **Watered**. Where it's on, a
@@ -224,7 +267,8 @@ Rain raises the soil moisture just the same, so by default the plant's
 
 The **Detect waterings** switch in the **Placement and water** card on the plant's **Settings**
 tab shows what applies and why. Use it to choose differently for one plant. If you turn it on
-where rain arrives, rain counts as a watering there too. Once a plant has its own choice, it
+where rain arrives, rain counts as a watering there too, unless a [rain sensor](#rain) covers the
+plant. Once a plant has its own choice, it
 keeps it when you change the placement. While that choice differs from the default, **Use the
 default for this placement** goes back to it. A retired plant keeps its choice when you restore
 it.

@@ -9,6 +9,7 @@ import { ROLE_META, formatRange, formatValue, readingLabel, relativeTime } from 
 import type { ReadingRole } from "../status.js";
 import type { CareEvent, HAState } from "../types.js";
 import { chartRowStyles, shownGroups } from "../components/sp-history-chart.js";
+import { restsAfterRain } from "../watering-rest.js";
 import { winterRangeText } from "../winter.js";
 import { SHEET_MEDIA } from "../components/sp-care-sheet.js";
 import { HISTORY_RANGES, RANGE_SPECS, chartBand, dryingEstimate, dryingText, historySummary, withLiveValue } from "../history-model.js";
@@ -111,7 +112,7 @@ function readingValue(l: Localizer, reading: RoleReading): string {
 // statement when there is nothing to report.
 export function headerReason(l: Localizer, overview: PlantOverview, now?: number, rest: string | null = null): string {
   if (overview.status === "paused") return l.t("detail.reason_paused");
-  if (overview.status === "healthy" || !overview.problems.length) return rest ? l.t("watering_rest.reason", { when: rest }) : l.t("detail.reason_healthy");
+  if (overview.status === "healthy" || !overview.problems.length) return rest ? l.t(restsAfterRain(overview) ? "watering_rest.reason_rain" : "watering_rest.reason", { when: rest }) : l.t("detail.reason_healthy");
   return overview.problems.map(problem => problemReason(l, overview, problem, now)).join(" · ");
 }
 

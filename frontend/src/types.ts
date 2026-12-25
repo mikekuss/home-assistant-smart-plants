@@ -334,7 +334,7 @@ export interface HomeAssistantLike {
   };
   // Core configuration; the panel reads the Home Assistant time zone so care
   // dates match the dates the backend computes.
-  config?: { time_zone?: unknown; unit_system?: { temperature?: string } };
+  config?: { time_zone?: unknown; unit_system?: { temperature?: string; accumulated_precipitation?: string } };
   // "docked", "auto" or "always_hidden"; with "always_hidden" the sidebar
   // opens from a menu button even on wide screens.
   dockedSidebar?: string;

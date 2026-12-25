@@ -167,6 +167,7 @@ import { WINTER_SPECS, changeParts, fieldHint, localWinterReason, nextText, norm
 import type { WinterDraft, WinterLine, WinterRole, WinterThresholds } from "./winter.js";
 import "./wizard.js";
 import "./views/notifications.js";
+import "./views/water.js";
 import "./views/timeline.js";
 import type { TimelineOpenDetail } from "./views/timeline.js";
 import "./views/archive.js";
@@ -181,13 +182,18 @@ import type { CareEvent, CareHistory, CarePhotoLimits, CareTask, Evaluation, HAA
 import type { Thumbnail } from "./views/overview.js";
 import { SPECIES_QUERY_MAX, inputMaxLength, withinChars } from "./text.js";
 import { closeModal, modalClosed, noteModalFocus, openModal } from "./modal.js";
+import { historyItems, rainSum, reachesPlant, recentRain } from "./water-model.js";
+import type { HistoryItem, WaterAnswer, WaterHistory, WaterSource } from "./water-model.js";
+import { rainHistoryStyles, renderRainRow } from "./views/rain-history.js";
 
 // The Notifications page remembers the plant it was opened from, so Back returns there.
-type View = { kind: "list" } | { kind: "create" } | { kind: "detail"; plantId: string } | { kind: "notifications"; from: string | null } | { kind: "archive"; plantId: string | null } | { kind: "timeline" };
+type View = { kind: "list" } | { kind: "create" } | { kind: "detail"; plantId: string } | { kind: "notifications"; from: string | null } | { kind: "archive"; plantId: string | null } | { kind: "timeline" } | { kind: "water" };
+type CareFilter = CareEvent["kind"] | "all" | "photos" | "rain";
 interface PanelRoute { prefix?: string; path?: string }
 const PLANT_ROUTE = /^\/plant\/([^/]+)(?:\/(sensors))?\/?$/;
 const NOTIFICATIONS_ROUTE = /^\/notifications\/?$/;
 const TIMELINE_ROUTE = /^\/timeline\/?$/;
+const WATER_ROUTE = /^\/water\/?$/;
 interface TimelineOrigin { plantId: string; eventId: string }
 // The Retired plants list, or one retired plant.
 const RETIRED_ROUTE = /^\/retired(?:\/([^/]+))?\/?$/;
@@ -267,7 +273,7 @@ function stored(key: string): string | null { try { return localStorage.getItem(
 function store(key: string, value: string): void { try { localStorage.setItem(key, value); } catch { /* not persisted */ } }
 
 export class SmartPlantsPanel extends LitElement {
-  static styles = [themeFallbacks, skeletonStyles, styles, switchStyles, plantStyles, carePlanStyles, carePhotoStyles, timelineStyles];
+  static styles = [themeFallbacks, skeletonStyles, styles, switchStyles, plantStyles, carePlanStyles, carePhotoStyles, timelineStyles, rainHistoryStyles];
   // The bundle this document is running, taken from the URL it was loaded from.
   static bundleVersion: string | null = loadedBundleVersion(import.meta.url);
   @property({ attribute: false }) public hass?: HomeAssistantLike;
@@ -275,8 +281,8 @@ export class SmartPlantsPanel extends LitElement {
   @property({ type: Boolean, reflect: true }) public narrow = false;
   // Home Assistant's route below the panel URL. "/plant/<plant_id>" (optionally
   // followed by "/sensors") opens that plant; the dashboard card links there.
-  // "/notifications", "/timeline" and "/retired" (or "/retired/<plant_id>")
-  // open those pages.
+  // "/notifications", "/timeline", "/water" and "/retired" (or
+  // "/retired/<plant_id>") open those pages.
   @property({ attribute: false }) public route?: PanelRoute;
   private readonly _timelineWidth = new TimelineWidth(this);
   @state() private _plants: PlantRecord[] = [];
@@ -298,6 +304,11 @@ export class SmartPlantsPanel extends LitElement {
   @state() private _health: Record<string, HealthEvaluation> = {};
   @state() private _healthError = "";
   @state() private _careHistory: CareHistory | null = null;
+  // Rain and wet soil nobody can explain, for the plant shown.
+  @state() private _waterHistory: WaterHistory | null = null;
+  @state() private _waterBusy = false;
+  // Rainy days on one line that are opened.
+  @state() private _rainOpen: ReadonlySet<string> = new Set();
   @state() private _historyRole: ReadingRole = (role => isReadingRole(role) ? role : "moisture")(stored(HISTORY_ROLE_KEY));
   @state() private _historyRange: HistoryRange = (range => isHistoryRange(range) ? range : "7d")(stored(HISTORY_RANGE_KEY));
   // Recorded values of one plant sensor for one time range, keyed by both.
@@ -390,6 +401,8 @@ export class SmartPlantsPanel extends LitElement {
   // The care task the Log care form marks as done, for tasks logged as generic task entries.
   @state() private _careTaskId: string | null = null;
   @state() private _wizardStarted = false;
+  // Where rain is measured; null until it is read.
+  @state() private _waterSources: WaterSource[] | null = null;
   @state() private _notificationsOpen = false;
   // Where focus goes when the Notifications dialog closes; the ⋮ menu otherwise.
   private _notificationsReturn: HTMLElement | null = null;
@@ -431,7 +444,7 @@ export class SmartPlantsPanel extends LitElement {
   // Sections opened at least once keep their content rendered, see expander().
   @state() private _opened: ReadonlySet<Expandable> = new Set();
   @state() private _settingsOpen: ReadonlySet<SettingRow> = new Set();
-  @state() private _careFilter: CareEvent["kind"] | "all" | "photos" = "all";
+  @state() private _careFilter: CareFilter = "all";
   @state() private _careFormOpen = false;
   // How many entries of the filtered care history are shown.
   @state() private _careLimit = CARE_PAGE;
@@ -863,6 +876,7 @@ export class SmartPlantsPanel extends LitElement {
       // Status and readings come from the backend in one call; the panel never
       // reconstructs hysteresis or grace from state timestamps. The read starts
       // together with the registry reads, so the overview needs one round trip less.
+      void this._loadWaterSources(request);
       const overviewRead = api.overview(hass).then(entries => ({ entries, error: null }), (error: unknown) => ({ entries: null, error }));
       if (readRegistries) try {
         // The states come with `hass`; only a host without them reads them here.
@@ -910,6 +924,12 @@ export class SmartPlantsPanel extends LitElement {
     } catch (e) { if (request === this._request) { this._error = this._friendly(e); this._blocked = true; this._statusRead = true; this._clearImage(); } }
     finally { if (request === this._request) this._loading = false; }
   }
+  private async _loadWaterSources(request: number): Promise<void> {
+    let sources: WaterSource[] = [];
+    // Without an answer the panel is as without a rain sensor.
+    try { if (this.hass) sources = await api.waterSources(this.hass); } catch { /* read again with the next refresh */ }
+    if (request === this._request) this._waterSources = sources;
+  }
   private _friendly(e: unknown): string {
     const key = e instanceof ApiError ? `api_error.${e.code}` : "";
     if (isMessageKey(key)) return this._l.t(key);
@@ -946,6 +966,13 @@ export class SmartPlantsPanel extends LitElement {
       if (this._view.kind !== "timeline") this._show({ kind: "timeline" }, true);
       return;
     }
+    if (WATER_ROUTE.test(path)) {
+      if (path === this._routeApplied) return;
+      this._routeApplied = path;
+      if (this._view.kind !== "water") this._show({ kind: "water" }, true);
+      return;
+    }
+    if (this._routeApplied && WATER_ROUTE.test(this._routeApplied) && this._view.kind === "water") { this._routeApplied = null; this._show({ kind: "list" }, true); return; }
     // Forward in the browser leads from the timeline to the plant again.
     if (this._routeApplied && TIMELINE_ROUTE.test(this._routeApplied) && this._view.kind === "timeline" && !RETIRED_ROUTE.test(path) && !PLANT_ROUTE.test(path)) { this._routeApplied = null; this._show({ kind: "list" }, true); return; }
     const retired = RETIRED_ROUTE.exec(path);
@@ -993,7 +1020,7 @@ export class SmartPlantsPanel extends LitElement {
   }
   private _clearRoute(): void {
     const path = this.route?.path ?? "";
-    if (!PLANT_ROUTE.test(path) && !NOTIFICATIONS_ROUTE.test(path) && !RETIRED_ROUTE.test(path) && !TIMELINE_ROUTE.test(path)) return;
+    if (!PLANT_ROUTE.test(path) && !NOTIFICATIONS_ROUTE.test(path) && !RETIRED_ROUTE.test(path) && !TIMELINE_ROUTE.test(path) && !WATER_ROUTE.test(path)) return;
     this._replaceAddress(this._prefix());
   }
   private _replaceAddress(path: string): void {
@@ -1029,6 +1056,7 @@ export class SmartPlantsPanel extends LitElement {
     if (NOTIFICATIONS_ROUTE.test(path) && view.kind !== "notifications") this._clearRoute();
     if (RETIRED_ROUTE.test(path) && view.kind !== "archive") this._clearRoute();
     if (TIMELINE_ROUTE.test(path) && view.kind !== "timeline") this._clearRoute();
+    if (WATER_ROUTE.test(path) && view.kind !== "water") this._clearRoute();
     // The timeline waits behind the plant opened from it and that plant's
     // Notifications page, and behind the overview after the plant was deleted
     // or retired, for Back in the browser.
@@ -1041,7 +1069,7 @@ export class SmartPlantsPanel extends LitElement {
     this._context++; this._closeDialog(); this._formBusy = false; this._notificationsOpen = false; this._notificationsReturn = null;
     if (view.kind !== "detail") this._resetCarePhotos();
     this._careFlashPending = null;
-    this._providerRequest++; this._view = view; this._error = ""; this._notice = ""; this._healthError = ""; this._careHistory = null; this._careError = ""; this._careLoadError = "";
+    this._providerRequest++; this._view = view; this._error = ""; this._notice = ""; this._healthError = ""; this._careHistory = null; this._waterHistory = null; this._rainOpen = new Set(); this._careError = ""; this._careLoadError = "";
     // Every plant opens with a new search for its automations.
     this._forgetRelated(); this._related = []; this._relatedAllPlants = []; this._relatedExpanded = new Set();
     if (view.kind === "create") this._wizardStarted = true;
@@ -1080,6 +1108,7 @@ export class SmartPlantsPanel extends LitElement {
     if (event.detail.item.value === "back-to-overview") this._show({ kind: "list" });
     if (event.detail.item.value === "notifications") this._openNotificationsPage();
     if (event.detail.item.value === "timeline") this._openTimeline();
+    if (event.detail.item.value === "water") this._openWater();
     if (event.detail.item.value === "archive" && !this._formBusy) this._openArchive(null);
     if (event.detail.item.value === "snooze-all") this._openSnoozeAll();
     if (event.detail.item.value === "integration-options") this._navigate("/config/integrations/integration/smart_plants");
@@ -1111,6 +1140,16 @@ export class SmartPlantsPanel extends LitElement {
     this._timelineOrigin = null;
     this._show({ kind: "timeline" });
     this._navigate(`${this.route?.prefix || "/smart-plants"}/timeline`);
+  }
+  private _openWater(): void {
+    if (this._formBusy) return;
+    this._show({ kind: "water" });
+    this._navigate(`${this._prefix()}/water`);
+  }
+  // The rain sensor was saved or removed on the Rain page.
+  private _waterChanged(message: string): void {
+    if (message) this._toast(message);
+    void this._refresh(false);
   }
   // A plant button on the care timeline: the plant's Care tab with the entry
   // highlighted once its history is there, or a retired plant's own page.
@@ -1302,9 +1341,10 @@ export class SmartPlantsPanel extends LitElement {
     if (!this.hass) return;
     const careRequest = ++this._careRequest;
     try {
-      const history = await api.careHistory(this.hass, plantId);
+      // Without its rain the care history is still there.
+      const [history, water] = await Promise.all([api.careHistory(this.hass, plantId), api.waterHistory(this.hass, plantId).catch(() => null)]);
       if (careRequest === this._careRequest && context === this._context && (request === undefined || request === this._request) && this._view.kind === "detail" && this._view.plantId === plantId) {
-        this._careHistory = history; this._careLoadError = "";
+        this._careHistory = history; this._waterHistory = water; this._careLoadError = "";
         if (this._careFlashPending) this._flashPending();
       }
     } catch (error) {
@@ -2360,9 +2400,9 @@ export class SmartPlantsPanel extends LitElement {
   private _flashCare(eventId: string, instant = false): void {
     const event = this._careHistory?.events.find(item => item.id === eventId);
     if (event) {
-      let { events } = this._visibleCare();
-      if (!events.includes(event)) { this._careFilter = "all"; events = this._visibleCare().events; }
-      const index = events.indexOf(event);
+      let { events, items } = this._visibleCare();
+      if (!events.includes(event)) { this._careFilter = "all"; ({ items } = this._visibleCare()); }
+      const index = items.findIndex(item => item.id === event.id);
       if (index >= this._careLimit) this._careLimit = Math.ceil((index + 1) / CARE_PAGE) * CARE_PAGE;
     }
     window.clearTimeout(this._careFlashTimer);
@@ -2379,18 +2419,50 @@ export class SmartPlantsPanel extends LitElement {
   }
   // The care history as filtered now. Filters only help once the history
   // holds more than one kind of entry, or photos.
-  private _visibleCare(): { events: CareEvent[]; filter: CareEvent["kind"] | "all" | "photos"; showFilters: boolean; hasPhotos: boolean } {
-    const history = this._careHistory;
-    const hasPhotos = !!history?.events.some(event => photoCount(event));
-    const showFilters = new Set(history?.events.map(event => event.kind)).size > 1 || hasPhotos;
-    const filter = !showFilters || (this._careFilter === "photos" && !hasPhotos) ? "all" : this._careFilter;
-    const events = history?.events.filter(event => filter === "all" || (filter === "photos" ? photoCount(event) > 0 : event.kind === filter)) ?? [];
-    return { events, filter, showFilters, hasPhotos };
+  private _visibleCare(): { events: CareEvent[]; items: HistoryItem[]; filter: CareFilter; showFilters: boolean; kinds: ReadonlySet<CareFilter> } {
+    const history = this._careHistory; const all = history?.events ?? []; const water = this._waterHistory;
+    const kinds = new Set<CareFilter>(all.map(event => event.kind));
+    if (water?.rain.length) kinds.add("rain");
+    const showFilters = kinds.size > 1 || all.some(event => photoCount(event));
+    if (all.some(event => photoCount(event))) kinds.add("photos");
+    const filter = !showFilters || !kinds.has(this._careFilter) ? "all" : this._careFilter;
+    const events = all.filter(event => filter === "all" || (filter === "photos" ? photoCount(event) > 0 : event.kind === filter));
+    const items: HistoryItem[] = filter === "rain" ? water!.rain.map(day => ({ type: "rain", id: `rain-${day.date}`, day }))
+      : historyItems(events, filter === "all" ? water : null, this._today(), this._timeZone());
+    return { events, items, filter, showFilters, kinds };
   }
   // Shows the next older entries; focus moves to the first of them.
   private _showOlder(): void {
     const first = this._careLimit; this._careLimit += CARE_PAGE;
-    void this.updateComplete.then(() => this.shadowRoot?.querySelectorAll<HTMLElement>(".care-history li[data-event]")[first]?.focus());
+    void this.updateComplete.then(() => this.shadowRoot?.querySelectorAll<HTMLElement>(".care-history li[data-item]")[first]?.focus());
+  }
+  // Says what wet soil was, or takes that back.
+  private async _answerRise(plantId: string, recordId: string, answer: WaterAnswer | null): Promise<void> {
+    const l = this._l;
+    await this._changeWater(plantId, hass => api.answerWater(hass, plantId, recordId, answer),
+      answer && { message: l.t(`rainfall.answered_${answer}`), undo: () => void this._answerRise(plantId, recordId, null) });
+  }
+  private async _hideRain(plantId: string, recordIds: string[], hidden: boolean): Promise<void> {
+    await this._changeWater(plantId, hass => api.hideWater(hass, plantId, recordIds, hidden),
+      hidden ? { message: this._l.t("rainfall.hidden"), undo: () => void this._hideRain(plantId, recordIds, false) } : null);
+  }
+  private async _changeWater(plantId: string, send: (hass: HomeAssistantLike) => Promise<void>, done: { message: string; undo: () => void } | null): Promise<void> {
+    const hass = this.hass; if (!hass || this._waterBusy || this._blocked) return;
+    const context = this._context;
+    this._waterBusy = true; this._careError = "";
+    try {
+      await send(hass);
+      if (done) this._toast(done.message, { text: this._l.t("watering.undo"), action: done.undo });
+    } catch (e) {
+      // An entry that is gone was changed elsewhere; the new history shows it.
+      if (context === this._context && !(e instanceof ApiError && e.code === "not_found")) this._careError = this._friendly(e);
+    } finally {
+      this._waterBusy = false; this._timelineChanged();
+      if (context === this._context) await this._loadCare(plantId, context);
+      void this._refresh(false);
+    }
+    // The buttons of the answered question are gone.
+    if (context === this._context && !this.shadowRoot?.activeElement) this.shadowRoot?.querySelector<HTMLElement>("#care-heading")?.focus({ preventScroll: true });
   }
   // The Plan chip: brings the care plan below the history into view.
   private _jumpToPlan(): void {
@@ -2415,13 +2487,19 @@ export class SmartPlantsPanel extends LitElement {
     const kindPhrase = (kind: CareEvent["kind"]) => l.t(`care_kind_phrase.${kind}`);
     const busy = this._formBusy || !!this._conflict || !!this._notePending;
     const limits = this._photoLimits();
-    const { events, filter: careFilter, showFilters, hasPhotos } = this._visibleCare();
-    const shown = events.slice(0, this._careLimit);
-    const filters: [CareEvent["kind"] | "all" | "photos", string][] = [["all", l.t("care.filter_all")], ...CARE_KINDS.map(kind => [kind, kind === "note" ? l.t("care.filter_notes") : kindLabel(kind)] as [CareEvent["kind"], string]),
-      ...hasPhotos ? [["photos", l.t("care_photos.filter")] as ["photos", string]] : []];
+    const { events, items, filter: careFilter, showFilters, kinds } = this._visibleCare();
+    const shown = items.slice(0, this._careLimit); const water = this._waterHistory;
+    // Only for what this plant has, so the chips stay few.
+    const filters = ([["all", l.t("care.filter_all")], ...CARE_KINDS.flatMap(kind => [[kind, kind === "note" ? l.t("care.filter_notes") : kindLabel(kind)], ...kind === "watering" ? [["rain", l.t("rainfall.rain")]] : []]),
+      ["photos", l.t("care_photos.filter")]] as [CareFilter, string][]).filter(([kind]) => kind === "all" || kinds.has(kind));
+    const rainRows = { l, timeZone: this._timeZone(), busy: busy || this._waterBusy || this._blocked, open: this._rainOpen,
+      onToggle: (id: string) => { const next = new Set(this._rainOpen); if (!next.delete(id)) next.add(id); this._rainOpen = next; },
+      onAnswer: (recordId: string, answer: WaterAnswer) => void this._answerRise(plant.id, recordId, answer),
+      onHide: (recordIds: string[]) => void this._hideRain(plant.id, recordIds, true) };
+    const today = this._today();
+    const recent = careFilter === "rain" && water ? recentRain(water, today) : null;
     const fieldLabel = (key: string) => { const k = `care_field.${key}`; return isMessageKey(k) ? l.t(k) : key; };
     const eventTitle = (event: CareEvent) => this._eventTitle(plant, event);
-    const today = this._today();
     const carePlan = renderCarePlan({ l, plant, overview: this._overview[plant.id], today, timeZone: this._timeZone(), states: this._states, disabled: busy || this._blocked, pending: this._carePending,
       onAdd: () => this._openTaskEditor(), onRest: () => this._openRestEditor(plant), onDone: task => void this._completeTask(plant.id, task), onAction: (task, action) => this._taskAction(plant, task, action) });
     // Care logging is the core of this tab. An unused care plan waits below the
@@ -2449,25 +2527,27 @@ export class SmartPlantsPanel extends LitElement {
       ${this._careError && !this._careFormOpen ? html`<p class="error" role="alert">${this._careError}</p>` : nothing}
       <section class="sp-card care-history" aria-labelledby="care-heading"><p class="sr-only care-announce" role="status">${this._careAnnounce}</p><div class="card-h"><h3 id="care-heading" tabindex="-1">${l.t("care.heading")}</h3>
         <button type="button" class="btn text sm" aria-haspopup="dialog" ?disabled=${this._blocked} @click=${() => this._openCareForm()}><ha-icon aria-hidden="true" icon="mdi:plus"></ha-icon>${l.t("detail.log_care")}</button></div>
-      ${history?.events.length ? html`<div class="care-filters">
+      ${history && items.length ? html`<div class="care-filters">
         ${showFilters ? html`<div class="row" role="group" aria-label=${l.t("care.filter_label")}>${filters.map(([kind, label]) => html`<button type="button" class="fchip" aria-pressed=${careFilter === kind ? "true" : "false"} @click=${() => { this._careFilter = kind; this._careLimit = CARE_PAGE; }}>${label}</button>`)}</div>` : nothing}
-        <div class="care-status"><p class="small muted" role="status">${!history.summary.watering_count ? l.t("care.never_watered")
+        <div class="care-status"><p class="small muted" role="status">${recent ? recent.length ? l.t("rainfall.recent", { sum: rainSum(l, recent) }) : l.t("rainfall.recent_none") : !history.summary.watering_count ? l.t("care.never_watered")
           : [l.tn(history.summary.watering_count, "care.watering_count_one", "care.watering_count_other"),
             ...history.summary.last_watered_local_date ? [l.t("care.last_watered", { date: shortDate(l, history.summary.last_watered_local_date, today) })] : []].join(" · ")}</p>
           ${planFirst ? nothing : html`<button type="button" class="plan-chip" @click=${() => this._jumpToPlan()}><ha-icon aria-hidden="true" icon="mdi:calendar-check-outline"></ha-icon>${l.t("care_form.plan")}</button>`}</div>
       </div>` : nothing}
-      <div class="care-content">${!history ? this._renderCareMissing(plant.id) : !history.events.length ? html`<p class="card-b muted">${l.t("care.empty")}</p>` : !events.length ? html`<p class="card-b muted">${l.t("care.filter_empty")}</p>`
+      <div class="care-content">${!history ? this._renderCareMissing(plant.id) : !items.length ? html`<p class="card-b muted">${l.t("care.empty")}</p>`
         : careFilter === "photos" ? renderCareTimeline({ l, columns: this._timelineWidth.columns, years: true, hass: this.hass, plantId: plant.id, events, photos: history.care_photos ?? {}, acquiredAt: plant.acquired_at, title: eventTitle, level: 4,
           flash: this._careFlash, sprouting: { eventId: this._sproutEvent, photos: this._sproutPhotos }, menu: entryMenu,
           onOpen: (event, photoId, trigger) => this._openTimelineViewer(event, photoId, trigger) })
-        : html`<ul class="list" aria-label=${l.t("care.events_label")}>${repeat(shown, event => event.id, event => {
+        : html`<ul class="list" aria-label=${l.t("care.events_label")}>${repeat(shown, item => item.id, item => {
+          if (item.type !== "care") return renderRainRow(rainRows, item);
+          const { event } = item;
           const extra = careDetails(l, event, fieldLabel);
           const when = l.recordedDateTime(event.occurred_at);
-          return html`<li class=${this._careFlash === event.id ? "li flash" : "li"} data-event=${event.id} tabindex="-1"><span class="ic tonal" aria-hidden="true"><ha-icon .icon=${CARE_ICONS[event.kind]}></ha-icon></span>
+          return html`<li class=${this._careFlash === event.id ? "li flash" : "li"} data-event=${event.id} data-item=${event.id} tabindex="-1"><span class="ic tonal" aria-hidden="true"><ha-icon .icon=${CARE_ICONS[event.kind]}></ha-icon></span>
             <span class="li-main"><span class="li-title">${eventTitle(event)}</span><span class="li-sub"><time datetime=${event.occurred_at}>${when}</time>${event.provenance === "sensor" ? ` · ${l.t("care.from_sensor")}` : nothing}${extra.map(part => html` · <span class="prose">${part}</span>`)}</span>${renderThumbGrid(this._historyThumbOptions(plant, event))}</span>
             ${entryMenu(event)}</li>`;
         })}</ul>
-        ${events.length > shown.length ? html`<div class="care-more"><button type="button" class="btn text sm" @click=${() => this._showOlder()}><ha-icon aria-hidden="true" icon="mdi:chevron-down"></ha-icon>${l.t("care_form.show_older")}</button></div>` : nothing}`}</div></section>
+        ${items.length > shown.length ? html`<div class="care-more"><button type="button" class="btn text sm" @click=${() => this._showOlder()}><ha-icon aria-hidden="true" icon="mdi:chevron-down"></ha-icon>${l.t("care_form.show_older")}</button></div>` : nothing}`}</div></section>
       ${planFirst ? nothing : carePlan}
       ${this._careFormOpen || this._careEditingId !== null ? this._renderCareSheet(plant) : nothing}`;
   }
@@ -4171,7 +4251,7 @@ export class SmartPlantsPanel extends LitElement {
           <div class="seg" role="group" aria-labelledby="rain-label">${(["open", "covered"] as const).map(answer => html`<button type="button" id=${`rain-${answer}`} ?disabled=${disabled} aria-pressed=${reach === answer ? "true" : "false"}
             @click=${() => { if (reach !== answer) void this._savePlacement({ placement: { ...placement, rain_exposure: rainExposure(answer) } }, `#rain-${answer}`); }}>${l.t(`rain.${answer}`)}</button>`)}</div></div>` : nothing}
         <div class="setrow"><div><label class="setrow-h" for="detect-waterings">${l.t("watering_detection.label")}</label>
-            <div class="setrow-d" id="detect-waterings-text">${hasSoil ? wateringDetectionText(l, choice, placement) : l.t("watering_detection.no_sensor")}</div>
+            <div class="setrow-d" id="detect-waterings-text">${hasSoil ? wateringDetectionText(l, choice, placement, (this._waterSources ?? []).some(source => source.kind === "rain" && reachesPlant(source, plant))) : l.t("watering_detection.no_sensor")}</div>
             ${hasSoil && choice !== null && choice !== byDefault ? html`<button type="button" class="linkbtn" ?disabled=${disabled} @click=${() => void this._savePlacement({ watering_detection: null }, "#detect-waterings")}>${l.t("watering_detection.use_default")}</button>` : nothing}</div>
           <input id="detect-waterings" class="switch" type="checkbox" role="switch" aria-describedby="detect-waterings-text" ?disabled=${disabled || !hasSoil} .checked=${live(on)}
             @change=${(e: Event) => { const next = (e.target as HTMLInputElement).checked; void this._savePlacement({ watering_detection: next === byDefault ? null : next }, "#detect-waterings"); }}></div>
@@ -4360,15 +4440,16 @@ export class SmartPlantsPanel extends LitElement {
     const retired = this._archivedCount && this._view.kind === "list" ? html`<ha-icon-button slot="actionItems" class="header-archive" .label=${l.t("archive.menu")} .path=${ARCHIVE_ICON_PATH}
       @click=${() => { if (!this._formBusy) this._openArchive(null); }}></ha-icon-button>` : nothing;
     return html`<main><ha-top-app-bar-fixed class="panel-appbar" .narrow=${this.narrow}>
-       ${["detail", "notifications", "timeline", "archive"].includes(this._view.kind) ? html`<ha-icon-button slot="navigationIcon" class="back" .label=${l.t("detail.back")} .path=${BACK_ICON_PATH} @click=${() => this._back()}></ha-icon-button>` : this._renderSidebarButton()}
-       <h1 slot="title" class="page-title" tabindex="-1">${detailPlant ? detailPlant.name : this._view.kind === "notifications" ? l.t("notifications.title") : this._view.kind === "archive" ? l.t("archive.title") : this._view.kind === "timeline" ? l.t("timeline.title") : "Smart Plants"}</h1>
+       ${["detail", "notifications", "timeline", "archive", "water"].includes(this._view.kind) ? html`<ha-icon-button slot="navigationIcon" class="back" .label=${l.t("detail.back")} .path=${BACK_ICON_PATH} @click=${() => this._back()}></ha-icon-button>` : this._renderSidebarButton()}
+       <h1 slot="title" class="page-title" tabindex="-1">${detailPlant ? detailPlant.name : this._view.kind === "notifications" ? l.t("notifications.title") : this._view.kind === "archive" ? l.t("archive.title") : this._view.kind === "timeline" ? l.t("timeline.title") : this._view.kind === "water" ? l.t("rainfall.title") : "Smart Plants"}</h1>
        ${timeline}${retired}${bell}
        <ha-dropdown slot="actionItems" @wa-select=${this._handleMenuAction}>
          <ha-icon-button slot="trigger" .label=${menuLabel} .path=${MENU_ICON_PATH}></ha-icon-button>
          ${this._view.kind !== "list" && this._view.kind !== "detail" ? html`<ha-dropdown-item value="back-to-overview" ?disabled=${this._formBusy}>${l.t("panel.back_to_overview")}</ha-dropdown-item>` : nothing}
          <ha-dropdown-item value="add-plant" ?disabled=${this._blocked}>${l.t("panel.add_plant")}<ha-svg-icon slot="icon" .path=${ADD_ICON_PATH}></ha-svg-icon></ha-dropdown-item>
          ${this._view.kind === "list" || this._view.kind === "detail" ? html`<wa-divider role="separator"></wa-divider>${notificationsItem}` : nothing}
-         ${this._view.kind === "list" ? html`<ha-dropdown-item value="timeline">${l.t("timeline.title")}<ha-icon slot="icon" icon="mdi:timeline-clock-outline"></ha-icon></ha-dropdown-item>` : nothing}
+         ${this._view.kind === "list" ? html`<ha-dropdown-item value="timeline">${l.t("timeline.title")}<ha-icon slot="icon" icon="mdi:timeline-clock-outline"></ha-icon></ha-dropdown-item>
+         <ha-dropdown-item value="water">${l.t("rainfall.title")}<ha-icon slot="icon" icon="mdi:weather-rainy"></ha-icon></ha-dropdown-item>` : nothing}
          ${this._view.kind === "list" && this._archivedCount ? html`<ha-dropdown-item value="archive">${l.t("archive.menu")}<ha-icon slot="icon" icon="mdi:archive-outline"></ha-icon><span slot="details" class="menu-count">${this._archivedCount}</span></ha-dropdown-item>` : nothing}
          ${this._view.kind === "list" && this._activePlants().length >= 2 ? html`<ha-dropdown-item value="snooze-all" ?disabled=${this._formBusy || this._blocked}>${l.t("snooze.menu_all")}<ha-icon slot="icon" icon="mdi:alarm-snooze"></ha-icon></ha-dropdown-item>` : nothing}
          <wa-divider role="separator"></wa-divider>
@@ -4384,6 +4465,8 @@ export class SmartPlantsPanel extends LitElement {
       ${this._view.kind === "detail" ? this._renderDetail(this._view.plantId) : nothing}
       ${this._view.kind === "notifications" ? html`<smart-plants-notifications-page .hass=${this.hass} .l=${l} .plants=${this._plants} .devices=${this._devices} .states=${this._states} .found=${this._notifications}
         @notifications-add=${(e: CustomEvent<{ trigger: HTMLElement }>) => this._openNotifications(e.detail.trigger)}></smart-plants-notifications-page>` : nothing}
+      ${this._view.kind === "water" ? html`<smart-plants-water-page .hass=${this.hass} .l=${l} .plants=${this._plants} .entities=${this._entities} .states=${this._states} .today=${this._today()} .timeZone=${this._timeZone()} .sources=${this._waterSources}
+        @water-changed=${(e: CustomEvent<{ message: string }>) => this._waterChanged(e.detail.message)}></smart-plants-water-page>` : nothing}
       ${this._view.kind === "timeline" && !(this._loading && !this._plants.length) || this._view.kind !== "timeline" && this._timelineKept ? html`<smart-plants-timeline ?hidden=${this._view.kind !== "timeline"} .hass=${this.hass} .l=${l} .plants=${this._plants} .photoMeta=${this._photoMeta} .archivedCount=${this._archivedCount} .refresh=${this._readyCount + this._timelineReads}
         @timeline-open-plant=${(e: CustomEvent<TimelineOpenDetail>) => this._openFromTimeline(e.detail)}></smart-plants-timeline>` : nothing}
       ${this._view.kind === "archive" ? html`<smart-plants-archive .hass=${this.hass} .l=${l} .plantId=${this._view.plantId} .archivedCount=${this._archivedCount}

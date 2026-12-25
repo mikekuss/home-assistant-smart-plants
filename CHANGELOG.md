@@ -12,6 +12,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   state or set a wet or dry reminder.
 - The admin action `smart_plants.get_care_history` returns a plant’s care events and their origin.
 - **Shed or garage** as a placement.
+- **Rain:** choose a rain sensor under **⋮** > **Rain** on the overview. A preview shows the rain of
+  the last 7 days first. The care history of the plants it reaches then shows rainy days with
+  their amount, and rain is no longer mistaken for a watering. When Smart Plants can't tell, it
+  asks. *Too wet* waits 24 hours after rain. Without a rain sensor nothing changes.
+- *Needs water* and *Too wet* have the attribute `resting_until` while they stay off because the
+  soil just got wet.
 
 ### Changed
 
@@ -23,6 +29,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Detect waterings** is one switch that shows what applies. By default it is on wherever no
   rain arrives, now also in winter quarters and under a roof outdoors. For the plants you already
   have, detection stays on or off as it was.
+- The chips above a plant's **Care history** only show the types of entries the plant has.
 - The placement *dormant storage* is called **Winter quarters** in English.
 - The WebSocket API only accepts known values for a placement. A plant that already has another
   value keeps it.

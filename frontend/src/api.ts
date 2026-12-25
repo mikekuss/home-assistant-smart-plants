@@ -18,6 +18,8 @@ import type {
 import { validCareEvent, validPlant, validPlantList, validResponse, validState } from "./validation.js";
 import { parseOverview } from "./overview-model.js";
 import type { PlantOverview } from "./overview-model.js";
+import { validWaterSource } from "./water-model.js";
+import type { RainCheck, WaterAnswer, WaterHistory, WaterSource } from "./water-model.js";
 import { parseStatistics } from "./history-model.js";
 import type { HistoryPoint, StatisticsPeriod } from "./history-model.js";
 
@@ -330,6 +332,30 @@ export const api = {
   },
   async setRoleStaleAfter(hass: HomeAssistantLike, plantId: string, expectedRevision: number, role: string, staleAfterSeconds: number): Promise<PlantRecord> {
     return (await send<{ plant: PlantRecord }>(hass, { type: "smart_plants/roles/set_stale_after", plant_id: plantId, expected_revision: expectedRevision, role, stale_after_seconds: staleAfterSeconds })).plant;
+  },
+
+  // Where rain is measured. Sources of a kind this panel doesn't know stay out.
+  async waterSources(hass: HomeAssistantLike): Promise<WaterSource[]> {
+    const result = await send<{ sources: unknown[] }>(hass, { type: "smart_plants/water/sources" });
+    return result.sources.filter(validWaterSource);
+  },
+  async checkRainSensor(hass: HomeAssistantLike, entityId: string, answer: string | null): Promise<RainCheck> {
+    return await send<RainCheck>(hass, { type: "smart_plants/water/check_rain_sensor", entity_id: entityId, ...(answer ? { answer } : {}) });
+  },
+  async setRainSensor(hass: HomeAssistantLike, input: { entity_id: string; excluded_plant_ids: string[]; answer?: string; source_id?: string }): Promise<void> {
+    await send(hass, { type: "smart_plants/water/set_rain_sensor", ...input });
+  },
+  async removeWaterSource(hass: HomeAssistantLike, sourceId: string): Promise<void> {
+    await send(hass, { type: "smart_plants/water/remove_source", source_id: sourceId });
+  },
+  async waterHistory(hass: HomeAssistantLike, plantId: string): Promise<WaterHistory> {
+    return await send<WaterHistory>(hass, { type: "smart_plants/water/history", plant_id: plantId });
+  },
+  async answerWater(hass: HomeAssistantLike, plantId: string, recordId: string, answer: WaterAnswer | null): Promise<void> {
+    await send(hass, { type: "smart_plants/water/answer", plant_id: plantId, record_id: recordId, answer });
+  },
+  async hideWater(hass: HomeAssistantLike, plantId: string, recordIds: string[], hidden: boolean): Promise<void> {
+    await send(hass, { type: "smart_plants/water/hide", plant_id: plantId, record_ids: recordIds, hidden });
   },
 
   // Status, readings, last watering and care task states for every plant in one call. Malformed

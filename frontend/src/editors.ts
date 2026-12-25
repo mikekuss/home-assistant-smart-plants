@@ -30,8 +30,10 @@ export function siteDetailsEditor(l: Localizer, exposure: string | null, contain
     ${selectField(l, l.t("container.label"), container === null ? "" : String(container), [{ value: "", label: unspecified }, { value: "true", label: l.t("container.in_container") }, { value: "false", label: l.t("container.in_ground") }], v => change({ container: v === "" ? null : v === "true" }))}`;
 }
 // What the "Detect waterings" switch means for this plant right now.
-export function wateringDetectionText(l: Localizer, choice: boolean | null, placement: PlantPlacement | null): string {
+// With a rain sensor, rain on this plant is told apart from waterings.
+export function wateringDetectionText(l: Localizer, choice: boolean | null, placement: PlantPlacement | null, rainKnown = false): string {
   const reach = rainReach(placement);
+  if (rainKnown && reach === "open") return l.t(detectsWaterings(choice, placement) ? "watering_detection.on" : "watering_detection.off");
   if (detectsWaterings(choice, placement)) return l.t(reach === "covered" ? "watering_detection.on" : reach === "open" ? "watering_detection.on_rain" : "watering_detection.on_unknown");
   if (choice === false) return l.t("watering_detection.off");
   return l.t(reach === "open" ? "watering_detection.off_rain" : !placement ? "watering_detection.off_no_placement" : asksForRain(placement.mode) ? "watering_detection.off_unanswered" : "watering_detection.off");

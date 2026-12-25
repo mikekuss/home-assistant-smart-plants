@@ -141,6 +141,10 @@ maximum when the 24 hours are over turns *Too wet* on. This holds for the panel,
 the *Watered* button and the `smart_plants.log_care` action. Other sensors and the health
 score don't change.
 
+With a [rain sensor](care.md#rain), *Too wet* also stays off for 24 hours after rain has reached the
+soil, or after it got wet for a reason Smart Plants doesn't know. A *Too wet* that is already on
+stays on.
+
 While soil moisture is outside its target range during these 24 hours, the panel and the card
 show it in a neutral color, without *In range*, and say when it is checked again, for example
 *Checked again from tomorrow 11:02 PM*. The plant stays *Healthy*. A reading inside the range

@@ -357,6 +357,7 @@ export function plantView(hass: CardHassData, deviceId: string): CardPlant {
   const needsWater = state("binary_sensor.needs_water");
   const lastWatered = needsWater && "last_watered" in needsWater.attributes
     ? (typeof needsWater.attributes.last_watered === "string" ? needsWater.attributes.last_watered : null) : undefined;
+  const restingUntil = (sensor: string) => { const until = state(`binary_sensor.${sensor}`)?.attributes.resting_until; return typeof until === "string" ? until : null; };
   // Every plant binary sensor carries the snooze; the stale sensor stays available longest.
   const snoozeSource = [state("binary_sensor.sensor_stale"), needsWater, ...STRESS_SIGNALS.map(s => state(`binary_sensor.${s.sensor}`))]
     .find(s => s && typeof s.attributes.snoozed_until === "string");
@@ -379,7 +380,7 @@ export function plantView(hass: CardHassData, deviceId: string): CardPlant {
     plant_id: plantId, revision: 0, lifecycle_state: paused ? "disabled" : "active", status, problems, roles,
     last_watered_at: lastWatered ?? null, image: null, care: [], rest_period: null, resting: false,
     snoozed_until: (snoozeSource?.attributes.snoozed_until as string | undefined) ?? null,
-    winter,
+    winter, moisture_rest: { needs_water_until: restingUntil("needs_water"), too_wet_until: restingUntil("too_wet") },
   };
   return {
     kind: "plant", deviceId, plantId, name: deviceName(device), area: (device.area_id && hass.areas?.[device.area_id]?.name) || null,

@@ -55,6 +55,8 @@ const state = {
   // Care photos: limits as panel/info reports them (null: an older backend
   // without photos) and what is known about each photo, by photo id.
   carePhotoLimits: null, carePhotos: {}, carePhotoSerial: 0,
+  // The rain sensor and what rain did, by plant id.
+  waterSources: [], waterHistory: {},
 };
 const archivedSummary = r => ({ id: r.id, revision: r.revision, name: r.name, created_at: r.created_at, acquired_at: r.acquired_at, archived_at: r.archived_at, species: r.species, category: r.category, image: r.image, area_name: r.area_name, event_count: r.events.length });
 const lifecycleNote = (id, text, at) => ({ schema_version: 2, id, kind: "note", provenance: "manual", task_id: null, occurred_at: at, local_date: at.slice(0, 10), created_at: at, updated_at: at, payload: { text } });
@@ -355,6 +357,18 @@ if (params.has("timeline")) state.seedTimeline();
 // and a retired plant whose repotting has a photo.
 const careEvent = (id, kind, at, payload, photos) => ({ schema_version: 2, id, kind, provenance: "manual", task_id: null, occurred_at: at, local_date: at.slice(0, 10), created_at: at, updated_at: at, payload, ...photos ? { photos } : {} });
 const daysAgo = n => new Date(Date.now() - n * 86400000).toISOString().replace(/\.\d+Z$/, "Z");
+// Opt-in rain: a rain gauge to choose, the first plant in the open, and rain on
+// it with one question about wet soil.
+state.seedRain = () => {
+  const p = state.plants[0];
+  p.placement = { mode: "outdoor", exposure: null, rain_exposure: null, container: true };
+  state.states.push(sensor("sensor.mock_rain", "2.3", { friendly_name: "Rain gauge", unit_of_measurement: "mm", device_class: "precipitation" }));
+  p.care_events.push(careEvent(uuid(970), "watering", daysAgo(9), { note: null }));
+  const rain = (n, amount, before, after) => ({ date: daysAgo(n).slice(0, 10), amount_mm: amount, estimated: false, late: n === 2, running: false, moisture_before: before, moisture_after: after, rise_id: after ? `rise-${n}` : null, record_ids: [`rain-${n}`] });
+  state.waterHistory[p.id] = { rain: [rain(1, 2.3, 41, 44), rain(2, 12.4, 22, null), rain(3, 4.8, 24, 38)],
+    unclear: [{ id: "rise-u", at: daysAgo(5), date: daysAgo(5).slice(0, 10), reason: "after_rain", moisture_before: 30, moisture_after: 52 }] };
+};
+if (params.has("rain")) state.seedRain();
 state.seedGlobalTimeline = () => {
   state.carePhotos[carePhotoId(4)] = careMeta(4); state.carePhotos[carePhotoId(5)] = careMeta(5);
   state.plants[1].care_events.push(careEvent(uuid(960), "pruning", daysAgo(5), { part: null, note: "Cut back the brown fronds" }, [carePhotoId(4)]));
@@ -505,6 +519,13 @@ async function respond(message) {
       if (message.expected_revision !== r.revision) reject("revision_conflict");
       state.archived = state.archived.filter(v => v.id !== r.id); return {};
     }
+    case "smart_plants/water/sources": return { sources: copy(state.waterSources) };
+    case "smart_plants/water/history": return copy(state.waterHistory[message.plant_id] ?? { rain: [], unclear: [] });
+    case "smart_plants/water/check_rain_sensor": return { error: null, reading: "counter", question: null, days: [6, 3, 2, 1].map((n, i) => ({ date: daysAgo(n).slice(0, 10), amount_mm: [0.6, 4.8, 12.4, 2.3][i], estimated: false })) };
+    case "smart_plants/water/set_rain_sensor": state.waterSources = [{ id: "a".repeat(32), kind: "rain", name: null, reading: "counter", entity_id: message.entity_id, plant_mode: "except", plant_ids: message.excluded_plant_ids, has_data: true, no_data_since: null, missing: false, last_rain: { date: daysAgo(1).slice(0, 10), amount_mm: 2.3 } }]; return { source: copy(state.waterSources[0]) };
+    case "smart_plants/water/remove_source": state.waterSources = []; return {};
+    case "smart_plants/water/answer": { const h = state.waterHistory[message.plant_id]; h.unclear = h.unclear.filter(rise => rise.id !== message.record_id); return {}; }
+    case "smart_plants/water/hide": return {};
     case "smart_plants/plants/overview": return { plants: state.plants.map(overviewOf) };
     case "config/area_registry/list": return copy(state.areas);
     case "config/entity_registry/list": return copy(state.entities);

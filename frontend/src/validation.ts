@@ -1,5 +1,6 @@
 // Validate untrusted wire data before it can enter reactive state. Optional role
 // editors have their own fail-closed validator; future roles remain opaque.
+import { validRainCheck, validWaterHistory, validWaterSource } from "./water-model.js";
 import { withinChars } from "./text.js";
 
 export const object = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -328,6 +329,12 @@ export function validResponse(msg: Record<string, unknown>, v: unknown): boolean
     return object(previous) && Object.keys(previous).length === ids.length && ids.every(id => typeof id === "string" && id in previous) &&
       Object.values(previous).every(until => until === null || timestamp(until));
   }
+  // Rain: sources are checked one by one when parsed, like care entries.
+  if (command === "smart_plants/water/sources") return Array.isArray(v.sources);
+  if (command === "smart_plants/water/check_rain_sensor") return validRainCheck(v);
+  if (command === "smart_plants/water/set_rain_sensor") return validWaterSource(v.source) && v.source.entity_id === msg.entity_id;
+  if (command === "smart_plants/water/history") return validWaterHistory(v);
+  if (command.startsWith("smart_plants/water/")) return Object.keys(v).length === 0;
   // Entries are validated one by one when parsed; malformed entries are dropped.
   if (command === "smart_plants/plants/overview") return Array.isArray(v.plants) && v.plants.every(object) && new Set(v.plants.map(p => (p as Record<string, unknown>).plant_id)).size === v.plants.length;
   // A created plant reports every role it was created with. A replayed request
