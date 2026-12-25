@@ -351,7 +351,14 @@ class SoilWatch:
         water = record.plants[plant_id]
         before = water.moisture_before
         changes: dict[str, Any] = {}
-        if measured_at > record.end and (
+        # While water runs, dry soil says nothing yet, but wet soil does.
+        wet_in_run = (
+            record.kind == "irrigation"
+            and record.running
+            and before is not None
+            and value - before >= RAIN_RISE_POINTS
+        )
+        if (measured_at > record.end or wet_in_run) and (
             water.moisture_after is None or value > water.moisture_after
         ):
             changes = {"moisture_after": value, "moisture_after_at": measured_at}

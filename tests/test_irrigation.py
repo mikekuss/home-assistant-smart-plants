@@ -366,11 +366,49 @@ async def test_a_run_that_wets_the_soil_is_no_watering(balcony: Make) -> None:
     assert home.manager.get_plant(home.plant_id) == before
 
 
+async def test_soil_that_got_wet_while_the_water_ran(balcony: Make) -> None:
+    home = await balcony()
+    await home.valve("open")
+    await home.soil(55, 5 * MINUTE)
+    # The sensor keeps its value from here on, so nothing more comes from it.
+    await home.valve("closed", 15 * MINUTE)
+    await home.wait(HOUR)
+    assert home.runs() == [("10", 20, 30, 55, True)]
+    assert home.waterings() == 0
+
+
+async def test_soil_still_dry_while_the_water_runs_says_nothing(balcony: Make) -> None:
+    home = await balcony()
+    await home.valve("open")
+    await home.soil(31, 5 * MINUTE)
+    await home.valve("closed", 15 * MINUTE)
+    assert home.runs() == [("10", 20, 30, None, False)]
+
+
 async def test_a_run_past_a_dry_pot(balcony: Make) -> None:
     home = await balcony()
     await home.run()
     await home.soil(30, 30 * MINUTE)
     assert home.runs() == [("10", 20, 30, 30, False)]
+
+
+async def test_a_run_past_a_pot_that_asked_for_water(balcony: Make) -> None:
+    home = await balcony(soil=5)
+    await home.wait(HOUR)
+    assert home.alert() == "dry"
+    await home.run()
+    (run,) = home.history()["irrigation"][0]["runs"]
+    # The sensor said nothing since, so nobody knows yet.
+    assert not run["still_dry"]
+    await home.soil(5, 30 * MINUTE)
+    (run,) = home.history()["irrigation"][0]["runs"]
+    assert run["still_dry"]
+    await home.wait(3 * HOUR)
+    await home.run()
+    await home.soil(40, MINUTE)
+    (run, _) = home.history()["irrigation"][0]["runs"]
+    assert run["raised"]
+    assert not run["still_dry"]
 
 
 async def test_a_short_run_is_seen_while_it_goes_on(balcony: Make) -> None:
@@ -954,6 +992,8 @@ async def test_check_reads_the_last_week(balcony: Make) -> None:
         check = await water.async_check_irrigation(VALVE)
     assert check.on_since == NOW - 13 * HOUR
     assert check.long_run
+    # An entry somewhere within half a day says nothing about the switch.
+    assert check.logged_plant_ids == []
 
 
 async def test_the_timeline_of_all_plants(balcony: Make) -> None:

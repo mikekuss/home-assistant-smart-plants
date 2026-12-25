@@ -1122,6 +1122,8 @@ class WaterTracker:
         records = [
             WaterRecord(id="run", kind="irrigation", start=start, end=end)
             for start, end in runs
+            # Within days that a switch was on, an entry can be about anything.
+            if end - start < RUN_LONG
         ]
         return [
             plant.id

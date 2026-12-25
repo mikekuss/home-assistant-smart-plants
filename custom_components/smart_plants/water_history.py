@@ -145,6 +145,9 @@ def _run(
     before, after = water.moisture_before, water.moisture_after
     lost = record.running and record.source_id in silent
     answered = record.kind == "unclear"
+    raised = after is not None and (
+        before is None or after - before >= RAIN_RISE_POINTS
+    )
     return {
         "id": record.id,
         "start": utc_timestamp(record.end if answered else record.start),
@@ -155,9 +158,9 @@ def _run(
         "long_run": record.long_run,
         "moisture_before": before,
         "moisture_after": after,
-        "raised": not answered
-        and after is not None
-        and (before is None or after - before >= RAIN_RISE_POINTS),
+        "raised": raised and not answered,
+        # The plant needed water, and this didn't change the soil.
+        "still_dry": water.was_dry and after is not None and not raised,
         "logged": logged,
     }
 

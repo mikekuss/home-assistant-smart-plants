@@ -18,6 +18,7 @@ from .water import (
 )
 from .water_rules import (
     GAP_MIN,
+    RAIN_RISE_POINTS,
     RECORD_MERGE_PAUSE,
     WATER_LOG_MAX_GAPS,
     WATER_LOG_MAX_RECORDS,
@@ -26,6 +27,24 @@ from .water_rules import (
 
 if TYPE_CHECKING:
     from .water_store import StoredWaterLog
+
+
+def _while_it_goes_on(kind: str, water: PlantWater) -> PlantWater:
+    """
+    Forget the soil during the water: only a later value shows what it did.
+
+    A rise during a run stays. Runs are short, and a sensor that keeps its value
+    sends no other one afterwards.
+    """
+    before, after = water.moisture_before, water.moisture_after
+    if (
+        kind == "irrigation"
+        and before is not None
+        and after is not None
+        and after - before >= RAIN_RISE_POINTS
+    ):
+        return water
+    return replace(water, moisture_after=None, moisture_after_at=None)
 
 
 class WaterLog:
@@ -114,11 +133,8 @@ class WaterLog:
                 on_seconds=add_amounts(latest.on_seconds, on_seconds),
                 long_run=latest.long_run or step.long_run,
                 open_end=step.open_end,
-                # Only a value from after the rain shows what it did.
                 plants={
-                    plant_id: replace(
-                        water, moisture_after=None, moisture_after_at=None
-                    )
+                    plant_id: _while_it_goes_on(source.kind, water)
                     for plant_id, water in latest.plants.items()
                 },
             )

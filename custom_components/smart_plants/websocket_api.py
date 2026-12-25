@@ -80,7 +80,7 @@ Commands (all admin-only):
   ``after_irrigation``, ``long_run`` or ``no_irrigation_data``.
   ``IrrigationDay`` is ``{"date", "source_id", "name", "runs"}`` and a run
   ``{"id", "start", "end", "minutes", "running", "open_end", "long_run",
-  "moisture_before", "moisture_after", "raised", "logged"}``. ``open_end``
+  "moisture_before", "moisture_after", "raised", "still_dry", "logged"}``. ``open_end``
   means that only the last time it was known to be on is known. ``logged``
   runs also have a watering an action logged; ``logged_event_ids`` lists those
   entries. ``causes`` are the kinds of water that can reach the plant.
