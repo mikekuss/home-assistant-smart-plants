@@ -258,7 +258,7 @@ function wateringsRow(o: TimelineOptions, events: CareEvent[], when?: TemplateRe
 
 function waterRow(o: TimelineOptions, day: WaterDay, when?: TemplateResult): TemplateResult {
   const rain = day.kind === "rain";
-  const sub = [...day.name ? [day.name] : [], ...o.waterPlants ? [o.waterPlants(day)] : []].filter(Boolean).join(" · ");
+  const sub = [...day.name ? [day.name] : [], ...day.long_run ? [o.l.t("irrigation.long")] : [], ...o.waterPlants ? [o.waterPlants(day)] : []].filter(Boolean).join(" · ");
   return html`<li class="tl-slim tl-row" style=${`--kc: ${rain ? "var(--sp-info)" : CARE_COLORS.watering}`} data-kind=${day.kind}><span class="tl-ic"><ha-icon aria-hidden="true" icon=${rain ? "mdi:weather-rainy" : "mdi:sprinkler-variant"}></ha-icon></span>${when ?? nothing}
     <div class="tl-main"><div class="tl-line"><span class="tl-title">${rain ? rainTitle(o.l, day) : irrigationTitle(o.l, day.runs, day.minutes ?? 0)}</span>${sub ? html`<p class="tl-sub">${sub}</p>` : nothing}</div></div></li>`;
 }

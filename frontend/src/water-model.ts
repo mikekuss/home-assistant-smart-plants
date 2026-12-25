@@ -92,6 +92,8 @@ export interface WaterDay {
   estimated: boolean;
   name: string | null;
   runs: number;
+  // One of the runs was on for unusually long.
+  long_run: boolean;
   minutes: number | null;
   plant_ids: string[];
 }
@@ -312,5 +314,5 @@ export function validWaterHistory(v: unknown): v is WaterHistory {
 }
 export function validWaterDay(v: unknown): v is WaterDay {
   return record(v) && typeof v.id === "string" && (v.kind === "rain" || v.kind === "irrigation") && day(v.date) && time(v.at) && numberOrNull(v.amount_mm) && (v.name === null || typeof v.name === "string") &&
-    numberOrNull(v.runs) && numberOrNull(v.minutes) && strings(v.plant_ids);
+    numberOrNull(v.runs) && typeof v.long_run === "boolean" && numberOrNull(v.minutes) && strings(v.plant_ids);
 }

@@ -133,7 +133,7 @@ Commands (all admin-only):
   (``rain``, ``irrigation``) adds days with water to the same pages, and
   ``care`` false leaves the care entries out. The reply's ``water`` is
   ``[{"id", "kind", "date", "at", "amount_mm", "estimated", "name", "runs",
-  "minutes", "plant_ids"}]``: one entry per day for all plants the rain or
+  "long_run", "minutes", "plant_ids"}]``: one entry per day for all plants the rain or
   that irrigation reached.
 * ``smart_plants/roles/set_sources`` -> ``{"plant": PlantView}``
 * ``smart_plants/roles/set_primary`` -> ``{"plant": PlantView}``

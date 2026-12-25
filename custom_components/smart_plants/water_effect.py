@@ -33,7 +33,9 @@ from .water import (
     PlantWater,
     WaterGap,
     WaterRecord,
+    joined,
     new_id,
+    whole_runs,
 )
 from .water_rules import (
     RAIN_EFFECT_AFTER,
@@ -41,6 +43,7 @@ from .water_rules import (
     RAIN_MIN_MM,
     RAIN_RISE_POINTS,
     RAIN_UNCLEAR_AFTER,
+    RECORD_MERGE_PAUSE,
     RISE_WAIT,
     RUN_LOGGED_AFTER,
     RUN_REST,
@@ -291,18 +294,20 @@ class SoilWatch:
     # --- What the controllers tell and ask ---------------------------------
 
     def _moisture_before(
-        self, plant_id: str, moment: datetime, *, late: bool
+        self, plant_id: str, moment: datetime, *, late: bool, goes_on: bool
     ) -> float | None:
         """
         Return the soil moisture from before rain that began at ``moment``.
 
         Rain is often reported after the soil already got wet. For a late
-        amount the value now says nothing about the time before it.
+        amount the value now says nothing about the time before it. A rise from
+        before a run went on into this day belongs to the day before.
         """
         soil = self._soils.get(plant_id)
         if soil is None or late:
             return None
-        return soil.lowest(moment - RAIN_EFFECT_BEFORE, moment)
+        since = moment if goes_on else moment - RAIN_EFFECT_BEFORE
+        return soil.lowest(since, moment)
 
     def soil(
         self, plant_id: str, now: datetime, value: float, measured_at: datetime | None
@@ -422,6 +427,10 @@ class SoilWatch:
     def _watered_around(self, plant_id: str, record: WaterRecord) -> bool:
         plant = self._plant(plant_id)
         start = record.start - RAIN_EFFECT_AFTER
+        if record.kind == "irrigation":
+            # An entry from before midnight may be about this run as well.
+            records = self._log.recent(plant_id, start)
+            record = joined(whole_runs(records).get(record.id, [record]))
         return plant is not None and any(
             event.kind == "watering"
             and (occurred := dt_util.parse_datetime(event.occurred_at)) is not None
@@ -435,33 +444,41 @@ class SoilWatch:
         Return until when "Needs water" doesn't turn on after irrigation.
 
         Only the first run of a day counts. With one every few hours a clogged
-        dripper would otherwise hide a dry pot forever.
+        dripper would otherwise hide a dry pot forever. A run belongs to the day
+        it began, also when it goes on after midnight.
         """
-        first: dict[date, WaterRecord] = {}
-        for record in self._log.recent(plant_id, now - _RECENT):
-            if record.kind != "irrigation":
-                continue
-            day = local_day(record.start)
-            if day not in first or record.start < first[day].start:
-                first[day] = record
+        runs = whole_runs(self._log.recent(plant_id, now - _RECENT), RECORD_MERGE_PAUSE)
+        first: dict[date, list[WaterRecord]] = {}
+        for parts in runs.values():
+            day = local_day(parts[0].start)
+            if day not in first or parts[0].start < first[day][0].start:
+                first[day] = parts
         end = max(
             (
                 # Short bursts all day are one record; its pauses don't count.
-                record.start + timedelta(seconds=record.on_seconds or 0) + RUN_REST
-                for record in first.values()
-                if not record.long_run and not record.plants[plant_id].was_dry
+                parts[-1].start
+                + timedelta(seconds=parts[-1].on_seconds or 0)
+                + RUN_REST
+                for parts in first.values()
+                if not parts[-1].long_run and not parts[0].plants[plant_id].was_dry
             ),
             default=now,
         )
         return end if end > now else None
 
     def before_water(
-        self, plant_id: str, moment: datetime, *, late: bool
+        self, plant_id: str, moment: datetime, *, late: bool, goes_on: bool = False
     ) -> PlantWater:
-        """Return what is known about a plant when water begins to arrive."""
+        """
+        Return what is known about a plant when water begins to arrive.
+
+        ``goes_on``: the water ran before ``moment`` too, and has a record there.
+        """
         controller = self._watched.get(plant_id)
         return PlantWater(
-            moisture_before=self._moisture_before(plant_id, moment, late=late),
+            moisture_before=self._moisture_before(
+                plant_id, moment, late=late, goes_on=goes_on
+            ),
             was_dry=controller is not None
             and bool(controller.current_evaluation.needs_water),
         )

@@ -390,8 +390,8 @@ if (params.has("irrigation")) state.seedIrrigation();
 const waterHistory = id => ({ rain: [], irrigation: [], unclear: [], logged_event_ids: [], causes: ["rain"], ...state.waterHistory[id] });
 // The days with water of all plants, as the timeline shows them.
 const waterDays = () => state.plants.flatMap(p => { const h = waterHistory(p.id); return [
-  ...h.rain.map(d => ({ id: `rain-${d.date}`, kind: "rain", date: d.date, at: `${d.date}T00:00:00Z`, amount_mm: d.amount_mm, estimated: d.estimated, name: null, runs: 0, minutes: null, plant_ids: [p.id] })),
-  ...h.irrigation.map(d => ({ id: `irrigation-${d.source_id}-${d.date}`, kind: "irrigation", date: d.date, at: d.runs.at(-1).start, amount_mm: null, estimated: false, name: d.name, runs: d.runs.length, minutes: d.runs.length * 20, plant_ids: [p.id] }))]; });
+  ...h.rain.map(d => ({ id: `rain-${d.date}`, kind: "rain", date: d.date, at: `${d.date}T00:00:00Z`, amount_mm: d.amount_mm, estimated: d.estimated, name: null, runs: 0, long_run: false, minutes: null, plant_ids: [p.id] })),
+  ...h.irrigation.map(d => ({ id: `irrigation-${d.source_id}-${d.date}`, kind: "irrigation", date: d.date, at: d.runs.at(-1).start, amount_mm: null, estimated: false, name: d.name, runs: d.runs.length, long_run: d.runs.some(r => r.long_run), minutes: d.runs.reduce((sum, r) => sum + r.minutes, 0), plant_ids: [p.id] }))]; });
 state.seedGlobalTimeline = () => {
   state.carePhotos[carePhotoId(4)] = careMeta(4); state.carePhotos[carePhotoId(5)] = careMeta(5);
   state.plants[1].care_events.push(careEvent(uuid(960), "pruning", daysAgo(5), { part: null, note: "Cut back the brown fronds" }, [carePhotoId(4)]));

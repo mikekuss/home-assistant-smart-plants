@@ -257,10 +257,11 @@ chip **Irrigation** lists all runs and sums up the last 30 days.
   watering**.
 - **Needs water waits** until 2 hours after the end of the first run of the day. Later runs that
   day don't make it wait again, and an alert that is already on stays on. So a clogged drip line
-  doesn't hide a dry plant. **Too wet** waits 24 hours after a run that wet the soil, as after a
-  watering.
+  doesn't hide a dry plant. A run over midnight belongs to the day it began. **Too wet** waits
+  24 hours after a run that wet the soil, as after a watering.
 - **On for 12 hours or more** without a break counts as neither *Last watered* nor a reason to
-  wait. The page asks whether this is the switch for the automation.
+  wait, and its lines say *On for unusually long*. The page asks whether this is the switch for
+  the automation.
 - **No data is never "off".** While the entity is unavailable, a run stays open. When it comes back
   within 12 hours and is still on, the run goes on; when it is off, the run ends at the last time
   it was known to be on and says *Exact end unknown*. A restart of Home Assistant works the same way.

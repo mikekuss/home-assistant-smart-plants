@@ -72,7 +72,9 @@ from .water import (
     WaterGap,
     WaterRecord,
     WaterSource,
+    joined,
     new_id,
+    whole_runs,
 )
 from .water_effect import SoilWatch, logs_run
 from .water_history import (
@@ -390,8 +392,9 @@ class WaterTracker:
 
     def _watch(self) -> None:
         """Subscribe to the sources' entities; without sources, to nothing."""
-        self._stop_watching()
+        self._stop_listening()
         if not self._running or not self._sources:
+            self._stop_watching()
             return
         entity_ids = {source.entity.entity_id for source in self._sources.values()}
         self._unsubs = [
@@ -403,10 +406,16 @@ class WaterTracker:
         ]
 
     def _stop_watching(self) -> None:
-        for unsub in (*self._unsubs, *self._run_timers.values()):
+        self._stop_listening()
+        for unsub in self._run_timers.values():
+            unsub()
+        self._run_timers.clear()
+
+    def _stop_listening(self) -> None:
+        """Drop the subscriptions; a run that just began still waits to count."""
+        for unsub in self._unsubs:
             unsub()
         self._unsubs = []
-        self._run_timers.clear()
 
     def _add_reader(self, source: WaterSource, *, resume: bool) -> None:
         last = self.log.readings.get(source.id) if resume else None
@@ -451,7 +460,13 @@ class WaterTracker:
                 before = reader.on_since
                 since = None if state is None else state.last_changed
                 step = reader.observe(now, value, since)
-                if reader.on_since != before:
+                began = reader.on_since
+                if began != before or (
+                    # A run that began just before a restart has no timer yet.
+                    began is not None
+                    and now - began < RUN_MIN
+                    and source.id not in self._run_timers
+                ):
                     self._wait_for_run(source, reader)
             else:
                 step = reader.observe(now, value)
@@ -511,13 +526,18 @@ class WaterTracker:
         reached = sorted(self._reached[source.id])
         for part in split_by_day(step):
             soil = self._soil
+            goes_on = source.kind == "irrigation" and self.log.goes_on(
+                source.id, part.start
+            )
             record_id = self.log.add_step(
                 source,
                 part,
                 {
                     plant_id: PlantWater()
                     if soil is None
-                    else soil.before_water(plant_id, part.start, late=part.late)
+                    else soil.before_water(
+                        plant_id, part.start, late=part.late, goes_on=goes_on
+                    )
                     for plant_id in reached
                 },
             )
@@ -1193,14 +1213,10 @@ class WaterTracker:
         """Return what an irrigation does now and when it last ran."""
         reader = self._readers.get(source_id)
         on_since = reader.on_since if isinstance(reader, RunReader) else None
-        last = next(
-            (
-                record
-                for record in reversed(self.log.records)
-                if record.source_id == source_id
-            ),
-            None,
-        )
+        records = [
+            record for record in self.log.records if record.source_id == source_id
+        ]
+        last = joined(whole_runs(records)[records[-1].id]) if records else None
         return {
             "on_since": None if on_since is None else utc_timestamp(on_since),
             "long_run": is_long(on_since),
@@ -1223,6 +1239,8 @@ class WaterTracker:
             self._tick_all(dt_util.utcnow())
             self._sources = kept
         self._readers.pop(source_id, None)
+        if (unsub := self._run_timers.pop(source_id, None)) is not None:
+            unsub()
         self._reached.pop(source_id, None)
         self.log.forget_source(source_id)
         self._watch_soil()

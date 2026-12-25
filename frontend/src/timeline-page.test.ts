@@ -792,8 +792,8 @@ describe("the care timeline in the panel", () => {
 
 describe("rain and irrigation in the timeline", () => {
   const wet: WaterDay[] = [
-    { id: "rain-2026-11-11", kind: "rain", date: "2026-11-11", at: "2026-11-11T00:00:00Z", amount_mm: 8, estimated: false, name: null, runs: 0, minutes: null, plant_ids: ["aloe", "fern"] },
-    { id: "irrigation-s-2026-11-10", kind: "irrigation", date: "2026-11-10", at: "2026-11-10T06:00:00Z", amount_mm: null, estimated: false, name: "Drip line", runs: 2, minutes: 40, plant_ids: ["fern"] },
+    { id: "rain-2026-11-11", kind: "rain", date: "2026-11-11", at: "2026-11-11T00:00:00Z", amount_mm: 8, estimated: false, name: null, runs: 0, long_run: false, minutes: null, plant_ids: ["aloe", "fern"] },
+    { id: "irrigation-s-2026-11-10", kind: "irrigation", date: "2026-11-10", at: "2026-11-10T06:00:00Z", amount_mm: null, estimated: false, name: "Drip line", runs: 2, long_run: false, minutes: 40, plant_ids: ["fern"] },
   ];
   const option = (page: SmartPlantsTimeline, label: string) => [...shadow(page).querySelectorAll<HTMLElement>(".fopt")].find(item => item.textContent?.trim() === label)?.querySelector("input");
   const show = async (page: SmartPlantsTimeline, label: string) => { option(page, label)!.click(); await flushTimers(page); };
@@ -811,6 +811,10 @@ describe("rain and irrigation in the timeline", () => {
     await show(page, "Rain"); expect(requests.at(-1)).toMatchObject({ water: ["rain"] }); expect(titles(page)).toEqual(["Rain 8 mmAloe, Fern"]);
     await show(page, "Irrigation"); expect(titles(page)).toEqual(["Rain 8 mmAloe, Fern", "Irrigation 2×, 40 minDrip line · Fern"]);
     expect(activeFilters(timelineChoice.filter, ["note"], ["rain", "irrigation"])).toBe(2);
+  });
+  it("says when an irrigation was on for unusually long", async () => {
+    const { hass } = backend([entry(1, "aloe", "2026-11-12")], { water: [{ ...wet[1]!, runs: 1, long_run: true, minutes: 1440 }] }); const page = await mountPage(hass); await openFilter(page);
+    await show(page, "Irrigation"); expect(titles(page)).toEqual(["Irrigation, 24 hrDrip line · On for unusually long · Fern"]);
   });
   it("shows water alone when every kind of care is off", async () => {
     const { hass, requests } = backend([entry(1, "aloe", "2026-11-12")], { water: wet }); const page = await mountPage(hass); await openFilter(page);

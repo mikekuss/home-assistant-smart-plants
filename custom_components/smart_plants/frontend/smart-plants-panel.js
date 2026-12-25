@@ -7826,7 +7826,7 @@ function Qa(e) {
 	return za(e) && Array.isArray(e.rain) && e.rain.every((e) => za(e) && Va(e.date) && Ba(e.amount_mm) && Ba(e.moisture_before) && Ba(e.moisture_after) && Ga(e.record_ids)) && Array.isArray(e.irrigation) && e.irrigation.every((e) => za(e) && Va(e.date) && (e.name === null || typeof e.name == "string") && Array.isArray(e.runs) && e.runs.length > 0 && e.runs.every(Za)) && Array.isArray(e.unclear) && e.unclear.every(Xa) && Ga(e.logged_event_ids) && Ga(e.causes);
 }
 function $a(e) {
-	return za(e) && typeof e.id == "string" && (e.kind === "rain" || e.kind === "irrigation") && Va(e.date) && Ha(e.at) && Ba(e.amount_mm) && (e.name === null || typeof e.name == "string") && Ba(e.runs) && Ba(e.minutes) && Ga(e.plant_ids);
+	return za(e) && typeof e.id == "string" && (e.kind === "rain" || e.kind === "irrigation") && Va(e.date) && Ha(e.at) && Ba(e.amount_mm) && (e.name === null || typeof e.name == "string") && Ba(e.runs) && typeof e.long_run == "boolean" && Ba(e.minutes) && Ga(e.plant_ids);
 }
 // src/validation.ts
 var I = (e) => typeof e == "object" && !!e && !Array.isArray(e), L = (e, t = 500) => typeof e == "string" && e.length > 0 && vt(e, t), eo = (e, t = 500) => e === null || L(e, t), to = (e, t, n) => typeof e == "number" && Number.isSafeInteger(e) && e >= t && e <= n, no = (e) => L(e, 64) && /^\d{4}-\d\d-\d\dT/.test(e) && Number.isFinite(Date.parse(e)), ro = (e) => I(e) && L(e.id, 200) && to(e.revision, 1, 2 ** 53 - 1) && L(e.name, 200) && no(e.created_at) && no(e.archived_at) && (e.acquired_at === null || L(e.acquired_at, 64)) && (e.species === null || I(e.species)) && (e.image === null || I(e.image)) && eo(e.area_name, 100) && to(e.event_count, 0, 1e4), io = (e) => e === null || no(e) || typeof e == "string" && /^\d{4}-\d\d-\d\d$/.test(e) && Number.isFinite(Date.parse(e)), ao = (e, t) => I(e) && Object.keys(e).length <= 32 && Object.entries(e).every(([e, n]) => L(e, 60) && t(n)), oo = (e) => e == null || typeof e == "number" && Number.isFinite(e) && e >= -100 && e <= 100, so = {
@@ -13000,7 +13000,11 @@ function up(e, t, n) {
 	return D`<li class="tl-slim tl-row" style=${sp("watering")} data-kind="watering">${op("watering")}${n ?? O}<div class="tl-main"><div class="tl-line"><span class="tl-title">${r}</span>${e.waterings ? D`<p class="tl-sub">${e.l.t("care_kind.watering")}</p>` : O}</div></div></li>`;
 }
 function dp(e, t, n) {
-	let r = t.kind === "rain", i = [...t.name ? [t.name] : [], ...e.waterPlants ? [e.waterPlants(t)] : []].filter(Boolean).join(" · ");
+	let r = t.kind === "rain", i = [
+		...t.name ? [t.name] : [],
+		...t.long_run ? [e.l.t("irrigation.long")] : [],
+		...e.waterPlants ? [e.waterPlants(t)] : []
+	].filter(Boolean).join(" · ");
 	return D`<li class="tl-slim tl-row" style=${`--kc: ${r ? "var(--sp-info)" : Pf.watering}`} data-kind=${t.kind}><span class="tl-ic"><ha-icon aria-hidden="true" icon=${r ? "mdi:weather-rainy" : "mdi:sprinkler-variant"}></ha-icon></span>${n ?? O}
     <div class="tl-main"><div class="tl-line"><span class="tl-title">${r ? Ia(e.l, t) : Aa(e.l, t.runs, t.minutes ?? 0)}</span>${i ? D`<p class="tl-sub">${i}</p>` : O}</div></div></li>`;
 }

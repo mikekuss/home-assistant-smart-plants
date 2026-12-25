@@ -163,9 +163,10 @@ describe("irrigation in the care history", () => {
     expect(validIrrigationCheck({ ...check, logged_plant_ids: null })).toBe(false);
     expect(validPlantRise({ ...rise("u", "2026-06-08T20:00:00Z"), plant_id: "p", causes: ["irrigation"] })).toBe(true);
     expect(validPlantRise(rise("u", "2026-06-08T20:00:00Z"))).toBe(false);
-    const water = { id: "irrigation-s1-2026-06-10", kind: "irrigation", date: "2026-06-10", at: "2026-06-10T04:00:00Z", amount_mm: null, estimated: false, name: "Drip line", runs: 2, minutes: 40, plant_ids: ["p"] };
+    const water = { id: "irrigation-s1-2026-06-10", kind: "irrigation", date: "2026-06-10", at: "2026-06-10T04:00:00Z", amount_mm: null, estimated: false, name: "Drip line", runs: 2, long_run: false, minutes: 40, plant_ids: ["p"] };
     expect(validWaterDay(water)).toBe(true);
     expect(validWaterDay({ ...water, kind: "dew" })).toBe(false);
+    expect(validWaterDay({ ...water, long_run: undefined })).toBe(false);
   });
 });
 

@@ -11,9 +11,9 @@ change while it rains, a new record starts. Amounts are always in millimetres.
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
-from datetime import datetime
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final, Self
 from uuid import uuid4
 
@@ -383,3 +383,34 @@ class LastReading:
             "before_at": _time_or_none(self.before_at),
             "since": _time_or_none(self.since),
         }
+
+
+def whole_runs(
+    records: Iterable[WaterRecord], pause: timedelta = timedelta(0)
+) -> dict[str, list[WaterRecord]]:
+    """
+    Return the parts of each irrigation run, oldest first, by the id of each part.
+
+    A run is cut at midnight and when its plants change, so where one record
+    ends the next one begins. Runs up to ``pause`` apart count as one as well.
+    """
+    runs: dict[str, list[WaterRecord]] = {}
+    latest: dict[str | None, list[WaterRecord]] = {}
+    for record in sorted(records, key=lambda item: item.start):
+        if record.kind != "irrigation":
+            continue
+        parts = latest.get(record.source_id)
+        if parts is None or record.start - parts[-1].end > pause:
+            parts = latest[record.source_id] = []
+        parts.append(record)
+        runs[record.id] = parts
+    return runs
+
+
+def joined(parts: Sequence[WaterRecord]) -> WaterRecord:
+    """Return the parts of a run as one record, with the plants of the last."""
+    return replace(
+        parts[-1],
+        start=parts[0].start,
+        on_seconds=sum(part.on_seconds or 0 for part in parts),
+    )

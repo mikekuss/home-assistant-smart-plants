@@ -18,6 +18,7 @@ from custom_components.smart_plants.diagnostics import (
 from custom_components.smart_plants.manager import SmartPlantsManager
 from custom_components.smart_plants.models import PlantPlacement, SensorSource
 from custom_components.smart_plants.overview import plant_overview
+from custom_components.smart_plants.rain_reader import RainStep
 from custom_components.smart_plants.run_reader import RunReader, past_runs
 from custom_components.smart_plants.sensor import _LastWateredSensor
 from custom_components.smart_plants.water import (
@@ -28,6 +29,8 @@ from custom_components.smart_plants.water import (
     WaterSource,
 )
 from custom_components.smart_plants.water_effect import explain
+from custom_components.smart_plants.water_log import WaterLog
+from custom_components.smart_plants.water_store import StoredWaterLog
 from custom_components.smart_plants.water_tracker import UnsuitableSensorError
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
@@ -621,6 +624,164 @@ async def test_a_run_over_midnight_is_on_both_days(
     home = await balcony()
     await home.run(30)
     assert [run[:2] for run in home.runs()] == [("11", 20), ("10", 10)]
+    last = home.manager.water.last_irrigation(home.plant_id)
+    assert last is not None
+    # It is one run, and it watered the plant from its start on.
+    began = datetime(2026, 6, 10, 21, 50, tzinfo=UTC)
+    assert abs(last.at - began) < MINUTE / 2
+    view = home.manager.water.irrigation_view(home.source_id)
+    assert view["last_run"] == {"start": "2026-06-10T21:50:00Z", "minutes": 30}
+
+
+@pytest.mark.parametrize("restart", [None, "evening", "midnight", "morning"])
+async def test_a_valve_stuck_open_over_midnight(
+    balcony: Make, freezer: FrozenDateTimeFactory, restart: str | None
+) -> None:
+    """The part from before midnight is as unlikely as the one after it."""
+    freezer.move_to(datetime(2026, 6, 10, 16, 0, tzinfo=UTC))
+    home = await balcony()
+    await home.valve("open")
+    for hour in range(14):
+        if restart == "midnight" and hour == 5:
+            # Home Assistant is off from 23:01 to 0:01.
+            assert await home.hass.config_entries.async_unload(home.entry.entry_id)
+            home.freezer.tick(HOUR)
+            assert await home.hass.config_entries.async_setup(home.entry.entry_id)
+            await home.hass.async_block_till_done()
+            continue
+        if (restart, hour) in (("evening", 3), ("morning", 8)):
+            await home.reload()
+        await home.wait(HOUR)
+    water = home.manager.water
+    assert [run[:2] for run in home.runs()] == [("11", 481), ("10", 359)]
+    assert all(
+        run["long_run"] for day in home.history()["irrigation"] for run in day["runs"]
+    )
+    assert water.last_irrigation(home.plant_id) is None
+    # A restart keeps that.
+    await home.reload()
+    assert home.manager.water.last_irrigation(home.plant_id) is None
+    # The soil sensor was silent since the evening, so the rise may be from then.
+    await home.soil(48)
+    await home.wait(15 * MINUTE)
+    assert home.questions() == ["long_run"]
+    assert home.waterings() == 0
+    await home.valve("closed")
+    await home.soil(5)
+    assert home.alert() == "dry"
+
+
+async def test_a_run_belongs_to_the_day_it_began(
+    balcony: Make, freezer: FrozenDateTimeFactory
+) -> None:
+    freezer.move_to(datetime(2026, 6, 10, 21, 49, tzinfo=UTC))
+    home = await balcony()
+    await home.run(30)
+    await home.wait(6 * HOUR)
+    # The first run of the next day is this one, not the end of the last.
+    await home.run()
+    await home.soil(5)
+    assert home.alert() == "ok"
+    await home.wait(118 * MINUTE)
+    assert home.alert() == "ok"
+    await home.wait(2 * MINUTE)
+    assert home.alert() == "dry"
+
+
+async def test_needs_water_waits_for_the_end_after_midnight(
+    balcony: Make, freezer: FrozenDateTimeFactory
+) -> None:
+    freezer.move_to(datetime(2026, 6, 10, 21, 49, tzinfo=UTC))
+    home = await balcony()
+    await home.run(30)
+    await home.soil(5)
+    assert home.alert() == "ok"
+    await home.wait(118 * MINUTE)
+    assert home.alert() == "ok"
+    await home.wait(2 * MINUTE)
+    assert home.alert() == "dry"
+
+
+@pytest.mark.parametrize("wait", [5, 20])
+async def test_an_entry_for_a_run_over_midnight(
+    balcony: Make, freezer: FrozenDateTimeFactory, wait: int
+) -> None:
+    """One entry of an own automation stands on one of the two days only."""
+    freezer.move_to(datetime(2026, 6, 10, 21, 49, tzinfo=UTC))
+    home = await balcony()
+    await home.run(15)
+    await home.wait(wait * MINUTE)
+    await home.log_watering()
+    history = home.history()
+    (event,) = home.manager.get_plant(home.plant_id).care_events
+    assert history["logged_event_ids"] == [event.id]
+    assert [day["runs"][0]["logged"] for day in history["irrigation"]] == [True, False]
+    # The entry is the same water and doesn't keep the soil from being compared.
+    await home.soil(48)
+    assert home.runs()[0] == ("11", 5, 30, 48, True)
+    assert home.waterings() == 1
+
+
+async def test_soil_that_got_wet_before_midnight(
+    balcony: Make, freezer: FrozenDateTimeFactory
+) -> None:
+    """The day after doesn't show the same rise a second time."""
+    freezer.move_to(datetime(2026, 6, 10, 21, 29, tzinfo=UTC))
+    home = await balcony()
+    await home.valve("open")
+    await home.soil(48, 20 * MINUTE)
+    await home.valve("closed", 25 * MINUTE)
+    await home.soil(49, 5 * MINUTE)
+    assert home.runs() == [("11", 15, 48, 49, False), ("10", 30, 30, 48, True)]
+
+
+def test_past_rain_does_not_hide_a_run() -> None:
+    log = WaterLog(StoredWaterLog(records=[RUN]))
+    rain = WaterSource("rain", "rain", "counter", SensorSource(RAIN), NOW)
+    before = NOW - timedelta(days=6)
+    log.add_past_rain(
+        rain, [RainStep(before, before + HOUR, 5)], {"p": NOW - timedelta(days=30)}
+    )
+    assert len(log.records) == 2
+    assert log.recent("p", NOW - HOUR) == [RUN]
+
+
+async def test_a_valve_that_is_open_when_it_is_added(balcony: Make) -> None:
+    home = await balcony(state="open")
+    assert home.runs() == []
+    await home.wait(12 * SECOND)
+    (run,) = home.history()["irrigation"][0]["runs"]
+    assert run["running"]
+
+
+async def test_other_changes_do_not_delay_a_run(
+    hass: HomeAssistant, balcony: Make
+) -> None:
+    home = await balcony()
+    hass.states.async_set(RAIN, "0", COUNTER)
+    await home.valve("open")
+    await home.wait(4 * SECOND)
+    await home.manager.water.async_set_rain_source(RAIN)
+    await home.wait(8 * SECOND)
+    assert len(home.runs()) == 1
+
+
+async def test_a_restart_right_after_the_valve_opened(balcony: Make) -> None:
+    home = await balcony()
+    await home.valve("open")
+    await home.wait(4 * SECOND)
+    await home.reload()
+    assert home.runs() == []
+    await home.wait(12 * SECOND)
+    assert len(home.runs()) == 1
+
+
+async def test_removing_a_valve_that_just_opened(balcony: Make) -> None:
+    home = await balcony()
+    await home.valve("open")
+    await home.manager.water.async_remove_source(home.source_id)
+    await home.wait(12 * SECOND)
+    assert home.runs() == []
 
 
 # --- Last watered and the user's own entries -------------------------------
@@ -1042,6 +1203,19 @@ async def test_the_timeline_of_all_plants(balcony: Make) -> None:
     page = _page(water=["irrigation"], kinds=(), plant_id=basil.id)
     assert page["events"] == []
     assert page["water"][0]["plant_ids"] == [basil.id]
+    assert not page["water"][0]["long_run"]
+
+
+async def test_a_stuck_valve_in_the_timeline_of_all_plants(balcony: Make) -> None:
+    home = await balcony()
+    await home.valve("open")
+    for _ in range(20):
+        await home.wait(HOUR)
+    days = home.manager.care_timeline(water=["irrigation"])["water"]
+    assert sorted((day["date"], day["long_run"]) for day in days) == [
+        ("2026-06-10", True),
+        ("2026-06-11", True),
+    ]
 
 
 def test_source_keeps_its_plants() -> None:

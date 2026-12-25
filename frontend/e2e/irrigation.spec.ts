@@ -84,6 +84,24 @@ test("the timeline shows rain and irrigation only when they are switched on", as
   await timeline.getByRole("checkbox", { name: "Irrigation", exact: true }).click();
   await expect(rows("irrigation")).toHaveCount(3);
   await expect(rows("irrigation").first()).toContainText("Irrigation 2×, 40 min");
+  await expect(timeline.getByText("On for unusually long")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await audit(page, info, "irrigation-timeline");
+});
+
+test("a source that is stuck stands out in the timeline", async ({ page }, info) => {
+  await page.goto("/frontend/e2e/harness.html?seed&irrigation");
+  await page.evaluate(() => {
+    const state = (window as unknown as { __smartPlantsHarness: { waterHistory: Record<string, { irrigation: Array<{ name: string; runs: Array<Record<string, unknown>> }> }> } }).__smartPlantsHarness;
+    const day = Object.values(state.waterHistory).flatMap(item => item.irrigation)[0]!;
+    day.name = "Kitchen pump"; day.runs = [{ ...day.runs[0], minutes: 1440, long_run: true }];
+  });
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Care timeline" }).click();
+  const timeline = page.locator("smart-plants-panel smart-plants-timeline");
+  await timeline.locator("button.fbtn").click();
+  await timeline.getByRole("checkbox", { name: "Irrigation", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(timeline.locator("[data-kind=irrigation]").first()).toContainText(/Irrigation, 24 hr\s*Kitchen pump · On for unusually long · /);
+  await noOverflow(page); await audit(page, info, "irrigation-timeline-long");
 });

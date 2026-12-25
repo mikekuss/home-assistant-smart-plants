@@ -17,7 +17,7 @@ from homeassistant.util import dt as dt_util
 
 from .care import utc_timestamp
 from .rain_reader import add_amounts, local_day
-from .water import REASON_WAITING, PlantWater, WaterRecord
+from .water import REASON_WAITING, PlantWater, WaterRecord, joined, whole_runs
 from .water_effect import logs_run
 from .water_rules import RAIN_MIN_MM, RAIN_RISE_POINTS
 
@@ -206,21 +206,27 @@ def last_irrigation(
 
     A source that is on all day is hardly watering all day, so it doesn't count.
     An entry the user's own automation logged for the run is the same water; its
-    time counts when it is later.
+    time counts when it is later. A run over midnight counts from its start.
     """
     events = tuple(care_events)
     event_ids = {event.id for event in events}
     found: IrrigationTime | None = None
-    for record in records:
-        water = record.plants.get(plant_id)
-        if water is None or water.hidden or record.long_run:
+    seen = [
+        record
+        for record in records
+        if (water := record.plants.get(plant_id)) is not None and not water.hidden
+    ]
+    runs = whole_runs(seen)
+    for record in seen:
+        if record.long_run:
             continue
         if _kind(record, plant_id, event_ids) != "irrigation":
             continue
-        at = record.end if record.kind == "unclear" else record.start
+        run = record if record.kind == "unclear" else joined(runs[record.id])
+        at = run.end if run.kind == "unclear" else run.start
         if found is None or at > found.at:
             found = IrrigationTime(at, _name(record, names))
-            latest = record
+            latest = run
     if found is None:
         return None
     times = [
@@ -245,6 +251,8 @@ class WaterDay:
     estimated: bool = False
     name: str | None = None
     runs: int = 0
+    # A run of that day was on for unusually long.
+    long_run: bool = False
     seconds: float | None = None
     plant_ids: list[str] = field(default_factory=list)
 
@@ -258,6 +266,7 @@ class WaterDay:
             "estimated": self.estimated,
             "name": self.name,
             "runs": self.runs,
+            "long_run": self.long_run,
             "minutes": None
             if self.seconds is None
             else max(1, round(self.seconds / 60)),
@@ -294,6 +303,7 @@ def water_days(
             entry = days.setdefault(key, WaterDay(key, kind, day, at))
             entry.at = max(entry.at, at)
             entry.name = _name(record, names)
+            entry.long_run |= record.long_run
             if plant_id not in entry.plant_ids:
                 entry.plant_ids.append(plant_id)
             if plant_id == entry.plant_ids[0]:

@@ -15,6 +15,7 @@ from .water import (
     WaterRecord,
     WaterSource,
     new_id,
+    whole_runs,
 )
 from .water_rules import (
     GAP_MIN,
@@ -138,6 +139,7 @@ class WaterLog:
                     for plant_id, water in latest.plants.items()
                 },
             )
+            self._mark_long(latest.id)
             return latest.id
         if latest is not None and latest.running:
             self._records[latest.id] = replace(latest, running=False)
@@ -161,7 +163,27 @@ class WaterLog:
         )
         self._records[record.id] = record
         self._latest[source.id] = record.id
+        self._mark_long(record.id)
         return record.id
+
+    def _mark_long(self, record_id: str) -> None:
+        """Once a run is too long, so are its parts from before midnight."""
+        record = self._records[record_id]
+        if not record.long_run:
+            return
+        same = [
+            item
+            for item in self._records.values()
+            if item.source_id == record.source_id
+        ]
+        for part in whole_runs(same)[record_id]:
+            if not part.long_run:
+                self._records[part.id] = replace(part, long_run=True)
+
+    def goes_on(self, source_id: str, moment: datetime) -> bool:
+        """Return whether water from a source ran right up to ``moment``."""
+        latest = self._records.get(self._latest.get(source_id, ""))
+        return latest is not None and moment <= latest.end
 
     @staticmethod
     def _continues(
@@ -277,3 +299,8 @@ class WaterLog:
                     if since <= step.start
                 },
             )
+        # Runs of an irrigation may be newer, and ``recent`` stops at an old record.
+        self._records = {
+            record.id: record
+            for record in sorted(self._records.values(), key=lambda item: item.start)
+        }
