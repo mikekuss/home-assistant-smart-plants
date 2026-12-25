@@ -274,7 +274,7 @@ describe("irrigation on the page", () => {
 });
 
 describe("irrigation in a plant's care history", () => {
-  const run = (at: string, part: Partial<IrrigationRun> = {}): IrrigationRun => ({ id: `run-${at}`, start: at, end: at, minutes: 20, running: false, open_end: false, long_run: false, moisture_before: null, moisture_after: null, raised: false, still_dry: false, logged: false, ...part });
+  const run = (at: string, part: Partial<IrrigationRun> = {}): IrrigationRun => ({ id: `run-${at}`, start: at, end: at, minutes: 20, running: false, open_end: false, long_run: false, moisture_before: null, moisture_after: null, raised: false, still_dry: false, logged: false, notes: [], ...part });
   const water = past({ causes: ["irrigation"], irrigation: [
     { date: "2026-06-12", source_id: DRIP.id, name: "Drip line", runs: [run("2026-06-12T06:00:00Z", { moisture_before: 22, moisture_after: 48, raised: true, logged: true })] },
     { date: "2026-06-11", source_id: DRIP.id, name: "Drip line", runs: [run("2026-06-11T18:00:00Z", { moisture_before: 18, moisture_after: 18 }), run("2026-06-11T06:00:00Z")] },
@@ -288,6 +288,22 @@ describe("irrigation in a plant's care history", () => {
       "Irrigation, 20 minJun 12, 2026, 6:00 AM · Drip line · Soil 22 → 48% · Also logged by an automation", "Irrigation 2×, 40 minJun 11, 2026 · Drip line · Soil 18% afterwards", "WateringJun 5, 2026, 8:00 AM (UTC+00:00)"]);
     rows()[1]!.querySelector("button")!.click(); await settle(el); expect(rows()).toHaveLength(5);
     await click(el, "Irrigation"); expect(text(root().querySelector(".care-status p"))).toBe("Last 30 days: Irrigation 3×, 60 min");
+  });
+  it("shows what someone wrote on an entry that has no line of its own", async () => {
+    const logged = { ...watering, id: "e6e6553a-f34c-4d88-864c-000000000002", provenance: "automation", occurred_at: "2026-06-10T06:10:00+00:00", local_date: "2026-06-10", created_at: "2026-06-10T06:10:00+00:00", updated_at: "2026-06-10T08:00:00+00:00", payload: { note: "With fertilizer" } } as unknown as CareEvent;
+    const day = (date: string, runs: IrrigationRun[]) => ({ date, source_id: DRIP.id, name: "Drip line", runs });
+    const history = past({ causes: ["irrigation"], logged_event_ids: [logged.id], irrigation: [
+      day("2026-06-10", [run("2026-06-10T18:00:00Z"), run("2026-06-10T06:00:00Z", { logged: true, notes: ["With fertilizer"] })]), day("2026-06-09", [run("2026-06-09T06:00:00Z")]), day("2026-06-08", [run("2026-06-08T06:00:00Z")]),
+    ] });
+    const { el, root } = await mount({ sources: [DRIP], history, events: [logged] });
+    await click(el, "Tomato"); await settle(el); await click(el, "Care"); await settle(el);
+    const rows = () => [...root().querySelectorAll(".care-history li")];
+    // Neither the line of its day nor the one of several days hides it.
+    expect(rows().map(row => text(row.querySelector(".li-main")))).toEqual([
+      "Irrigation 2×, 40 minJun 10, 2026 · Drip line · Note: With fertilizer", expect.stringMatching(/^Irrigation 2×Jun 8\s–\s9, 2026$/)]);
+    rows()[0]!.querySelector("button")!.click(); await settle(el);
+    expect(text(rows()[2]!.querySelector(".li-main"))).toBe("Irrigation, 20 minJun 10, 2026, 6:00 AM · Drip line · Also logged by an automation · Note: With fertilizer");
+    expect(text(rows()[2]!.querySelector(".prose"))).toBe("Note: With fertilizer");
   });
   it("corrects a run that wet the soil and hides any run", async () => {
     const { el, h, rows } = await open();

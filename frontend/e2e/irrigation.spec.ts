@@ -25,6 +25,12 @@ test("an irrigation is added with a check of what the switch did", async ({ page
   // The two cards start their rows on the same line.
   const left = async (selector: string) => (await waterPage(page).locator(selector).first().boundingBox())!.x;
   expect(await left("#irrigation-heading")).toBe(await left("#rain-heading"));
+  // "Add" ends where the arrows of the rows end, with its text and not with its padding.
+  const ends = await irrigation(page).evaluate(host => {
+    const range = document.createRange(); range.selectNodeContents(host.shadowRoot!.querySelector(".card-h .add")!);
+    return [range.getBoundingClientRect().right, host.shadowRoot!.querySelector(".source .end")!.getBoundingClientRect().right];
+  });
+  expect(ends[0]).toBeCloseTo(ends[1]!, 0);
   // So do the texts of the empty card and of a row.
   expect(await left(".water-empty p")).toBe(await left("smart-plants-irrigation .li-main"));
 
@@ -67,7 +73,9 @@ test("runs show in the care history, with the runs of a day on one line", async 
   await page.getByRole("tab", { name: "Care", exact: true }).click();
   const day = history(page).getByRole("button", { name: /Irrigation 2×, 40 min.*Soil 19\s?% afterwards/ });
   await day.click(); await expect(day).toHaveAttribute("aria-expanded", "true");
-  await expect(history(page).getByRole("button", { name: /Options for irrigation on/ })).toHaveCount(2);
+  // The two of that day, and the one with a note, which keeps the day before it apart.
+  await expect(history(page).getByRole("button", { name: /Options for irrigation on/ })).toHaveCount(4);
+  await expect(history(page).getByRole("listitem").filter({ hasText: "Also logged by an automation" })).toContainText("Note: With fertilizer");
   await noOverflow(page); await audit(page, info, "irrigation-history");
   await history(page).getByRole("button", { name: "Irrigation", exact: true }).first().click();
   await expect(history(page)).toContainText("Last 30 days: Irrigation 4×, 80 min");

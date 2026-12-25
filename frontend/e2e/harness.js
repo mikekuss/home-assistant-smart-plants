@@ -378,12 +378,12 @@ state.seedIrrigation = () => {
   const line = (id, name, entity_id, irrigation, plant_ids) => ({ id: id.repeat(32), kind: "irrigation", name, reading: "running", entity_id, plant_mode: "only", plant_ids, has_data: true, no_data_since: null, missing: false, last_rain: null, irrigation });
   state.waterSources.push(line("b", "Drip line", "switch.mock_drip", { on_since: null, long_run: false, last_run: { start: stamp(1, "06"), minutes: 20 } }, [p.id]),
     line("c", "Kitchen pump", "switch.mock_pump", { on_since: daysAgo(3), long_run: true, last_run: null }, []));
-  const run = (n, hour, part) => ({ id: `run-${n}-${hour}`, start: stamp(n, hour), end: `${daysAgo(n).slice(0, 10)}T${hour}:20:00Z`, minutes: 20, running: false, open_end: false, long_run: false, moisture_before: null, moisture_after: null, raised: false, still_dry: false, logged: false, ...part });
+  const run = (n, hour, part) => ({ id: `run-${n}-${hour}`, start: stamp(n, hour), end: `${daysAgo(n).slice(0, 10)}T${hour}:20:00Z`, minutes: 20, running: false, open_end: false, long_run: false, moisture_before: null, moisture_after: null, raised: false, still_dry: false, logged: false, notes: [], ...part });
   const day = (n, ...runs) => ({ date: daysAgo(n).slice(0, 10), source_id: "b".repeat(32), name: "Drip line", runs });
   const old = state.waterHistory[p.id] ?? { rain: [], unclear: [] };
   p.care_events.push(careEvent(uuid(971), "watering", daysAgo(12), { note: null }));
   state.waterHistory[p.id] = { ...old, causes: [...old.rain.length ? ["rain"] : [], "irrigation"], logged_event_ids: [],
-    irrigation: [day(1, run(1, "18", { moisture_before: 20, moisture_after: 19, still_dry: true }), run(1, "06", {})), day(2, run(2, "06", { moisture_before: 22, moisture_after: 48, raised: true, logged: true })), day(3, run(3, "06", {}))],
+    irrigation: [day(1, run(1, "18", { moisture_before: 20, moisture_after: 19, still_dry: true }), run(1, "06", {})), day(2, run(2, "06", { moisture_before: 22, moisture_after: 48, raised: true, logged: true, notes: ["With fertilizer"] })), day(3, run(3, "06", {}))],
     unclear: [{ id: "rise-i", at: daysAgo(6), date: daysAgo(6).slice(0, 10), reason: "after_irrigation", moisture_before: 28, moisture_after: 47 }] };
 };
 if (params.has("irrigation")) state.seedIrrigation();

@@ -47,6 +47,9 @@ function dayRow(options: WaterRowOptions, day: RainDay, id: string | null): Temp
 
 const timeText = (options: Pick<WaterRowOptions, "l" | "timeZone">, at: string): string => options.l.recordedTime(`T${localTime(Date.parse(at), options.timeZone)}`);
 
+// "Note: With fertilizer", as on the care entries around it.
+const noteText = (l: Localizer, note: string): string => `${l.t("care_field.note")}: ${note}`;
+
 function runRow(options: WaterRowOptions, day: IrrigationDay, run: IrrigationRun, id: string | null): TemplateResult {
   const { l, busy } = options;
   const when = `${dayText(l, day.date)}, ${timeText(options, run.start)}`;
@@ -57,7 +60,7 @@ function runRow(options: WaterRowOptions, day: IrrigationDay, run: IrrigationRun
   ];
   return html`<li class=${id ? "li" : "li water-part"} data-item=${id ?? nothing} tabindex=${id ? "-1" : nothing}>
     <span class=${run.long_run ? "ic tone-water" : "ic tonal"} aria-hidden="true"><ha-icon icon="mdi:sprinkler-variant"></ha-icon></span>
-    <span class="li-main"><span class="li-title">${irrigationTitle(l, 1, run.minutes ?? 0)}</span><span class="li-sub"><time datetime=${run.start}>${when}</time>${parts.map(part => ` · ${part}`)}</span></span>
+    <span class="li-main"><span class="li-title">${irrigationTitle(l, 1, run.minutes ?? 0)}</span><span class="li-sub"><time datetime=${run.start}>${when}</time>${parts.map(part => ` · ${part}`)}${run.notes.map(note => html` · <span class="prose">${noteText(l, note)}</span>`)}</span></span>
     <ha-dropdown @wa-select=${(e: CustomEvent<{ item: { value: string } }>) => {
       if (e.detail.item.value === "watering") options.onAnswer(run.id, "watering");
       else if (e.detail.item.value === "hide") options.onHide([run.id], "irrigation");
@@ -83,7 +86,7 @@ function irrigationRow(options: WaterRowOptions, id: string, day: IrrigationDay,
   if (day.runs.length === 1) return runRow(options, day, day.runs[0]!, part ? null : id);
   // The soil after several runs is that after the last one.
   const soil = runSoilText(l, day.runs[0]!);
-  const sub = [dayText(l, day.date), ...day.name ? [day.name] : [], ...day.runs.some(run => run.long_run) ? [l.t("irrigation.long")] : [], ...soil ? [soil] : []].join(" · ");
+  const sub = [dayText(l, day.date), ...day.name ? [day.name] : [], ...day.runs.some(run => run.long_run) ? [l.t("irrigation.long")] : [], ...soil ? [soil] : [], ...day.runs.flatMap(run => run.notes).map(note => noteText(l, note))].join(" · ");
   return foldRow(options, id, { icon: "mdi:sprinkler-variant", title: irrigationSum(l, [day]), sub, part }, () => day.runs.map(run => runRow(options, day, run, null)));
 }
 

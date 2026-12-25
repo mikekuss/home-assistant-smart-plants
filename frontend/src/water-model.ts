@@ -63,8 +63,10 @@ export interface IrrigationRun {
   raised: boolean;
   // The plant needed water and the run didn't change that.
   still_dry: boolean;
-  // The user's own automation logged a watering for it.
+  // An automation logged a watering for it. That entry has no line of its own,
+  // so what someone wrote on it is shown with the run.
   logged: boolean;
+  notes: string[];
 }
 // The runs of one irrigation on one day, newest first.
 export interface IrrigationDay { date: string; source_id: string | null; name: string | null; runs: IrrigationRun[] }
@@ -155,12 +157,12 @@ export function irrigationItems(days: readonly IrrigationDay[], today: string): 
   return days.flatMap(day => day.date === today ? day.runs.map(run => ({ type: "irrigation" as const, id: `run-${run.id}`, day: { ...day, runs: [run] } }))
     : [{ type: "irrigation" as const, id: `irrigation-${day.source_id ?? "other"}-${day.date}`, day }]);
 }
-// A run that needs a look never disappears in a summary.
-const needsLook = (day: IrrigationDay): boolean => day.runs.some(run => run.running || run.long_run || run.still_dry);
+// A run that needs a look, or that someone wrote about, never disappears in a summary.
+const needsLook = (day: IrrigationDay): boolean => day.runs.some(run => run.running || run.long_run || run.still_dry || run.notes.length);
 
 // Care entries, rain and irrigation, newest first. Within a day the entries
 // with a time come first, the day's rain last. Only today's water always
-// stands alone. An entry the user's own automation logged for a run is on the
+// stands alone. An entry an automation logged for a run is on the
 // line of that run.
 export function historyItems(events: readonly CareEvent[], water: WaterHistory | null, today: string, timeZone: string | undefined): HistoryItem[] {
   if (!water || (!water.rain.length && !water.irrigation.length && !water.unclear.length)) return events.map(event => ({ type: "care", id: event.id, event }));
@@ -305,7 +307,7 @@ export function validRainCheck(v: unknown): v is RainCheck {
 }
 const validRise = (v: unknown): v is UnclearRise => record(v) && typeof v.id === "string" && time(v.at) && day(v.date) && numberOrNull(v.moisture_before) && numberOrNull(v.moisture_after);
 const validRun = (v: unknown): v is IrrigationRun => record(v) && typeof v.id === "string" && time(v.start) && time(v.end) && numberOrNull(v.minutes) && numberOrNull(v.moisture_before) && numberOrNull(v.moisture_after) &&
-  [v.running, v.open_end, v.long_run, v.raised, v.still_dry, v.logged].every(flag => typeof flag === "boolean");
+  [v.running, v.open_end, v.long_run, v.raised, v.still_dry, v.logged].every(flag => typeof flag === "boolean") && strings(v.notes);
 export function validWaterHistory(v: unknown): v is WaterHistory {
   return record(v) && Array.isArray(v.rain) && v.rain.every(item => record(item) && day(item.date) && numberOrNull(item.amount_mm) && numberOrNull(item.moisture_before) &&
       numberOrNull(item.moisture_after) && strings(item.record_ids)) &&

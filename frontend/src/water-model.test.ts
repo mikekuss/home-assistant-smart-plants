@@ -104,7 +104,7 @@ describe("replies", () => {
   });
 });
 
-const run = (at: string, part: Partial<IrrigationRun> = {}): IrrigationRun => ({ id: `run-${at}`, start: at, end: at, minutes: 20, running: false, open_end: false, long_run: false, moisture_before: null, moisture_after: null, raised: false, still_dry: false, logged: false, ...part });
+const run = (at: string, part: Partial<IrrigationRun> = {}): IrrigationRun => ({ id: `run-${at}`, start: at, end: at, minutes: 20, running: false, open_end: false, long_run: false, moisture_before: null, moisture_after: null, raised: false, still_dry: false, logged: false, notes: [], ...part });
 const runs = (date: string, part: Partial<IrrigationDay> = {}): IrrigationDay => ({ date, source_id: "s1", name: "Drip line", runs: [run(`${date}T04:00:00Z`)], ...part });
 const kinds = (items: ReturnType<typeof historyItems>) => items.map(item => item.type === "days" ? `days:${item.days.length}+${item.irrigation.length}` : `${item.type}:${item.id}`);
 
