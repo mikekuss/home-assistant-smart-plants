@@ -71,8 +71,8 @@ These binary sensors have the *problem* device class. On means there is a proble
 
 | Entity | Created | Attributes |
 | --- | --- | --- |
-| Needs water | Always | `last_watered` |
-| Too wet | Always | |
+| Needs water | Always | `last_watered`, `resting_until` |
+| Too wet | Always | `resting_until` |
 | Sensor stale | Always | `sources`, `input_problems`, `stress_problems`, `water_presence`, `photo_id` |
 | Temperature stress | First temperature sensor | `reason`, `confidence`, `cold_threshold_celsius`, `cold_clear_celsius`, `hot_threshold_celsius`, `hot_clear_celsius` |
 | Humidity stress | First humidity sensor | `reason`, `confidence`, `dry_threshold_percent`, `dry_clear_percent`, `damp_threshold_percent`, `damp_clear_percent` |
@@ -90,6 +90,8 @@ device or area, so pick the entity itself there. Every binary sensor of a plant,
 task ones, also has `snoozed` and `snoozed_until` (see [Snoozed plants](#snoozed-plants)).
 
 - `last_watered`: the last logged watering as an ISO timestamp, or `null`.
+- `resting_until`: until when the sensor stays off because the soil just got wet. Only there
+  while that lasts, and not recorded in history.
 - `sources`: how many soil moisture sensors the plant has. It tells a plant without a moisture
   sensor from one whose sensor stopped.
 - `input_problems`: the other sensors that make the plant show *No recent data*, by reading,

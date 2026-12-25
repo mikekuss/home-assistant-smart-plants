@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+from custom_components.smart_plants.const import DOMAIN
 from custom_components.smart_plants.manager import SmartPlantsManager
 from custom_components.smart_plants.models import PlantPlacement, PlantRecord
 from custom_components.smart_plants.overview import plant_overview
@@ -20,6 +21,7 @@ from custom_components.smart_plants.water_effect import explain
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
@@ -632,13 +634,25 @@ async def test_overview_says_when_the_alerts_return(plant: Plant) -> None:
         ]
         return rest
 
+    def _sensor(role: str) -> str | None:
+        entity_id = er.async_get(garden.hass).async_get_entity_id(
+            "binary_sensor", DOMAIN, f"{DOMAIN}:{garden.plant_id}:{role}"
+        )
+        state = garden.hass.states.get(entity_id or "")
+        assert state is not None
+        until: str | None = state.attributes.get("resting_until", "absent")
+        return until
+
     assert _rest() == {"needs_water_until": None, "too_wet_until": None}
+    assert (_sensor("needs_water"), _sensor("too_wet")) == ("absent", "absent")
     await garden.rain(9)
     await garden.soil(85)
     assert _rest() == {
         "needs_water_until": None,
         "too_wet_until": "2026-06-11T08:02:00+00:00",
     }
+    assert _sensor("needs_water") == "absent"
+    assert _sensor("too_wet") == "2026-06-11T08:02:00+00:00"
     await garden.manager.async_add_care_event(
         garden.plant_id,
         expected_revision=None,
@@ -650,6 +664,8 @@ async def test_overview_says_when_the_alerts_return(plant: Plant) -> None:
         "needs_water_until": "2026-06-11T10:00:00+02:00",
         "too_wet_until": "2026-06-11T08:02:00+00:00",
     }
+    assert _sensor("needs_water") == "2026-06-11T10:00:00+02:00"
+    assert _sensor("too_wet") == "2026-06-11T08:02:00+00:00"
 
 
 # --- Days ----------------------------------------------------------------------
@@ -873,3 +889,16 @@ async def test_a_plant_sensor_is_no_rain_sensor(
     with pytest.raises(UnsuitableSensorError) as error:
         await garden.manager.water.async_check_rain_sensor(tray)
     assert error.value.reason == "plant_sensor"
+
+
+@pytest.mark.parametrize(("after", "offered"), [(34, False), (35, True)])
+async def test_only_a_clear_rise_can_be_corrected(
+    plant: Plant, after: float, *, offered: bool
+) -> None:
+    # A wobble of a few points during the rain isn't worth a question.
+    garden = await plant()
+    await garden.rain(4)
+    await garden.soil(after, 20 * MINUTE)
+    [day] = garden.manager.water.history(garden.plant_id)["rain"]
+    assert (day["moisture_before"], day["moisture_after"]) == (30, after)
+    assert (day["rise_id"] is not None) is offered

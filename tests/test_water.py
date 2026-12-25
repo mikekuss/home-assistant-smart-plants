@@ -995,10 +995,10 @@ async def test_the_page_shows_the_last_rain_and_outages(
     await _plant(manager, "Aloe")
     source = await manager.water.async_set_rain_source(RAIN)
     records = manager.water.log
-    assert last_rain(records.records, source.id) is None
+    assert last_rain(records.records) is None
     await rain(2)
     await rain(5, 3 * HOUR)
-    assert last_rain(records.records, source.id) == {
+    assert last_rain(records.records) == {
         "date": "2026-06-10",
         "amount_mm": 5,
     }
@@ -1007,6 +1007,13 @@ async def test_the_page_shows_the_last_rain_and_outages(
     since = manager.water.no_data_since(source.id)
     await rain("unknown")
     assert manager.water.no_data_since(source.id) == since == "2026-06-10T13:15:00Z"
+    # The rain so far stays when the sensor is chosen again.
+    known = last_rain(records.records)
+    assert known is not None
+    await manager.water.async_remove_source(source.id)
+    await rain(0)
+    await manager.water.async_set_rain_source(RAIN)
+    assert last_rain(records.records) == known
 
 
 def test_hidden_entries_stay_out_of_one_plants_history() -> None:

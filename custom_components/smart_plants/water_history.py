@@ -9,7 +9,7 @@ from typing import Any
 from .care import utc_timestamp
 from .rain_reader import add_amounts, local_day
 from .water import REASON_WAITING, PlantWater, WaterRecord
-from .water_rules import RAIN_MIN_MM
+from .water_rules import RAIN_MIN_MM, RAIN_RISE_POINTS
 
 
 def current_answer(water: PlantWater, care_event_ids: Collection[str]) -> str | None:
@@ -60,12 +60,14 @@ def plant_water_history(
     return {"rain": rain, "unclear": unclear[::-1]}
 
 
-def last_rain(records: Iterable[WaterRecord], source_id: str) -> dict[str, Any] | None:
-    """Return the last day with rain a sensor saw, or ``None``."""
+def last_rain(records: Iterable[WaterRecord]) -> dict[str, Any] | None:
+    """
+    Return the last day with rain, or ``None``.
+
+    Rain from a sensor used before counts too; it is still in the histories.
+    """
     seen = [
-        record
-        for record in records
-        if record.source_id == source_id and record.amount_mm != 0
+        record for record in records if record.kind == "rain" and record.amount_mm != 0
     ]
     if not seen:
         return None
@@ -101,7 +103,8 @@ def _day(
         # From before the first shower to after the last one that has a value.
         if water.moisture_after is not None:
             after = water.moisture_after
-            if water.moisture_before is None or after > water.moisture_before:
+            low = water.moisture_before
+            if low is None or after - low >= RAIN_RISE_POINTS:
                 rise_id = record.id
         if before is None:
             before = water.moisture_before

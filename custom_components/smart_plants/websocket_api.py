@@ -2521,7 +2521,7 @@ def _water_source_view(water: WaterTracker, source: WaterSource) -> dict[str, An
         "has_data": water.has_data(source.id),
         "no_data_since": water.no_data_since(source.id),
         "missing": water.is_missing(source),
-        "last_rain": last_rain(water.log.records, source.id),
+        "last_rain": last_rain(water.log.records),
     }
 
 
