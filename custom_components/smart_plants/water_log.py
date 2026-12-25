@@ -372,6 +372,8 @@ class WaterLog:
         changed = False
         for plant_id in plant_ids:
             changed |= self.wet_soils.pop(plant_id, None) is not None
+            # The last save can name a plant whose records are all gone since.
+            changed |= plant_id in self._numbers
             for record_id in [*self._of_plant.get(plant_id, ())]:
                 changed = True
                 record = self._records[record_id]

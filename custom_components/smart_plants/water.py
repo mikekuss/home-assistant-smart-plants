@@ -418,7 +418,7 @@ class WaterGap:
 
 @dataclass(frozen=True, slots=True)
 class LastReading:
-    """The last value of a source, so a restart doesn't lose or invent rain."""
+    """The last value of a source, so a restart doesn't lose or invent water."""
 
     value: float
     # When the source was last known to have this value.

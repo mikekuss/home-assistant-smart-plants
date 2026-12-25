@@ -395,7 +395,7 @@ class SmartPlantsManager:
         self._reconciler = reconciler
         # Feeds reading care tasks from their sensors; created on load.
         self._reading_tracker: ReadingTracker | None = None
-        # Reads the rain sensor, if there is one; created on load.
+        # Reads the rain sensor and irrigation, if there are any; created on load.
         self._water: WaterTracker | None = None
         # ThumbHash placeholders of the stored photos, and the background
         # pass that fills in missing ones and drops unused ones after setup.
@@ -674,7 +674,8 @@ class SmartPlantsManager:
                 await self._water.async_handle_event(event)
             except Exception:
                 _LOGGER.exception(
-                    "Smart Plants failed to update rain for %s", event.kind
+                    "Smart Plants failed to update rain and irrigation for %s",
+                    event.kind,
                 )
         token = _ACTIVE_DELIVERY.set(delivery)
         try:
@@ -1061,7 +1062,7 @@ class SmartPlantsManager:
         try:
             await self._water.async_close()
         except Exception:
-            _LOGGER.exception("Smart Plants could not save its rain records")
+            _LOGGER.exception("Smart Plants could not save rain and irrigation")
         self._water = None
 
     async def async_unload(self) -> None:
@@ -1213,7 +1214,7 @@ class SmartPlantsManager:
     def take_back_detected_waterings(
         self, plant_id: str, event_ids: Collection[str]
     ) -> None:
-        """Remove detected waterings that turned out to be rain."""
+        """Remove detected waterings that turned out to be rain or irrigation."""
         if self._closing or self._unavailable:
             return
         task = self._hass.async_create_task(
@@ -1252,7 +1253,8 @@ class SmartPlantsManager:
             await self._dispatch_event(change)
         except Exception as err:  # noqa: BLE001
             _LOGGER.warning(
-                "Could not take back a watering of plant %s that was rain: %s",
+                "Could not take back a watering of plant %s that was rain or "
+                "irrigation: %s",
                 plant_id,
                 err,
             )
@@ -1312,7 +1314,9 @@ class SmartPlantsManager:
             try:
                 await self._water.async_handle_registry_change()
             except Exception:
-                _LOGGER.exception("Smart Plants failed to follow its rain sensor")
+                _LOGGER.exception(
+                    "Smart Plants failed to follow its rain sensor and irrigation"
+                )
         for subscriber in list(self._registry_subscribers):
             try:
                 subscriber()

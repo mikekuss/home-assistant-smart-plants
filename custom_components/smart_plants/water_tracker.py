@@ -241,7 +241,7 @@ class WaterTracker:
         self._run_timers: dict[str, Callable[[], None]] = {}
         # plant id -> its last irrigation, until something about it changes.
         self._last_irrigation: dict[str, IrrigationTime | None] = {}
-        # source id -> the plants it reaches, kept so that rain up to a change
+        # source id -> the plants it reaches, kept so that water up to a change
         # of the plants still goes to the plants from before it.
         self._reached: dict[str, frozenset[str]] = {}
         # source id -> the plants it reached until some time, for changes while
@@ -265,7 +265,8 @@ class WaterTracker:
         """
         Load and start. An error here never keeps the plants from loading.
 
-        Rain is then off until the next start, and both files stay as they are.
+        Rain and irrigation are then off until the next start, and both files
+        stay as they are.
         """
         try:
             await self._async_load()
@@ -717,7 +718,7 @@ class WaterTracker:
             await self.async_forget_plant(event.plant_id)
 
     async def async_forget_plant(self, plant_id: str) -> None:
-        """Remove a plant that is gone for good; a retired one keeps its rain."""
+        """Remove a plant that is gone for good; a retired one keeps its history."""
         snapshot = self._manager.snapshot
         if plant_id in snapshot.plants or plant_id in snapshot.archived_plants:
             return

@@ -1,6 +1,6 @@
-// The backend keeps "Needs water" off for a while after a watering, and "Too
-// wet" after a watering or rain, so a soil moisture reading can lie outside its
-// target without an alert. It sends when each rest ends; these helpers find such
+// The backend keeps "Needs water" off for a while after a watering or irrigation,
+// and "Too wet" after a watering, irrigation or rain, so a soil moisture reading
+// can lie outside its target without an alert. It sends when each rest ends; these helpers find such
 // a reading and word when the check runs again.
 import { localDate } from "./care-plan.js";
 import type { Localizer } from "./localize.js";
@@ -39,7 +39,7 @@ export function wateringRest(l: Localizer, overview: PlantOverview | undefined, 
   return `${day} ${l.recordedTime(`T${localTime(end, timeZone)}`)}`;
 }
 
-// Whether that rest comes from rain, or soil that got wet by itself, and not
+// Whether that rest comes from rain, irrigation, or soil that got wet by itself, and not
 // from a watering.
 export function restsAfterRain(overview: PlantOverview): boolean {
   const end = restEnd(overview); const watering = overview.moisture_rest?.needs_water_until;

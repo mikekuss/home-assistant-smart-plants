@@ -65,7 +65,7 @@ _LOGGER = logging.getLogger(__name__)
 # A little longer than the wait itself, so "Too wet" can't turn on in the
 # moment in which the rise is judged.
 _WAIT_REST: Final = RISE_WAIT + timedelta(minutes=1)
-# The soil's values are kept this long, to know the one from before the rain.
+# The soil's values are kept this long, to know the one from before the water.
 _SAMPLES_KEPT: Final = timedelta(hours=2)
 # No rule looks further back than this from now.
 _RECENT: Final = timedelta(days=2)
@@ -745,10 +745,12 @@ def logs_run(event: Any, record: WaterRecord) -> bool:
     Return whether an action logged this watering for this run.
 
     The user's own automation may do that after the valve closed. An entry with
-    a photo stays on its own, or the photo would be out of sight.
+    a photo stays on its own, or the photo would be out of sight. While a valve
+    is stuck open for hours, an entry can be about anything.
     """
     if (
         record.kind != "irrigation"
+        or record.long_run
         or event.kind != "watering"
         or event.provenance not in ("action", "automation")
         or event.photos

@@ -16481,7 +16481,7 @@ var dg = d`
 		}, r && this._read(r, e && e.reading !== "wet" && e.reading !== "intensity" ? e.reading : "");
 	}
 	_close() {
-		this._request++, yd(this.shadowRoot?.querySelector("dialog")), this._draft = null, this.updateComplete.then(() => this.shadowRoot?.querySelector(".water-page button")?.focus());
+		this._request++, yd(this.shadowRoot?.querySelector("dialog")), this._draft = null, this.updateComplete.then(() => this.shadowRoot?.querySelector(".sp-card button")?.focus());
 	}
 	_edit(e) {
 		this._draft && (this._draft = {
@@ -16616,10 +16616,10 @@ var dg = d`
 	render() {
 		let e = this.l, t = this.loadError ? D`<div class="error load-error" role="alert"><span>${e.t("rainfall.load_failed", { error: this.loadError })}</span>
       <button type="button" class="btn text sm" @click=${(e) => this.dispatchEvent(new CustomEvent("water-retry", { detail: { button: e.currentTarget } }))}>${e.t("history.retry")}</button></div>` : O;
-		if (this.loadError && !this.sources?.length) return t;
+		if (this.loadError && !this.sources?.length) return D`<div class="pd water-page">${t}</div>`;
 		if (!this.sources) return D`<p class="muted" role="status">${e.t("rainfall.loading")}</p>`;
 		let n = this.sources.find((e) => e.kind === "rain") ?? null, r = n ? this._sourceStatus(n) : null;
-		return D`${t}<div class="pd water-page"><section class="sp-card" aria-labelledby="rain-heading"><div class="card-h"><h2 id="rain-heading" tabindex="-1">${e.t("rainfall.title")}</h2></div>
+		return D`<div class="pd water-page">${t}<section class="sp-card" aria-labelledby="rain-heading"><div class="card-h"><h2 id="rain-heading" tabindex="-1">${e.t("rainfall.title")}</h2></div>
       ${n && r ? D`<button type="button" class="li source" aria-haspopup="dialog" @click=${() => this._open(n)}>
           <span class=${r.warn ? "ic tone-water" : "ic tonal"} aria-hidden="true"><ha-icon .icon=${r.warn ? "mdi:alert-circle-outline" : "mdi:weather-rainy"}></ha-icon></span>
           <span class="li-main"><span class="li-title">${this._name(n.entity_id)}</span><span class="li-sub">${r.text}</span></span>

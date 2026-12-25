@@ -1262,6 +1262,17 @@ def test_the_last_run_is_found_without_reading_the_log() -> None:
     )
 
 
+def test_a_plant_without_records_leaves_no_trace_either() -> None:
+    log = WaterLog(StoredWaterLog())
+    log.put(WaterRecord("a" * 32, "unclear", NOW, NOW, plants={"p1": PlantWater()}))
+    assert log.payload()["plant_ids"] == ["p1"]
+    log.remove("a" * 32)
+    # Worth saving: the file still names the plant.
+    assert log.forget_plants({"p1"})
+    assert log.payload()["plant_ids"] == []
+    assert not log.forget_plants({"p1"})
+
+
 def test_deleted_plants_leave_no_trace() -> None:
     log, plant_ids = _year()
     log.payload()

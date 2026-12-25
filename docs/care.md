@@ -264,7 +264,8 @@ chip **Irrigation** lists all runs and sums up the last 30 days.
   doesn't hide a dry plant. A run over midnight belongs to the day it began. **Too wet** waits
   24 hours after a run that wet the soil, as after a watering.
 - **On for 12 hours or more** without a break counts as neither *Last watered* nor a reason to
-  wait, and its lines say *On for unusually long*. The page asks whether this is the switch for
+  wait, and its lines say *On for unusually long*. A watering that an action logs meanwhile
+  keeps its own line. The page asks whether this is the switch for
   the automation.
 - **No data is never "off".** While the entity is unavailable, a run stays open. When it comes back
   within 12 hours and is still on, the run goes on; when it is off, the run ends at the last time

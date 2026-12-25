@@ -33,7 +33,7 @@ STORAGE_MINOR_VERSION = 25
 # sensor-driven changes never bump a plant revision.
 READING_STATE_STORAGE_KEY = f"{DOMAIN}.reading_state"
 READING_STATE_STORAGE_VERSION = 1
-# Sensors that measure rain, and later irrigation; settings the user made.
+# Which entities measure rain or water plants; settings the user made.
 WATER_SOURCES_STORAGE_KEY = f"{DOMAIN}.water_sources"
 WATER_SOURCES_STORAGE_VERSION = 1
 # When water arrived, with the last value of each source. Kept apart from the

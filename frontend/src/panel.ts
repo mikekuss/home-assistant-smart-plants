@@ -306,10 +306,10 @@ export class SmartPlantsPanel extends LitElement {
   @state() private _health: Record<string, HealthEvaluation> = {};
   @state() private _healthError = "";
   @state() private _careHistory: CareHistory | null = null;
-  // Rain and wet soil nobody can explain, for the plant shown.
+  // Rain, irrigation and wet soil nobody can explain, for the plant shown.
   @state() private _waterHistory: WaterHistory | null = null;
   @state() private _waterBusy = false;
-  // Rainy days on one line that are opened.
+  // Lines with several days or runs that are opened.
   @state() private _waterOpen: ReadonlySet<string> = new Set();
   @state() private _historyRole: ReadingRole = (role => isReadingRole(role) ? role : "moisture")(stored(HISTORY_ROLE_KEY));
   @state() private _historyRange: HistoryRange = (range => isHistoryRange(range) ? range : "7d")(stored(HISTORY_RANGE_KEY));
@@ -403,7 +403,7 @@ export class SmartPlantsPanel extends LitElement {
   // The care task the Log care form marks as done, for tasks logged as generic task entries.
   @state() private _careTaskId: string | null = null;
   @state() private _wizardStarted = false;
-  // Where rain is measured; null until it is read.
+  // The rain sensor and the irrigations; null until they are read.
   @state() private _waterSources: WaterSource[] | null = null;
   @state() private _waterError = "";
   @state() private _notificationsOpen = false;
@@ -1154,7 +1154,7 @@ export class SmartPlantsPanel extends LitElement {
     this._show({ kind: "water" });
     this._navigate(`${this._prefix()}/water`);
   }
-  // The rain sensor was saved or removed on the Rain page.
+  // A source was saved or removed, or a question answered, on the Rain and irrigation page.
   private _waterChanged({ message, rise, undo }: WaterChange): void {
     // The page may be closed by the time the user takes an answer back.
     const action = () => { if (this.shadowRoot?.querySelector("smart-plants-water-page")) undo?.(); else if (rise) void this._answerRise(rise.plant_id, rise.id, null); };
@@ -1352,7 +1352,7 @@ export class SmartPlantsPanel extends LitElement {
     if (!this.hass) return;
     const careRequest = ++this._careRequest;
     try {
-      // Without its rain the care history is still there.
+      // Without its rain and irrigation the care history is still there.
       const [history, water] = await Promise.all([api.careHistory(this.hass, plantId), api.waterHistory(this.hass, plantId).catch(() => null)]);
       if (careRequest === this._careRequest && context === this._context && (request === undefined || request === this._request) && this._view.kind === "detail" && this._view.plantId === plantId) {
         this._careHistory = history; this._waterHistory = water; this._careLoadError = "";

@@ -121,7 +121,7 @@ export class SmartPlantsWaterPage extends LitElement {
     this._request++;
     closeModal(this.shadowRoot?.querySelector("dialog"));
     this._draft = null;
-    void this.updateComplete.then(() => this.shadowRoot?.querySelector<HTMLElement>(".water-page button")?.focus());
+    void this.updateComplete.then(() => this.shadowRoot?.querySelector<HTMLElement>(".sp-card button")?.focus());
   }
   private _edit(changes: Partial<Draft>): void { if (this._draft) this._draft = { ...this._draft, ...changes }; }
   private _friendly(e: unknown): string {
@@ -199,11 +199,11 @@ export class SmartPlantsWaterPage extends LitElement {
     // Without an answer nobody knows whether there is a rain sensor.
     const failed = this.loadError ? html`<div class="error load-error" role="alert"><span>${l.t("rainfall.load_failed", { error: this.loadError })}</span>
       <button type="button" class="btn text sm" @click=${(e: Event) => this.dispatchEvent(new CustomEvent("water-retry", { detail: { button: e.currentTarget as HTMLElement } }))}>${l.t("history.retry")}</button></div>` : nothing;
-    if (this.loadError && !this.sources?.length) return failed;
+    if (this.loadError && !this.sources?.length) return html`<div class="pd water-page">${failed}</div>`;
     if (!this.sources) return html`<p class="muted" role="status">${l.t("rainfall.loading")}</p>`;
     const source = this.sources.find(item => item.kind === "rain") ?? null;
     const status = source ? this._sourceStatus(source) : null;
-    return html`${failed}<div class="pd water-page"><section class="sp-card" aria-labelledby="rain-heading"><div class="card-h"><h2 id="rain-heading" tabindex="-1">${l.t("rainfall.title")}</h2></div>
+    return html`<div class="pd water-page">${failed}<section class="sp-card" aria-labelledby="rain-heading"><div class="card-h"><h2 id="rain-heading" tabindex="-1">${l.t("rainfall.title")}</h2></div>
       ${source && status ? html`<button type="button" class="li source" aria-haspopup="dialog" @click=${() => this._open(source)}>
           <span class=${status.warn ? "ic tone-water" : "ic tonal"} aria-hidden="true"><ha-icon .icon=${status.warn ? "mdi:alert-circle-outline" : "mdi:weather-rainy"}></ha-icon></span>
           <span class="li-main"><span class="li-title">${this._name(source.entity_id)}</span><span class="li-sub">${status.text}</span></span>

@@ -78,7 +78,7 @@ export interface PlantOverview {
   snoozed_until: string | null;
   // Null or missing for a plant without winter values.
   winter?: WinterView | null;
-  // Until when the soil moisture alerts stay off after a watering or rain.
+  // Until when the soil moisture alerts stay off after a watering, irrigation or rain.
   moisture_rest?: MoistureRest;
 }
 export interface MoistureRest { needs_water_until: string | null; too_wet_until: string | null }

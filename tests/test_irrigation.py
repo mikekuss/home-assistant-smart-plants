@@ -572,6 +572,30 @@ async def test_a_valve_that_stays_open(balcony: Make) -> None:
     assert home.alert() == "dry"
 
 
+async def test_a_watering_logged_while_a_valve_is_stuck(balcony: Make) -> None:
+    home = await balcony()
+    await home.valve("open")
+    for _ in range(13):
+        await home.wait(HOUR)
+    await home.soil(48)
+    await home.wait(16 * MINUTE)
+    [rise] = home.history()["unclear"]
+    before = home.manager.get_plant(home.plant_id).care_events
+    await home.log_watering()
+    # Nobody logs a stuck valve: the entry keeps its own line.
+    assert home.history()["logged_event_ids"] == []
+    events = home.manager.get_plant(home.plant_id).care_events
+    assert len(events) == len(before) + 1
+
+    water = home.manager.water
+    await water.async_answer(home.plant_id, rise["id"], "watering")
+    assert home.waterings() == 1
+    assert home.questions() == []
+    await water.async_answer(home.plant_id, rise["id"], None)
+    assert home.manager.get_plant(home.plant_id).care_events == events
+    assert home.questions() == ["long_run"]
+
+
 async def test_no_data_is_never_off(balcony: Make) -> None:
     home = await balcony()
     await home.valve("open")

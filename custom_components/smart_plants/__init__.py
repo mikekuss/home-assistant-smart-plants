@@ -365,9 +365,9 @@ async def async_remove_entry(
     await hass.async_add_executor_job(remove_cache_dir, hass)
     if preserve:
         # Preservation is an opt-in reinstall aid: the inventory file,
-        # every referenced image, the photo placeholders, the rain sensor and
-        # the rain records survive so a subsequent re-configuration picks the
-        # plants back up unchanged.
+        # every referenced image, the photo placeholders, the rain sensor, the
+        # irrigations and their records survive so a subsequent re-configuration
+        # picks the plants back up unchanged.
         return
 
     # Default removal deletes the entire image data directory alongside

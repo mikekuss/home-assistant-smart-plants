@@ -342,7 +342,7 @@ class MoisturePlantController:
         self._watering_rest = deadline
         self._water_rest = self._ask_water_watch(now, result)
         if self._water_rest is not None and not self._previous_too_wet:
-            # Rain soaks the soil as well. An alert that is on stays on.
+            # Rain and irrigation soak the soil as well. An alert that is on stays on.
             result = replace(result, too_wet=False)
         self._run_rest = self._ask_run_rest(now)
         if self._run_rest is not None and result.needs_water:
@@ -431,7 +431,7 @@ class MoisturePlantController:
         except Exception:
             _LOGGER.exception("Smart Plants could not compare a rise with the water")
             return False
-        # Someone may water soon after the rain, so the next rise counts too.
+        # Someone may water soon after the rain or a run, so the next rise counts too.
         self._watering_detector.forget_detected()
         return True
 
@@ -445,7 +445,7 @@ class MoisturePlantController:
             return
         if self._on_watering_detected is not None or self._water_watch is not None:
             self._watering_detector.still_reads(now)
-        # The watch wants to know that it was measured again, after the rain.
+        # The watch wants to know that it was measured again, after the water.
         self._ask_water_watch(now, self._evaluation)
 
     @callback

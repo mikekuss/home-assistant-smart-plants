@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-# Rain changes the log every few minutes; batch the writes.
+# Rain and irrigation change the log every few minutes; batch the writes.
 WATER_LOG_SAVE_DELAY: Final = 30
 
 
@@ -180,8 +180,8 @@ class WaterLogStore:
                 "water records",
             ),
             gaps=_parse_all(stored.get("gaps"), WaterGap.from_storage, "water gaps"),
-            # Without its last value a source starts over: it loses the rain
-            # since then, but never makes any up.
+            # Without its last value a source starts over: it loses the
+            # water since then, but never makes any up.
             readings=_parse_values(
                 stored.get("readings"), LastReading.from_storage, "last reading"
             ),
