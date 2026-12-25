@@ -38,7 +38,9 @@ WATER_LOG_SAVE_DELAY: Final = 30
 class _GuardedStore(Store[dict[str, Any]]):
     """A store that never overwrites a file it does not fully understand."""
 
-    def __init__(self, hass: HomeAssistant, version: int, key: str) -> None:
+    def __init__(
+        self, hass: HomeAssistant, version: int, key: str, *, in_thread: bool = False
+    ) -> None:
         super().__init__(
             hass,
             version,
@@ -46,6 +48,7 @@ class _GuardedStore(Store[dict[str, Any]]):
             atomic_writes=True,
             # Let a newer file reach the migration below instead of failing.
             max_readable_version=sys.maxsize,
+            serialize_in_event_loop=not in_thread,
         )
         self.keep_file = False
 
@@ -158,11 +161,17 @@ class StoredWaterLog:
 
 
 class WaterLogStore:
-    """Persist the log in batches; losing its last seconds is harmless."""
+    """
+    Persist the log in batches; losing its last seconds is harmless.
+
+    A log of a year holds thousands of records with many plants each, so it is
+    read and written in threads. Payloads must not change while they run.
+    """
 
     def __init__(self, hass: HomeAssistant) -> None:
+        self._hass = hass
         self._store = _GuardedStore(
-            hass, WATER_LOG_STORAGE_VERSION, WATER_LOG_STORAGE_KEY
+            hass, WATER_LOG_STORAGE_VERSION, WATER_LOG_STORAGE_KEY, in_thread=True
         )
 
     def keep_file(self) -> None:
@@ -171,6 +180,10 @@ class WaterLogStore:
 
     async def async_load(self) -> StoredWaterLog:
         stored = await self._store.async_load_guarded("rain and irrigation records")
+        return await self._hass.async_add_executor_job(self._parse, stored)
+
+    @staticmethod
+    def _parse(stored: Mapping[str, Any]) -> StoredWaterLog:
         plant_ids = stored.get("plant_ids")
         numbered = plant_ids if isinstance(plant_ids, list) else []
         return StoredWaterLog(
@@ -193,8 +206,8 @@ class WaterLogStore:
     def async_schedule_save(self, payload: Callable[[], dict[str, Any]]) -> None:
         self._store.async_delay_save(payload, WATER_LOG_SAVE_DELAY)
 
-    async def async_save_now(self, payload: dict[str, Any]) -> None:
-        await self._store.async_save(payload)
+    async def async_save_now(self, payload: Callable[[], dict[str, Any]]) -> None:
+        await self._store.async_save(await self._hass.async_add_executor_job(payload))
 
 
 async def async_remove_water_storage(hass: HomeAssistant) -> None:

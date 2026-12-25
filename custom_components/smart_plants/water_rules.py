@@ -34,16 +34,16 @@ TICKS_PER_SAVE: Final = 4
 # A rise from this long before the first water until this long after the last is
 # the water's; the same times count for rain and for irrigation. Sensors report
 # late, and water takes a while to reach the roots.
-RAIN_EFFECT_BEFORE: Final = timedelta(minutes=15)
-RAIN_EFFECT_AFTER: Final = timedelta(hours=2)
-# Until this long after the rain nobody can tell, so the user is asked.
-RAIN_UNCLEAR_AFTER: Final = timedelta(hours=6)
+WATER_EFFECT_BEFORE: Final = timedelta(minutes=15)
+WATER_EFFECT_AFTER: Final = timedelta(hours=2)
+# Until this long after the water nobody can tell, so the user is asked.
+WATER_UNCLEAR_AFTER: Final = timedelta(hours=6)
 # Less rain than this, in millimetres, doesn't wet the soil: it explains no
 # rise by itself and gets no line of its own in a plant's history.
 RAIN_MIN_MM: Final = 1.0
 # With enough rain or a run a rise of this many points is the water's; drip
 # lines work slowly. Without a known cause it takes ``DETECTION_RISE_POINTS``.
-RAIN_RISE_POINTS: Final = 5.0
+WATER_RISE_POINTS: Final = 5.0
 # A rise waits this long before it is written down as something else than rain.
 RISE_WAIT: Final = timedelta(minutes=15)
 # "Too wet" stays quiet for this long after a rise from rain, and then again
@@ -66,8 +66,8 @@ RUN_RESUME_MAX: Final = RUN_LONG
 # "Needs water" doesn't turn on from the first run of a day until this long
 # after its end. A clogged dripper that runs daily must not hide a dry pot.
 RUN_REST: Final = timedelta(hours=2)
-# A watering an action logged between the start of a run and this long after
-# its end is the user's own automation logging that run.
+# A watering an automation logged between the start of a run and this long after
+# its end is about that run.
 RUN_LOGGED_AFTER: Final = timedelta(minutes=30)
 # The list of rises nobody could explain goes back this far.
 UNCLEAR_LIST_DAYS: Final = 7
@@ -94,9 +94,9 @@ RAIN_MIN_STEP_TIME: Final = timedelta(minutes=10)
 # An intensity holds until the next report, but no longer than this.
 INTENSITY_HOLD: Final = timedelta(hours=2)
 
-# --- Checking a rain sensor -------------------------------------------------
+# --- Checking a source before it is set up ----------------------------------
 
-RAIN_PREVIEW_DAYS: Final = 7
+WATER_PREVIEW_DAYS: Final = 7
 # This many falls to a value above zero show a sum over the last hour or day,
 # which can't be turned into amounts. One can be a correction.
 ROLLING_MIN_FALLS: Final = 2

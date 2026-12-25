@@ -8,10 +8,11 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest.mock import patch
+from uuid import uuid4
 
 import pytest
-from custom_components.smart_plants.care import parse_timeline_cursor
-from custom_components.smart_plants.const import DOMAIN
+from custom_components.smart_plants.care import CareEvent, parse_timeline_cursor
+from custom_components.smart_plants.const import DOMAIN, WATER_LOG_STORAGE_KEY
 from custom_components.smart_plants.diagnostics import (
     async_get_config_entry_diagnostics,
 )
@@ -28,7 +29,7 @@ from custom_components.smart_plants.water import (
     WaterRecord,
     WaterSource,
 )
-from custom_components.smart_plants.water_effect import explain
+from custom_components.smart_plants.water_effect import explain, logs_run
 from custom_components.smart_plants.water_log import WaterLog
 from custom_components.smart_plants.water_store import StoredWaterLog
 from custom_components.smart_plants.water_tracker import (
@@ -36,12 +37,13 @@ from custom_components.smart_plants.water_tracker import (
     WaterSourceNotFoundError,
 )
 from freezegun.api import FrozenDateTimeFactory
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Context, HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
+    MockUser,
     async_fire_time_changed,
 )
 from pytest_homeassistant_custom_component.typing import WebSocketGenerator
@@ -273,12 +275,16 @@ class Balcony:
         assert await self.hass.config_entries.async_reload(self.entry.entry_id)
         await self.hass.async_block_till_done()
 
-    async def log_watering(self, **more: Any) -> None:
+    async def log_watering(
+        self, *, context: Context | None = None, **more: Any
+    ) -> None:
+        """Log a watering, without ``context`` like an automation."""
         await self.hass.services.async_call(
             DOMAIN,
             "log_care",
             {"device_id": self.device_id, "kind": "watering", **more},
             blocking=True,
+            context=context,
         )
 
     @property
@@ -1380,3 +1386,216 @@ async def test_each_kind_of_source_keeps_its_command(
             VALVE, name="Rain", plant_ids=[], source_id=rain.id
         )
     assert water.sources == before
+
+
+# --- A person next to a run ------------------------------------------------------
+
+
+async def test_a_person_waters_while_the_water_runs(
+    hass: HomeAssistant, balcony: Make, hass_admin_user: MockUser
+) -> None:
+    home = await balcony()
+    water = home.manager.water
+    await home.valve("open")
+    await home.soil(48, 5 * MINUTE)
+    await home.wait(MINUTE)
+    await home.log_watering(context=Context(user_id=hass_admin_user.id))
+    await home.valve("closed", 10 * MINUTE)
+    history = home.history()
+    assert history["logged_event_ids"] == []
+    [run] = history["irrigation"][0]["runs"]
+    assert not run["logged"]
+    plant = home.manager.get_plant(home.plant_id)
+    last, by_irrigation = water.last_watered(plant)
+    assert not by_irrigation
+    assert dt_util.parse_datetime(str(last)) == NOW + 7 * MINUTE
+    # "This was a watering" is about the entry that is there already.
+    await water.async_answer(home.plant_id, run["id"], "watering")
+    assert home.waterings() == 1
+    await water.async_answer(home.plant_id, run["id"], None)
+    assert home.manager.get_plant(home.plant_id).care_events == plant.care_events
+
+
+async def _edit(home: Balcony, note: str | None) -> None:
+    plant = home.manager.get_plant(home.plant_id)
+    [event] = plant.care_events
+    await home.manager.async_edit_care_event(
+        home.plant_id,
+        expected_revision=plant.revision,
+        event_id=event.id,
+        kind="watering",
+        occurred_at=event.occurred_at,
+        payload={"note": note},
+    )
+
+
+async def test_a_note_for_a_run_stays_visible(balcony: Make) -> None:
+    home = await balcony()
+    await home.run()
+    await home.log_watering()
+    [run] = home.history()["irrigation"][0]["runs"]
+    assert (run["logged"], run["notes"]) == (True, [])
+    await _edit(home, "With fertilizer")
+    [run] = home.history()["irrigation"][0]["runs"]
+    assert (run["logged"], run["notes"]) == (True, ["With fertilizer"])
+    # In the timeline of all plants the entry has a line of its own.
+    page = home.manager.care_timeline(water=["irrigation"])
+    assert [event["payload"]["note"] for event in page["events"]] == ["With fertilizer"]
+
+
+def _entry(at: datetime, **more: Any) -> CareEvent:
+    stamp = at.strftime("%Y-%m-%dT%H:%M:%SZ")
+    return CareEvent(
+        **{
+            "id": str(uuid4()),
+            "occurred_at": at.isoformat(),
+            "local_date": at.date().isoformat(),
+            "created_at": stamp,
+            "updated_at": stamp,
+            "payload": {"note": None},
+            "provenance": "automation",
+            **more,
+        }
+    )
+
+
+def test_which_entries_are_about_a_run() -> None:
+    at = NOW + 20 * MINUTE
+    assert logs_run(_entry(at), RUN)
+    assert logs_run(_entry(at, payload={"note": "Drip"}), RUN)
+    # With a photo it would be out of sight on the line of the run.
+    assert not logs_run(_entry(at, photos=("photo",)), RUN)
+    for provenance in ("manual", "action", "sensor"):
+        assert not logs_run(_entry(at, provenance=provenance), RUN)
+    assert not logs_run(_entry(at, kind="fertilizing"), RUN)
+    assert not logs_run(_entry(at), SHOWER)
+    assert logs_run(_entry(NOW + 50 * MINUTE), RUN)
+    assert not logs_run(_entry(NOW + 51 * MINUTE), RUN)
+
+
+async def test_an_entry_of_a_run_is_no_watering_by_hand(balcony: Make) -> None:
+    home = await balcony()
+    await home.run()
+    await home.log_watering()
+    await home.soil(48, 10 * MINUTE)
+    [run] = home.history()["irrigation"][0]["runs"]
+    await home.manager.water.async_answer(home.plant_id, run["id"], "watering")
+    # The automation logged the run, so the watering is another one.
+    assert home.waterings() == 2
+
+
+# --- Other plants while the water runs --------------------------------------------
+
+
+async def _reach(home: Balcony, *plant_ids: str) -> None:
+    await home.manager.water.async_set_irrigation(
+        VALVE, name="Drip line", plant_ids=plant_ids, source_id=home.source_id
+    )
+
+
+def _minutes_of(home: Balcony, plant_id: str) -> list[int]:
+    return [
+        run["minutes"]
+        for day in home.manager.water.history(plant_id)["irrigation"]
+        for run in day["runs"]
+    ]
+
+
+@pytest.mark.parametrize("restart", [False, True])
+async def test_a_run_stays_one_when_its_plants_change(
+    balcony: Make, *, restart: bool
+) -> None:
+    home = await balcony()
+    names = ("Basil", "Chives")
+    basil, chives = [
+        (await home.manager.async_create_plant(name=name, placement=INDOOR)).id
+        for name in names
+    ]
+    await _reach(home, home.plant_id, basil)
+    await home.valve("open")
+    await home.wait(10 * MINUTE)
+    # Basil goes, chives come.
+    await _reach(home, home.plant_id, chives)
+    await home.wait(MINUTE)
+    if restart:
+        await home.reload()
+    await home.soil(48, 4 * MINUTE)
+    await home.valve("closed", 5 * MINUTE)
+    assert _minutes_of(home, home.plant_id) == [20]
+    assert _minutes_of(home, basil) == [10]
+    assert _minutes_of(home, chives) == [10]
+    assert home.runs() == [("10", 20, 30, 48, True)]
+    water = home.manager.water
+    assert water.irrigation_view(home.source_id)["last_run"] == {
+        "start": "2026-06-10T08:01:00Z",
+        "minutes": 20,
+    }
+    [day] = water.days(None)
+    assert (day.runs, day.seconds) == (1, 20 * 60)
+    assert sorted(day.plant_ids) == sorted([home.plant_id, basil, chives])
+    # The pause of a sprinkler is no other run either.
+    await _reach(home, home.plant_id)
+    await home.valve("open", 10 * MINUTE)
+    await home.valve("closed", 10 * MINUTE)
+    assert _minutes_of(home, home.plant_id) == [30]
+    assert _minutes_of(home, chives) == [10]
+
+
+async def test_a_run_over_midnight_after_its_plants_changed(balcony: Make) -> None:
+    home = await balcony()
+    basil = (await home.manager.async_create_plant(name="Basil", placement=INDOOR)).id
+    await _reach(home, home.plant_id, basil)
+    # Midnight is at 22:00 UTC.
+    await home.valve("open", timedelta(hours=13, minutes=30))
+    await home.wait(10 * MINUTE)
+    await _reach(home, home.plant_id)
+    await home.valve("closed", 40 * MINUTE)
+    assert _minutes_of(home, home.plant_id) == [20, 30]
+    assert _minutes_of(home, basil) == [10]
+    assert (
+        home.manager.water.irrigation_view(home.source_id)["last_run"]["minutes"] == 50
+    )
+
+
+# --- What the alerts and the file keep ----------------------------------------------
+
+
+async def test_needs_water_that_is_on_stays_on(balcony: Make) -> None:
+    home = await balcony()
+    await home.run()
+    await home.soil(5)
+    assert home.alert() == "ok"
+    ids = [run["id"] for run in home.history()["irrigation"][0]["runs"]]
+    water = home.manager.water
+    water.set_hidden(home.plant_id, ids, hidden=True)
+    assert home.alert() == "dry"
+    # The run is back and would make the alert wait, but it is on already.
+    water.set_hidden(home.plant_id, ids, hidden=False)
+    controller = home.manager.get_moisture_controller(home.plant_id)
+    assert controller is not None
+    for _ in range(2):
+        assert home.alert() == "dry"
+        assert controller.needs_water_rest_until is None
+        await home.soil(6, 10 * MINUTE)
+
+
+async def test_the_time_a_source_worked_is_saved_every_hour(
+    hass: HomeAssistant, hass_storage: dict[str, Any], balcony: Make
+) -> None:
+    home = await balcony()
+    await home.wait(MINUTE)
+
+    def _saved() -> str:
+        log = hass_storage[WATER_LOG_STORAGE_KEY]["data"]
+        saved: str = log["readings"][home.source_id]["at"]
+        return saved
+
+    first = _saved()
+    for _ in range(3):
+        await home.wait(15 * MINUTE)
+    await home.wait(MINUTE)
+    # Nothing happened, so not every quarter of an hour is written.
+    assert _saved() == first
+    await home.wait(15 * MINUTE)
+    await home.wait(MINUTE)
+    assert _saved() == "2026-06-10T09:02:00Z"

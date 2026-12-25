@@ -315,3 +315,23 @@ def test_signs_of_single_reports_are_not_a_counter() -> None:
 
 def test_no_rain_yet_says_nothing() -> None:
     assert not counter_signs([(NOON, 0.0), (NOON + HOUR, 0.0)]).counter
+
+
+def test_a_restart_that_shows_the_total_of_yesterday_once_more() -> None:
+    # Berlin's midnight is at 22:00 UTC; the last known time was 23:45 there.
+    midnight = datetime(2026, 6, 10, 22, 0, tzinfo=UTC)
+    before = midnight - 15 * MINUTE
+    reader = RainReader("counter", LastReading(8, before))
+    restored = midnight + 30 * MINUTE
+    assert reader.observe(restored, 8) is None
+    reader.tick(restored + MINUTE)
+    step = reader.observe(restored + 5 * MINUTE, 3)
+    assert step is not None
+    assert (step.amount_mm, step.late) == (3, True)
+    # It fell at some point since then, and counts for today.
+    [part] = split_by_day(step)
+    assert (part.start, part.end) == (midnight, restored + 5 * MINUTE)
+    # On the same day a fall like that is a correction.
+    reader = RainReader("counter", LastReading(8, midnight + HOUR))
+    reader.observe(midnight + 2 * HOUR, 8)
+    assert reader.observe(midnight + 3 * HOUR, 3) is None

@@ -145,9 +145,11 @@ For `kind: note`, read `payload.text`. A watering can include `payload.note`.
 New event kinds may be added, so handle unfamiliar kinds gracefully.
 
 To check for a detected watering, look for
-`kind: watering` and `provenance: sensor` on the date in question. Other origins are
-`manual`, `action` and `automation`. The log holds up to 256 events. An empty list
-means no entries are stored. Older or deleted entries may be absent.
+`kind: watering` and `provenance: sensor` on the date in question. The other origins are
+`manual` for the panel, `action` for the card, a button entity or this action when a person
+used it, and `automation` when none did. A script counts as the person who started it. In
+entries from earlier versions, `action` can be an automation too. The log holds up to 256
+events. An empty list means no entries are stored. Older or deleted entries may be absent.
 
 ## Plant report
 
@@ -377,9 +379,9 @@ mode: single
 If Smart Plants should know about a valve or a pump, add it as an
 [irrigation](care.md#irrigation) instead of logging its runs with this action. The runs then show
 in the care history by themselves, with their length and the soil moisture. If you do both, the
-entry shares one line with the run, but *Needs water* stays off for 24 hours after it, as after
-every watering you log. Use the action for water Home Assistant can't see, or without an
-irrigation:
+entry your automation logs shares one line with the run, with its note, but *Needs water* stays
+off for 24 hours after it, as after every watering you log. Use the action for water Home
+Assistant can't see, or without an irrigation:
 
 <details>
 <summary>Log a watering after an irrigation valve ran</summary>

@@ -158,8 +158,6 @@ class WaterSource:
     created_at: datetime
     # Irrigation has a name; rain needs none.
     name: str | None = None
-    # A flow meter that measures what the entity only switches.
-    amount_entity: SensorSource | None = None
     plant_mode: str = "except"
     plant_ids: tuple[str, ...] = ()
 
@@ -167,7 +165,6 @@ class WaterSource:
     def from_storage(cls, data: object) -> Self:
         values = _mapping(data, "water source")
         kind = _choice(values.get("kind"), "kind", SOURCE_KINDS)
-        amount_entity = values.get("amount_entity")
         plant_ids = values.get("plant_ids")
         if not isinstance(plant_ids, list):
             raise ValueError("plant_ids is not a list")
@@ -178,11 +175,6 @@ class WaterSource:
             entity=SensorSource.from_storage(values.get("entity")),
             created_at=_time(values.get("created_at"), "created_at"),
             name=_optional_text(values.get("name"), "name", _MAX_NAME),
-            amount_entity=(
-                None
-                if amount_entity is None
-                else SensorSource.from_storage(amount_entity)
-            ),
             plant_mode=_choice(values.get("plant_mode"), "plant_mode", PLANT_MODES),
             plant_ids=tuple(
                 dict.fromkeys(_text(item, "plant id", 64) for item in plant_ids)
@@ -197,9 +189,6 @@ class WaterSource:
             "entity": self.entity.as_storage(),
             "created_at": utc_timestamp(self.created_at),
             "name": self.name,
-            "amount_entity": (
-                None if self.amount_entity is None else self.amount_entity.as_storage()
-            ),
             "plant_mode": self.plant_mode,
             "plant_ids": list(self.plant_ids),
         }
@@ -310,8 +299,9 @@ class WaterRecord:
     source_name: str | None = None
     running: bool = False
     amount_mm: float | None = None
-    # For a flow meter, which knows litres but not the area they fell on.
-    amount_l: float | None = None
+    # Rain from before the sensor was set up can have an unknown amount. It was
+    # at least this much, and only that may correct what the user already sees.
+    at_least_mm: float | None = None
     # The amount was worked out from the intensity.
     estimated: bool = False
     # The amount arrived after a time without data: it fell at some point
@@ -328,6 +318,11 @@ class WaterRecord:
     # Why an unclear record is unclear; one of the ``REASON_*`` above.
     reason: str | None = None
     plants: Mapping[str, PlantWater] = field(default_factory=dict)
+
+    @property
+    def known_mm(self) -> float | None:
+        """Return how much rain surely fell; ``None`` when nobody can say."""
+        return self.amount_mm if self.at_least_mm is None else self.at_least_mm
 
     @classmethod
     def from_storage(cls, data: object, plant_ids: Sequence[object] = ()) -> Self:
@@ -348,7 +343,7 @@ class WaterRecord:
             ),
             running=_boolean(values.get("running", False), "running"),
             amount_mm=_optional_number(values.get("amount_mm"), "amount_mm"),
-            amount_l=_optional_number(values.get("amount_l"), "amount_l"),
+            at_least_mm=_optional_number(values.get("at_least_mm"), "at_least_mm"),
             estimated=_boolean(values.get("estimated", False), "estimated"),
             late=_boolean(values.get("late", False), "late"),
             on_seconds=_optional_number(values.get("on_seconds"), "on_seconds"),
@@ -372,7 +367,7 @@ class WaterRecord:
             "source_name": self.source_name,
             "running": self.running or None,
             "amount_mm": self.amount_mm,
-            "amount_l": self.amount_l,
+            "at_least_mm": self.at_least_mm,
             "estimated": self.estimated or None,
             "late": self.late or None,
             "on_seconds": self.on_seconds,
@@ -507,8 +502,9 @@ def whole_runs(
     """
     Return the parts of each irrigation run, oldest first, by the id of each part.
 
-    A run is cut at midnight and when its plants change, so where one record
-    ends the next one begins. Runs up to ``pause`` apart count as one as well.
+    A run is cut at midnight, and new plants get a record beside it, so no
+    record begins later than another one of the same run ends. Runs up to
+    ``pause`` apart count as one as well.
     """
     runs: dict[str, list[WaterRecord]] = {}
     latest: dict[str | None, list[WaterRecord]] = {}

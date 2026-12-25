@@ -53,6 +53,13 @@ class RainStep:
     # For irrigation; see ``WaterRecord``.
     long_run: bool = False
     open_end: bool = False
+    # For past rain without an amount; see ``WaterRecord``.
+    at_least_mm: float | None = None
+
+    @property
+    def known_mm(self) -> float | None:
+        """Return how much rain surely fell; ``None`` when nobody can say."""
+        return self.amount_mm if self.at_least_mm is None else self.at_least_mm
 
 
 def local_day(moment: datetime) -> date:
@@ -105,7 +112,10 @@ class RainReader:
         self._reading = reading
         self.last = last
         self._gap = last is not None
+        # The last real report. After a gap Home Assistant often shows the value
+        # from before once more; that says nothing about now.
         self._reported_at: datetime | None = None
+        self._restored = False
 
     @property
     def has_data(self) -> bool:
@@ -127,9 +137,14 @@ class RainReader:
         if self.last is not None and now < self.last.at:
             # The clock was set back; start over from here.
             self.last = None
+        last, came_back = self.last, self._gap
         step = self._step(now, value)
         self._gap = False
-        self._reported_at = now
+        self._restored = came_back and last is not None and value == last.value
+        if not self._restored:
+            self._reported_at = now
+        elif self._reported_at is None and last is not None:
+            self._reported_at = last.at
         return step
 
     def tick(self, now: datetime) -> RainStep | None:
@@ -202,12 +217,17 @@ class RainReader:
         if before_at is None or now - before_at > COUNTER_RETURN_WINDOW:
             before = before_at = None
         amount = value - last.value
+        since = last.at
         if amount < 0:
             # From when the old value was reported: a sensor that is asked every
             # half hour still shows yesterday's total for a while.
             new_day = local_day(now) != local_day(self._reported_at or last.at)
             if is_new_period(last.value, value, new_day=new_day):
                 amount = value
+                if self._restored and new_day and self._reported_at is not None:
+                    # All of it can have fallen since the last real report.
+                    since = self._reported_at
+                    late = now - since >= GAP_MIN
                 if not new_day:
                     before, before_at = last.value, now
             else:
@@ -224,7 +244,7 @@ class RainReader:
         if amount <= 0 or amount > possible:
             return None
         if late:
-            return RainStep(last.at, now, amount, late=True, earliest=last.at)
+            return RainStep(since, now, amount, late=True, earliest=since)
         return RainStep(now, now, amount, earliest=self._report_before(now))
 
     def _report_before(self, now: datetime) -> datetime | None:
@@ -258,7 +278,11 @@ def read_history(
         steps.extend(split_by_day(step))
     if reading == "report":
         # Repeated values are not in the history, so a sum would be too low.
-        steps = [replace(step, amount_mm=None) for step in steps]
+        steps = [
+            replace(step, amount_mm=None, at_least_mm=step.amount_mm) for step in steps
+        ]
+    elif reading == "wet":
+        steps = [replace(step, at_least_mm=0.0) for step in steps]
     return [step for step in steps if step.amount_mm != 0]
 
 

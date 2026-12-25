@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Mapping
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
+from threading import Lock
 from typing import TYPE_CHECKING, Any, Final
 
 from .rain_reader import RainStep, add_amounts, local_day
@@ -20,11 +21,11 @@ from .water import (
 )
 from .water_rules import (
     GAP_MIN,
-    RAIN_RISE_POINTS,
     RECORD_MERGE_PAUSE,
     WATER_LOG_MAX_GAPS,
     WATER_LOG_MAX_RECORDS,
     WATER_LOG_RETENTION,
+    WATER_RISE_POINTS,
 )
 
 if TYPE_CHECKING:
@@ -46,10 +47,75 @@ def _while_it_goes_on(kind: str, water: PlantWater) -> PlantWater:
         kind == "irrigation"
         and before is not None
         and after is not None
-        and after - before >= RAIN_RISE_POINTS
+        and after - before >= WATER_RISE_POINTS
     ):
         return water
     return replace(water, moisture_after=None, moisture_after_at=None)
+
+
+def _surely_fell(record: WaterRecord, step: RainStep) -> float | None:
+    """Return the ``at_least_mm`` of a record that goes on with a step."""
+    if record.at_least_mm is None and step.at_least_mm is None:
+        return None
+    if record.known_mm is None or step.known_mm is None:
+        return None
+    return add_amounts(record.known_mm, step.known_mm)
+
+
+@dataclass(frozen=True, slots=True)
+class LogSnapshot:
+    """What the log held at one moment. Nothing in it changes any more."""
+
+    records: tuple[WaterRecord, ...]
+    gaps: tuple[WaterGap, ...]
+    readings: Mapping[str, LastReading]
+    wet_soils: Mapping[str, WetSoil]
+
+
+class LogWriter:
+    """
+    Turn a snapshot into what is saved. Runs in a thread.
+
+    Records never change, they are replaced. So only new ones have to be
+    written out again; the others are kept from the save before.
+    """
+
+    def __init__(self) -> None:
+        self._lock = Lock()
+        self._written: dict[str, tuple[WaterRecord, dict[str, Any]]] = {}
+        self._numbers: dict[str, str] = {}
+
+    def payload(self, snapshot: LogSnapshot) -> dict[str, Any]:
+        with self._lock:
+            return self._payload(snapshot)
+
+    def _payload(self, snapshot: LogSnapshot) -> dict[str, Any]:
+        plant_ids = {key for record in snapshot.records for key in record.plants}
+        if not self._numbers.keys() <= plant_ids:
+            # Nothing that is saved from now on names a plant that is gone.
+            self._numbers = {}
+            self._written = {}
+        written: dict[str, tuple[WaterRecord, dict[str, Any]]] = {}
+        for record in snapshot.records:
+            known = self._written.get(record.id)
+            if known is None or known[0] is not record:
+                known = (record, record.as_storage(self._numbers))
+            written[record.id] = known
+        self._written = written
+        return {
+            # The records have only the place of a plant in this list.
+            "plant_ids": list(self._numbers),
+            "records": [stored for _record, stored in written.values()],
+            "gaps": [gap.as_storage() for gap in snapshot.gaps],
+            "readings": {
+                source_id: reading.as_storage()
+                for source_id, reading in snapshot.readings.items()
+            },
+            "wet_soils": {
+                plant_id: soil.as_storage()
+                for plant_id, soil in snapshot.wet_soils.items()
+            },
+        }
 
 
 class WaterLog:
@@ -59,10 +125,9 @@ class WaterLog:
         self._records: dict[str, WaterRecord] = {}
         # plant id -> the ids of its records, so nothing searches a whole year.
         self._of_plant: dict[str, dict[str, None]] = {}
-        # What was saved for a record last. Records never change, they are
-        # replaced, so only new ones have to be written out again.
-        self._written: dict[str, tuple[WaterRecord, dict[str, Any]]] = {}
-        self._numbers: dict[str, str] = {}
+        self.writer = LogWriter()
+        # The plants the last save can name, also when their records are gone.
+        self._saved_plants: set[str] = set()
         for record in sorted(stored.records, key=lambda item: item.start):
             self.put(record)
         self._gaps = sorted(stored.gaps, key=lambda gap: gap.start)
@@ -78,6 +143,17 @@ class WaterLog:
                     *self._beside(record),
                     record.id,
                 )
+        # After the plants of a run changed, a part of it that is over can begin
+        # later than what goes on.
+        ends: dict[str, datetime] = {}
+        for record in self._records.values():
+            if record.kind == "irrigation" and record.source_id is not None:
+                end = ends.get(record.source_id)
+                if end is None or record.end > end:
+                    ends[record.source_id] = record.end
+                    self._latest[record.source_id] = ()
+                if end is None or record.end >= end:
+                    self._latest[record.source_id] += (record.id,)
 
     @property
     def records(self) -> tuple[WaterRecord, ...]:
@@ -121,6 +197,9 @@ class WaterLog:
 
     def newest(self, source_id: str) -> WaterRecord | None:
         """Return the record a source wrote last."""
+        for record_id in reversed(self._latest.get(source_id, ())):
+            if record_id in self._records:
+                return self._records[record_id]
         for record in reversed(self._records.values()):
             if record.source_id == source_id:
                 return record
@@ -194,7 +273,6 @@ class WaterLog:
 
     def remove(self, record_id: str) -> None:
         record = self._records.pop(record_id, None)
-        self._written.pop(record_id, None)
         for plant_id in () if record is None else record.plants:
             self._unlist(plant_id, record_id)
 
@@ -219,7 +297,7 @@ class WaterLog:
             if item in self._records
         ]
         if latest and self._continues(latest, step, plants.keys()):
-            goes_on = self._apart(latest, step)
+            goes_on = self._shared(self._apart(latest, step), plants.keys())
         else:
             goes_on = []
             for record in latest:
@@ -231,6 +309,7 @@ class WaterLog:
                 end=max(record.end, step.end),
                 running=step.running,
                 amount_mm=add_amounts(record.amount_mm, step.amount_mm),
+                at_least_mm=_surely_fell(record, step),
                 estimated=record.estimated or step.estimated,
                 on_seconds=add_amounts(record.on_seconds, on_seconds),
                 long_run=record.long_run or step.long_run,
@@ -265,6 +344,7 @@ class WaterLog:
                     source_name=source.name,
                     running=step.running,
                     amount_mm=add_amounts(None, step.amount_mm),
+                    at_least_mm=step.at_least_mm,
                     estimated=step.estimated,
                     late=step.late,
                     on_seconds=on_seconds,
@@ -310,6 +390,38 @@ class WaterLog:
                 goes_on.append(replace(record, id=new_id(), plants=shown))
         return goes_on
 
+    def _shared(
+        self, records: list[WaterRecord], plant_ids: Collection[str]
+    ) -> list[WaterRecord]:
+        """
+        Return the records that go on for the plants a source reaches now.
+
+        A run goes on when its plants change. What a plant got that is no longer
+        reached stands apart, and a new plant gets a record from now on.
+        """
+        goes_on: list[WaterRecord] = []
+        for record in records:
+            left = {
+                plant_id: water
+                for plant_id, water in record.plants.items()
+                if plant_id not in plant_ids
+            }
+            if not left:
+                goes_on.append(record)
+                continue
+            stays = {
+                plant_id: water
+                for plant_id, water in record.plants.items()
+                if plant_id not in left
+            }
+            until = replace(record, running=False, plants=left)
+            if stays:
+                until = replace(until, id=new_id())
+                goes_on.append(replace(record, plants=stays))
+                self.put(goes_on[-1])
+            self.put(until)
+        return goes_on
+
     @staticmethod
     def _same_run(record: WaterRecord, step: RainStep) -> bool:
         """Return whether the valve was open all the time since the record."""
@@ -335,8 +447,10 @@ class WaterLog:
         records: list[WaterRecord], step: RainStep, plant_ids: Collection[str]
     ) -> bool:
         latest = records[-1]
+        if local_day(latest.start) != local_day(step.start):
+            return False
         known = {plant_id for record in records for plant_id in record.plants}
-        if known != set(plant_ids) or local_day(latest.start) != local_day(step.start):
+        if latest.kind == "rain" and known != set(plant_ids):
             return False
         if step.late == latest.late:
             return step.start - latest.end < RECORD_MERGE_PAUSE
@@ -373,7 +487,8 @@ class WaterLog:
         for plant_id in plant_ids:
             changed |= self.wet_soils.pop(plant_id, None) is not None
             # The last save can name a plant whose records are all gone since.
-            changed |= plant_id in self._numbers
+            changed |= plant_id in self._saved_plants
+            self._saved_plants.discard(plant_id)
             for record_id in [*self._of_plant.get(plant_id, ())]:
                 changed = True
                 record = self._records[record_id]
@@ -386,10 +501,6 @@ class WaterLog:
                     self.put(replace(record, plants=plants))
                 else:
                     self.remove(record_id)
-        if changed:
-            # Nothing that is saved from now on names a deleted plant.
-            self._numbers.clear()
-            self._written.clear()
         return changed
 
     def plant_ids(self) -> set[str]:
@@ -431,27 +542,12 @@ class WaterLog:
             self.put(replace(record, plants=plants))
         return changed
 
-    def payload(self) -> dict[str, Any]:
-        records: list[dict[str, Any]] = []
-        for record in self._records.values():
-            written = self._written.get(record.id)
-            if written is None or written[0] is not record:
-                written = (record, record.as_storage(self._numbers))
-                self._written[record.id] = written
-            records.append(written[1])
-        return {
-            # The records have only the place of a plant in this list.
-            "plant_ids": list(self._numbers),
-            "records": records,
-            "gaps": [gap.as_storage() for gap in self._gaps],
-            "readings": {
-                source_id: reading.as_storage()
-                for source_id, reading in self.readings.items()
-            },
-            "wet_soils": {
-                plant_id: soil.as_storage() for plant_id, soil in self.wet_soils.items()
-            },
-        }
+    def snapshot(self) -> LogSnapshot:
+        """Return what is to be saved; ``writer`` makes it a payload."""
+        self._saved_plants.update(self._of_plant)
+        return LogSnapshot(
+            self.records, self.gaps, dict(self.readings), dict(self.wet_soils)
+        )
 
     def add_past_rain(
         self,

@@ -657,7 +657,7 @@ async def test_the_log_care_action_replaces_the_detected_watering(
     await hass.async_block_till_done()
 
     (event,) = _waterings(manager, plant.id)
-    assert event.provenance == "action"
+    assert event.provenance == "automation"
     assert event.payload["note"] == "Rain water"
 
 
@@ -685,7 +685,7 @@ async def test_the_watered_button_replaces_the_detected_watering(
     await hass.async_block_till_done()
 
     (event,) = _waterings(manager, plant.id)
-    assert event.provenance == "action"
+    assert event.provenance == "automation"
     assert dt_util.parse_datetime(event.occurred_at) == T0 + timedelta(minutes=30)
 
 

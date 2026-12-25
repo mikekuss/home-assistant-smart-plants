@@ -83,6 +83,7 @@ def plant_water_history(  # noqa: PLR0913
             moment = record.start if record.kind == "irrigation" else record.end
             runs.setdefault((local_day(moment), record.source_id), []).append(record)
     logged = _logged_runs(events, records)
+    notes = {event.id: event.note for event in events if event.note is not None}
     return {
         "rain": [
             entry
@@ -95,7 +96,16 @@ def plant_water_history(  # noqa: PLR0913
                 "source_id": source_id,
                 "name": _name(found[-1], names),
                 "runs": [
-                    _run(record, plant_id, event_ids, silent, record.id in logged)
+                    {
+                        **_run(record, plant_id, event_ids, silent),
+                        "logged": record.id in logged,
+                        # Those entries have no line of their own.
+                        "notes": [
+                            notes[event_id]
+                            for event_id in logged.get(record.id, ())
+                            if event_id in notes
+                        ],
+                    }
                     for record in reversed(found)
                 ],
             }
@@ -144,7 +154,6 @@ def _run(
     plant_id: str,
     event_ids: Collection[str],
     silent: Collection[str],
-    logged: bool,  # noqa: FBT001
 ) -> dict[str, Any]:
     water = record.plants[plant_id]
     if current_answer(water, event_ids) == "watering":
@@ -167,7 +176,6 @@ def _run(
         "raised": raised and not answered,
         # The plant needed water, and this didn't change the soil.
         "still_dry": water.was_dry and after is not None and not raised,
-        "logged": logged,
     }
 
 
@@ -290,8 +298,11 @@ def water_days(
     """Return the rain and irrigation of some plants, one entry per day."""
     event_ids: dict[str, set[str]] = {}
     rain: dict[date, dict[str, list[WaterRecord]]] = {}
+    runs: dict[str, dict[str, WaterRecord]] = {}
     days: dict[str, WaterDay] = {}
     for record in records:
+        if record.kind != "unclear" and record.kind not in kinds:
+            continue
         for plant_id, water in record.plants.items():
             if plant_id not in plant_ids or water.hidden:
                 continue
@@ -314,26 +325,75 @@ def water_days(
             entry.long_run |= record.long_run
             if plant_id not in entry.plant_ids:
                 entry.plant_ids.append(plant_id)
-            if plant_id == entry.plant_ids[0]:
-                # Every plant of a run got the same run; count it once.
+            if plant_id == entry.plant_ids[0] and record.kind == "unclear":
                 entry.runs += 1
-                entry.seconds = add_amounts(entry.seconds, record.on_seconds)
+            elif record.kind != "unclear":
+                runs.setdefault(key, {})[record.id] = record
+    for key, found in runs.items():
+        _count_runs(days[key], found.values())
+    return [*days.values(), *_rainy_days(rain, event_ids)]
+
+
+def _rainy_days(
+    rain: Mapping[date, Mapping[str, list[WaterRecord]]],
+    event_ids: Mapping[str, Collection[str]],
+) -> list[WaterDay]:
+    """Return the days on which enough rain fell, with the plants that got it."""
+    days: list[WaterDay] = []
     for day, reached in rain.items():
+        entry: WaterDay | None = None
         for plant_id, found in reached.items():
             amount, listed = _rain_amount(found)
             ids = event_ids.get(plant_id, ())
             if not listed and not any(_rose(item, plant_id, ids) for item in found):
                 continue
-            key = f"rain-{day.isoformat()}"
             at = max(record.start for record in found)
-            entry = days.setdefault(key, WaterDay(key, "rain", day, at))
+            if entry is None:
+                entry = WaterDay(f"rain-{day.isoformat()}", "rain", day, at)
+                days.append(entry)
             entry.at = max(entry.at, at)
             entry.plant_ids.append(plant_id)
             entry.estimated |= any(record.estimated for record in found)
             if amount is not None:
                 # Plants that were moved got less than the others.
                 entry.amount_mm = max(entry.amount_mm or 0, amount)
-    return list(days.values())
+    return days
+
+
+def _count_runs(day: WaterDay, records: Iterable[WaterRecord]) -> None:
+    """Add the runs of a day; a run is one however many plants it reached."""
+    # Plants that came or went meanwhile have records beside the whole run.
+    parts = separate(records)
+    day.runs += len({id(run) for run in whole_runs(parts).values()})
+    for record in parts:
+        day.seconds = add_amounts(day.seconds, record.on_seconds)
+
+
+def has_days(
+    records: Iterable[WaterRecord],
+    plant_ids: Collection[str],
+    kind: str,
+    care_events: Callable[[str], Iterable[CareEvent]],
+) -> bool:
+    """Return whether ``water_days`` would have a day of ``kind``."""
+    drizzle: list[WaterRecord] = []
+    for record in reversed(tuple(records)):
+        if record.kind not in (kind, "unclear"):
+            continue
+        for plant_id, water in record.plants.items():
+            if water.hidden or plant_id not in plant_ids:
+                continue
+            if record.kind == "unclear":
+                ids = {event.id for event in care_events(plant_id)}
+                if _kind(record, plant_id, ids) == kind:
+                    return True
+                continue
+            if kind == "irrigation" or _rain_amount([record])[1]:
+                return True
+            drizzle.append(record)
+            break
+    # Little rain can be enough together, or have raised the soil moisture.
+    return bool(drizzle and water_days(drizzle, plant_ids, (kind,), care_events, {}))
 
 
 def last_rain(records: Iterable[WaterRecord]) -> dict[str, Any] | None:

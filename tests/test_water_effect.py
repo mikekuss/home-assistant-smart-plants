@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+from custom_components.smart_plants.care import CareEvent
 from custom_components.smart_plants.const import DOMAIN
 from custom_components.smart_plants.manager import SmartPlantsManager
 from custom_components.smart_plants.models import PlantPlacement, PlantRecord
@@ -17,7 +19,10 @@ from custom_components.smart_plants.water import (
     WaterGap,
     WaterRecord,
 )
-from custom_components.smart_plants.water_effect import explain
+from custom_components.smart_plants.water_effect import (
+    explain,
+    is_untouched_detection,
+)
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
@@ -377,7 +382,7 @@ async def test_question_after_rain(plant: Plant) -> None:
     await garden.wait(15 * MINUTE)
     assert garden.questions() == [("after_rain", 30, 48)]
     assert garden.waterings() == []
-    # A second rise on the same day belongs to the same question.
+    # Water soaks in in steps: another rise within the hour is the same question.
     await garden.soil(40, 20 * MINUTE)
     await garden.soil(60)
     await garden.wait(15 * MINUTE)
@@ -452,11 +457,12 @@ async def test_late_rain_replaces_a_detected_watering(plant: Plant) -> None:
     assert [day[:2] for day in garden.days()] == [("10", 5)]
 
 
-@pytest.mark.parametrize("change", ["note", "manual"])
+@pytest.mark.parametrize("change", ["note", "time", "manual"])
 async def test_late_rain_keeps_what_someone_knows(plant: Plant, change: str) -> None:
     garden = await plant()
     await _polled_shower(garden)
     (event,) = garden.plant.care_events
+    await garden.wait(MINUTE)
     if change == "note":
         await garden.manager.async_edit_care_event(
             garden.plant_id,
@@ -466,6 +472,15 @@ async def test_late_rain_keeps_what_someone_knows(plant: Plant, change: str) -> 
             occurred_at=event.occurred_at,
             payload={"note": "With the can"},
         )
+    elif change == "time":
+        await garden.manager.async_edit_care_event(
+            garden.plant_id,
+            expected_revision=garden.plant.revision,
+            event_id=event.id,
+            kind="watering",
+            occurred_at="2026-06-10T10:05:00+02:00",
+            payload={"note": None},
+        )
     else:
         await garden.manager.async_add_care_event(
             garden.plant_id,
@@ -474,8 +489,8 @@ async def test_late_rain_keeps_what_someone_knows(plant: Plant, change: str) -> 
             occurred_at=event.occurred_at,
             payload={"note": None},
         )
-    await garden.rain(5, 20 * MINUTE)
-    assert garden.waterings() == ["10. 08:11"]
+    await garden.rain(5, 19 * MINUTE)
+    assert garden.waterings() == ["10. 08:05" if change == "time" else "10. 08:11"]
     assert [day[:2] for day in garden.days()] == [("10", 5)]
 
 
@@ -1169,3 +1184,112 @@ async def test_a_waiting_rise_of_a_deleted_plant(
     await garden.wait(HOUR)
     assert garden.manager.water.log.records == ()
     assert "Could not log" not in caplog.text
+
+
+# --- What someone knows about a detected watering stays --------------------------
+
+
+def _detected(**more: Any) -> CareEvent:
+    return CareEvent(
+        **{
+            "id": "e6e6553a-f34c-4d88-864c-000000000001",
+            "occurred_at": "2026-06-10T10:11:00+02:00",
+            "local_date": "2026-06-10",
+            "created_at": "2026-06-10T08:26:00Z",
+            "updated_at": "2026-06-10T08:26:00Z",
+            "payload": {"note": None},
+            "provenance": "sensor",
+            **more,
+        }
+    )
+
+
+def test_which_waterings_nobody_touched() -> None:
+    assert is_untouched_detection(_detected())
+    changes: tuple[dict[str, Any], ...] = (
+        {"photos": ("photo",)},
+        {"payload": {"note": "With the can"}},
+        # Someone corrected the time, or removed a photo again.
+        {"updated_at": "2026-06-10T09:00:00Z"},
+        {"provenance": "manual"},
+        {"kind": "fertilizing"},
+    )
+    for change in changes:
+        assert not is_untouched_detection(_detected(**change)), change
+
+
+@pytest.mark.parametrize("change", ["note", "photo", "time"])
+async def test_an_entry_someone_changed_meanwhile_is_not_taken_back(
+    plant: Plant, change: str
+) -> None:
+    garden = await plant()
+    await _polled_shower(garden)
+    manager = garden.manager
+    record = garden.plant
+    [event] = record.care_events
+    # It is decided, but not done yet when the change is saved.
+    async with manager._mutation_lock:
+        manager.take_back_detected_waterings(garden.plant_id, [event.id])
+        await asyncio.sleep(0)
+        changes: dict[str, dict[str, Any]] = {
+            "note": {"payload": {"note": "With the can"}},
+            "photo": {"photos": ("photo",)},
+            "time": {"updated_at": "2026-06-10T09:00:00Z"},
+        }
+        edited = replace(event, **changes[change])
+        manager._snapshot = replace(
+            manager._snapshot,
+            plants={
+                **manager._snapshot.plants,
+                record.id: replace(record, care_events=(edited,)),
+            },
+        )
+    await garden.hass.async_block_till_done()
+    assert [item.id for item in garden.plant.care_events] == [event.id]
+
+
+# --- Two rises on one day ----------------------------------------------------------
+
+
+async def test_two_rises_hours_apart_are_two_questions(plant: Plant) -> None:
+    garden = await plant()
+    await _question(garden)
+    await garden.soil(30, HOUR + 30 * MINUTE)
+    await garden.soil(55)
+    await garden.wait(15 * MINUTE)
+    assert garden.questions() == [("after_rain", 30, 55), ("after_rain", 30, 48)]
+    water = garden.manager.water
+    later, first = water.history(garden.plant_id)["unclear"]
+    # Each answer is about its own rise.
+    await water.async_answer(garden.plant_id, first["id"], "watering")
+    assert garden.waterings() == ["10. 11:02"]
+    assert garden.questions() == [("after_rain", 30, 55)]
+    await water.async_answer(garden.plant_id, later["id"], "rain")
+    assert garden.waterings() == ["10. 11:02"]
+    assert garden.questions() == []
+
+
+async def test_an_entry_belongs_to_one_rise_only(plant: Plant) -> None:
+    garden = await plant()
+    water = garden.manager.water
+    await _question(garden)
+    await _log(garden, 10 * MINUTE)
+    await garden.soil(30, 50 * MINUTE)
+    await garden.soil(55, 5 * MINUTE)
+    await garden.wait(15 * MINUTE)
+    first = water.history(garden.plant_id)["unclear"][-1]
+    await water.async_answer(garden.plant_id, first["id"], "watering")
+    assert garden.waterings() == ["10. 11:07"]
+    other = PlantWater(30, 55)
+    record = WaterRecord(
+        "c" * 32,
+        "unclear",
+        NOW + timedelta(hours=3, minutes=50),
+        NOW + timedelta(hours=3, minutes=55),
+        reason="after_rain",
+        plants={garden.plant_id: other},
+    )
+    water.log.put(record)
+    # The entry is within the hour, but it explains the other rise already.
+    await water.async_answer(garden.plant_id, record.id, "watering")
+    assert sorted(garden.waterings()) == ["10. 11:07", "10. 11:55"]

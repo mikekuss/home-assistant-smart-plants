@@ -1502,14 +1502,9 @@ class SmartPlantsManager:
                 ):
                     continue
                 matches.append((instant, event.id, event, record.id, retired))
-        days = self.water.days(plant_id) if after is None or water else []
-        for day in days:
-            if day.kind not in water or (
-                after is not None
-                and (day.at > after[0] or (day.at == after[0] and day.id <= after[1]))
-            ):
-                continue
-            matches.append((day.at, day.id, day, "", False))
+        # One more shows that there is another page.
+        days = self.water.days(plant_id, water, after=after, limit=limit + 1)
+        matches.extend((day.at, day.id, day, "", False) for day in days)
         matches.sort(key=lambda match: match[1])
         matches.sort(key=lambda match: match[0], reverse=True)
         page = matches[:limit]
@@ -1535,7 +1530,7 @@ class SmartPlantsManager:
             result["facets"] = {
                 "kinds": [kind for kind in CARE_EVENT_KINDS if kind in present],
                 "has_photos": any_photos,
-                "water": sorted({day.kind for day in days}, reverse=True),
+                "water": self.water.kinds_seen(plant_id),
             }
         return result
 

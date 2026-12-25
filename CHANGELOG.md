@@ -38,6 +38,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   have, detection stays on or off as it was.
 - The chips above a plant's **Care history** only show the types of entries the plant has.
 - The placement *dormant storage* is called **Winter quarters** in English.
+- Care that an automation logs with `smart_plants.log_care` or a button entity now has the
+  `provenance` `automation`. It stays `action` when a person used them, also through a script.
+  Existing entries don't change.
 - The WebSocket API only accepts known values for a placement. A plant that already has another
   value keeps it.
 

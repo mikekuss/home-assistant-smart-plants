@@ -8,10 +8,13 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from types import MappingProxyType
-from typing import Any, Final, Protocol, Self
+from typing import TYPE_CHECKING, Any, Final, Protocol, Self
 from uuid import UUID
 
 from .const import CARE_PHOTO_MAX_PER_ENTRY
+
+if TYPE_CHECKING:
+    from homeassistant.core import Context
 
 MAX_CARE_EVENTS: Final = 256
 CARE_EVENT_SCHEMA_VERSION: Final = 2
@@ -25,6 +28,9 @@ CARE_EVENT_KINDS: Final = (
     "task",
 )
 # "sensor": logged by Smart Plants itself when the soil moisture jumped.
+# Who logged an entry: "manual" is the panel, "action" a button or an action a
+# person used, "automation" one that ran without a person, "sensor" a watering
+# Smart Plants detected.
 CARE_PROVENANCES: Final = ("manual", "action", "automation", "sensor")
 CARE_TASK_TYPES: Final = (
     "fertilize",
@@ -178,6 +184,17 @@ def minimal_care_payload(kind: str, note: str | None) -> dict[str, Any]:
     if kind == "pest_control":
         return {"pest": None, "product": None, "note": note}
     return {"note": note}
+
+
+def call_provenance(context: Context | None) -> str:
+    """
+    Return the provenance of care that an action or a button logs.
+
+    Home Assistant notes the user in the context of everything a person starts,
+    also through a script. What an automation does has none.
+    """
+    by_person = context is not None and context.user_id is not None
+    return "action" if by_person else "automation"
 
 
 @dataclass(frozen=True, slots=True)

@@ -201,6 +201,9 @@ but not the sensors your plants already use, such as a contact in a water tray.
   Turn a plant off when this sensor isn't true for it. Answer the question for plants on a
   balcony there too.
 - **When you save**, the last 7 days are taken over, as far as Home Assistant still has them.
+  They take the place of a watering Smart Plants had detected only when at least 1 mm surely
+  fell. For a wet/dry sensor, or one that sends the rain since its last reading, that often isn't
+  known, and the watering stays.
 
 A plant's **Care history** then has a line for each day with rain, for example *Rain 12 mm* and
 *Soil 22 → 48%*. Several rainy days in a row share one line, such as *3 rainy days, 22 mm*; tap
@@ -216,9 +219,10 @@ midnight. Amounts use Home Assistant's unit for precipitation.
   you: *Soil got wet*, with **Watering**, **Rain** and **False reading**. If it was wrong, choose
   **⋮** > **This was a watering** on the rain's line. Your answer adds one entry; when you logged
   that watering yourself, up to an hour before or after, it uses that one.
+  What rises again within an hour is the same question; a later rise gets its own.
 - **Rain that arrives late**, after the rain sensor or its station was offline, counts for the day
   it arrives and is marked *Exact time unknown*. It takes the place of a watering that Smart
-  Plants had detected in that time, unless that has a note or a photo.
+  Plants had detected in that time, unless you edited that one or it has a note or a photo.
 - **Too wet waits:** after rain has reached the soil, *Too wet* stays off for 24 hours, as after a
   watering. *Needs water* doesn't wait, so a pot that stays dry in the rain still asks for water.
 - **Remove rain from history** in the **⋮** menu hides a day for that plant only. For that plant it
@@ -264,12 +268,17 @@ chip **Irrigation** lists all runs and sums up the last 30 days.
   doesn't hide a dry plant. A run over midnight belongs to the day it began. **Too wet** waits
   24 hours after a run that wet the soil, as after a watering.
 - **On for 12 hours or more** without a break counts as neither *Last watered* nor a reason to
-  wait, and its lines say *On for unusually long*. A watering that an action logs meanwhile
-  keeps its own line. The page asks whether this is the switch for
-  the automation.
+  wait, and its lines say *On for unusually long*. A watering that an automation logs
+  meanwhile keeps its own line. The page asks whether this is the switch for the automation.
 - **No data is never "off".** While the entity is unavailable, a run stays open. When it comes back
   within 12 hours and is still on, the run goes on; when it is off, the run ends at the last time
   it was known to be on and says *Exact end unknown*. A restart of Home Assistant works the same way.
+- **Waterings during a run:** one that your automation logs between the start of a run and 30
+  minutes after its end is the same water. It shares the line of the run, with its note; with a
+  photo it keeps its own line. **Watered** and other entries you make yourself are waterings of
+  their own.
+- **Other plants:** when you change the plants while water runs, the run stays one. Each plant
+  gets the time in which the water reached it.
 - **An entity that is gone** raises a repair issue. A renamed one keeps working.
 
 Below the irrigations, **Soil got wet** lists the open questions of all plants from the last 7

@@ -39,18 +39,18 @@ from .water import (
     whole_runs,
 )
 from .water_rules import (
-    RAIN_EFFECT_AFTER,
-    RAIN_EFFECT_BEFORE,
     RAIN_MIN_MM,
-    RAIN_RISE_POINTS,
-    RAIN_UNCLEAR_AFTER,
     RECORD_MERGE_PAUSE,
     RISE_WAIT,
     RUN_LOGGED_AFTER,
     RUN_REST,
     TOO_WET_REST,
+    WATER_EFFECT_AFTER,
+    WATER_EFFECT_BEFORE,
+    WATER_RISE_POINTS,
+    WATER_UNCLEAR_AFTER,
 )
-from .watering_detector import watered_near
+from .watering_detector import DETECTION_WINDOW, watered_near
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -95,9 +95,9 @@ def enough_rain(records: Iterable[WaterRecord]) -> bool:
     """Return whether the rain wets the soil; without an amount it may."""
     total: float | None = None
     for record in records:
-        if record.amount_mm is None:
+        if (known := record.known_mm) is None:
             return True
-        total = add_amounts(total, record.amount_mm)
+        total = add_amounts(total, known)
     return total is not None and total >= RAIN_MIN_MM
 
 
@@ -130,8 +130,8 @@ def explain(
     near = [
         record
         for record in water
-        if start(record) - RAIN_EFFECT_BEFORE <= at
-        and low_at <= record.end + RAIN_EFFECT_AFTER
+        if start(record) - WATER_EFFECT_BEFORE <= at
+        and low_at <= record.end + WATER_EFFECT_AFTER
     ]
     showers = [record for record in near if record.kind == "rain"]
     runs: dict[str | None, list[WaterRecord]] = {}
@@ -164,7 +164,7 @@ def _doubt(
     before = [
         record
         for record in water
-        if record.start <= at and low_at <= record.end + RAIN_UNCLEAR_AFTER
+        if record.start <= at and low_at <= record.end + WATER_UNCLEAR_AFTER
     ]
     if enough_rain(record for record in before if record.kind == "rain"):
         return REASON_AFTER_RAIN
@@ -357,7 +357,7 @@ class SoilWatch:
         soil = self._soils.get(plant_id)
         if soil is None or late:
             return None
-        since = moment if goes_on else moment - RAIN_EFFECT_BEFORE
+        since = moment if goes_on else moment - WATER_EFFECT_BEFORE
         return soil.lowest(since, moment)
 
     def soil(
@@ -384,7 +384,7 @@ class SoilWatch:
                 else record.kind == "rain" and enough_rain([record])
             ):
                 # Water arrives or did just now; the rise may still come.
-                ends.append(record.end + RAIN_EFFECT_AFTER)
+                ends.append(record.end + WATER_EFFECT_AFTER)
         if not ends:
             return None
         end = max(ends)
@@ -411,7 +411,7 @@ class SoilWatch:
         water = record.plants[plant_id]
         before = water.moisture_before
         changes: dict[str, Any] = {}
-        rises = before is not None and value - before >= RAIN_RISE_POINTS
+        rises = before is not None and value - before >= WATER_RISE_POINTS
         # While water runs, dry soil says nothing yet, but wet soil does.
         wet_in_run = record.kind == "irrigation" and record.running and rises
         if (measured_at > record.end or wet_in_run) and (
@@ -474,7 +474,7 @@ class SoilWatch:
 
     def _watered_around(self, plant_id: str, record: WaterRecord) -> bool:
         plant = self._plant(plant_id)
-        start = record.start - RAIN_EFFECT_AFTER
+        start = record.start - WATER_EFFECT_AFTER
         if record.kind == "irrigation":
             # An entry from before midnight may be about this run as well.
             records = self._log.recent(plant_id, start)
@@ -591,7 +591,13 @@ class SoilWatch:
             self._ask(plant_id, record, cause.reason)
 
     def _ask(self, plant_id: str, record: WaterRecord, reason: str) -> None:
-        """Keep a rise nobody can explain; one question a day is enough."""
+        """
+        Keep a rise nobody can explain.
+
+        Water soaks in in several steps, so what rises again within
+        ``DETECTION_WINDOW`` is the same question. A later rise can have another
+        cause and gets a question of its own.
+        """
         water = record.plants[plant_id]
         if self._may_rest(plant_id, water):
             water = replace(water, quiet_until=record.end + TOO_WET_REST)
@@ -600,7 +606,7 @@ class SoilWatch:
             if (
                 other.id != record.id
                 and is_open_question(other, known)
-                and local_day(other.end) == local_day(record.end)
+                and timedelta(0) <= record.end - other.end <= DETECTION_WINDOW
             ):
                 self._remove(other.id)
                 record = replace(record, start=other.start)
@@ -684,8 +690,8 @@ class SoilWatch:
         """
         Take back detected waterings that were rain or irrigation.
 
-        A note or a photo shows that someone knows about the watering, so such
-        an entry stays.
+        A note, a photo or an edit shows that someone knows about the watering,
+        so such an entry stays.
         """
         plant = self._plant(plant_id)
         if plant is None:
@@ -726,15 +732,20 @@ def raised_soil(water: PlantWater) -> bool:
     """Return whether a record is known to have raised the soil moisture."""
     before, after = water.moisture_before, water.moisture_after
     return water.rose_at is not None or (
-        after is not None and (before is None or after - before >= RAIN_RISE_POINTS)
+        after is not None and (before is None or after - before >= WATER_RISE_POINTS)
     )
 
 
 def is_untouched_detection(event: Any) -> bool:
-    """Return whether Smart Plants alone wrote this watering."""
+    """
+    Return whether Smart Plants alone wrote this watering.
+
+    An edit shows in ``updated_at``, also when it only corrected the time.
+    """
     return (
         event.kind == "watering"
         and event.provenance == "sensor"
+        and event.updated_at == event.created_at
         and event.note is None
         and not event.photos
     )
@@ -742,17 +753,18 @@ def is_untouched_detection(event: Any) -> bool:
 
 def logs_run(event: Any, record: WaterRecord) -> bool:
     """
-    Return whether an action logged this watering for this run.
+    Return whether an automation logged this watering for this run.
 
-    The user's own automation may do that after the valve closed. An entry with
-    a photo stays on its own, or the photo would be out of sight. While a valve
-    is stuck open for hours, an entry can be about anything.
+    It may do that after the valve closed. A person who logs a watering at that
+    time watered as well. An entry with a photo stays on its own, or the photo
+    would be out of sight. While a valve is stuck open for hours, an entry can be
+    about anything.
     """
     if (
         record.kind != "irrigation"
         or record.long_run
         or event.kind != "watering"
-        or event.provenance not in ("action", "automation")
+        or event.provenance != "automation"
         or event.photos
     ):
         return False

@@ -11,9 +11,10 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
-from collections.abc import Callable, Collection, Iterable
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
+from functools import partial
 from typing import TYPE_CHECKING, Any, Final
 
 from homeassistant.components.sensor import (
@@ -80,6 +81,7 @@ from .water_effect import SoilWatch, logs_run
 from .water_history import (
     IrrigationTime,
     WaterDay,
+    has_days,
     last_irrigation,
     open_rises,
     plant_water_history,
@@ -89,12 +91,12 @@ from .water_history import (
 from .water_log import WaterLog
 from .water_rules import (
     GAP_MIN,
-    RAIN_PREVIEW_DAYS,
     RUN_LONG,
     RUN_MIN,
     TICK_INTERVAL,
     TICKS_PER_SAVE,
     UNCLEAR_LIST_DAYS,
+    WATER_PREVIEW_DAYS,
 )
 from .water_store import StoredWaterLog, WaterLogStore, WaterSourceStore
 from .watering_detector import DETECTION_WINDOW
@@ -123,6 +125,9 @@ _RUNNING_STATES: Final = {
 }
 
 Samples = list[tuple[datetime, float | None]]
+
+# How many days a page of the timeline looks at first.
+_PAGE_DAYS: Final = 45
 
 
 class UnsuitableSensorError(ValueError):
@@ -175,7 +180,7 @@ class IrrigationCheck:
     on_since: datetime | None
     # The runs of the last days, oldest first; ``None`` without a history.
     runs: list[tuple[datetime, datetime]] | None
-    # The plants that got a watering from an action at the time of a run.
+    # The plants that got a watering from an automation at the time of a run.
     logged_plant_ids: list[str]
 
     @property
@@ -223,6 +228,23 @@ def _rise_time(record: WaterRecord, water: PlantWater) -> datetime:
     if record.kind not in SOURCE_KINDS:
         return record.end
     return water.rose_at or water.moisture_after_at or record.end
+
+
+def _between(
+    records: Iterable[WaterRecord], first: date, last: date | None
+) -> list[WaterRecord]:
+    """Return the records that can be about the days from ``first`` to ``last``."""
+    start = dt_util.as_utc(dt_util.start_of_local_day(first))
+    end = (
+        None
+        if last is None
+        else dt_util.as_utc(dt_util.start_of_local_day(last + timedelta(days=1)))
+    )
+    return [
+        record
+        for record in records
+        if record.end >= start and (end is None or record.start < end)
+    ]
 
 
 class WaterTracker:
@@ -287,8 +309,11 @@ class WaterTracker:
             self._log = WaterLog(StoredWaterLog())
 
     async def _async_load(self) -> None:
-        self._sources = await self._source_store.async_load()
-        self._log = WaterLog(await self._log_store.async_load())
+        sources = await self._source_store.async_load()
+        stored = await self._log_store.async_load()
+        log = await self._hass.async_add_executor_job(WaterLog, stored)
+        # Both at once, and nothing is saved before: no one sees half of it.
+        self._sources, self._log = sources, log
         snapshot = self._manager.snapshot
         known = snapshot.plants.keys() | snapshot.archived_plants.keys()
         changed = self._log.forget_plants(self._log.plant_ids() - known)
@@ -673,12 +698,13 @@ class WaterTracker:
 
     def _schedule_save(self) -> None:
         self._unsaved = True
-        self._log_store.async_schedule_save(self._payload)
+        self._log_store.async_schedule_save(self._payload())
 
-    def _payload(self) -> dict[str, Any]:
+    def _payload(self) -> Callable[[], dict[str, Any]]:
+        """Return what a thread can save, whatever happens to the log meanwhile."""
         if self._soil is not None:
             self._soil.note_wet_soils()
-        return self.log.payload()
+        return partial(self.log.writer.payload, self.log.snapshot())
 
     # --- Plants ------------------------------------------------------------
 
@@ -826,18 +852,70 @@ class WaterTracker:
         return sorted(rises, key=lambda rise: rise["at"], reverse=True)
 
     def days(
-        self, plant_id: str | None, kinds: Collection[str] = tuple(SOURCE_KINDS)
+        self,
+        plant_id: str | None,
+        kinds: Collection[str] = tuple(SOURCE_KINDS),
+        *,
+        after: tuple[datetime, str] | None = None,
+        limit: int | None = None,
     ) -> list[WaterDay]:
-        """Return the rain and irrigation of all plants or one, day by day."""
+        """
+        Return the rain and irrigation of all plants or one, day by day.
+
+        ``after`` is the place in the timeline the days come after. With a
+        ``limit`` only so many of them are surely there, the newest ones, so a
+        page of the timeline doesn't add up a whole year.
+        """
+        if not kinds:
+            return []
+        records, plant_ids = self._seen(plant_id)
+        if limit is None or not records:
+            return water_days(
+                records, plant_ids, kinds, self._care_events, self._names()
+            )
+        latest = local_day(dt_util.utcnow() if after is None else after[0])
+        oldest = local_day(min(record.start for record in records))
+        span = timedelta(days=_PAGE_DAYS)
+        while True:
+            first = latest - span
+            days = [
+                day
+                for day in water_days(
+                    _between(records, first, None if after is None else latest),
+                    plant_ids,
+                    kinds,
+                    self._care_events,
+                    self._names(),
+                )
+                if day.day >= first
+                and (
+                    after is None
+                    or day.at < after[0]
+                    or (day.at == after[0] and day.id > after[1])
+                )
+            ]
+            if len(days) >= limit or first <= oldest:
+                return days
+            span *= 3
+
+    def kinds_seen(self, plant_id: str | None) -> list[str]:
+        """Return which kinds of water ``days`` would have, rain first."""
+        records, plant_ids = self._seen(plant_id)
+        return [
+            kind
+            for kind in ("rain", "irrigation")
+            if has_days(records, plant_ids, kind, self._care_events)
+        ]
+
+    def _seen(
+        self, plant_id: str | None
+    ) -> tuple[Sequence[WaterRecord], Collection[str]]:
+        """Return the records and plants a timeline is about."""
+        if plant_id is not None:
+            return self.log.for_plant(plant_id), {plant_id}
         snapshot = self._manager.snapshot
         known = snapshot.plants.keys() | snapshot.archived_plants.keys()
-        return water_days(
-            self.log.records if plant_id is None else self.log.for_plant(plant_id),
-            {plant_id} if plant_id is not None else known,
-            kinds,
-            self._care_events,
-            self._names(),
-        )
+        return self.log.records, known
 
     def _plant_record(self, plant_id: str, record_id: str) -> WaterRecord:
         record = self.log.get(record_id)
@@ -977,16 +1055,11 @@ class WaterTracker:
         registry = er.async_get(self._hass)
         renamed = False
         for source in list(self._sources.values()):
-            changes: dict[str, Any] = {}
-            for name in ("entity", "amount_entity"):
-                entity = getattr(source, name)
-                if entity is None or entity.registry_id is None:
-                    continue
-                entry = registry.async_get(entity.registry_id)
-                if entry is not None and entry.entity_id != entity.entity_id:
-                    changes[name] = SensorSource(entry.entity_id, entity.registry_id)
-            if changes:
-                self._sources[source.id] = replace(source, **changes)
+            registry_id = source.entity.registry_id
+            entry = None if registry_id is None else registry.async_get(registry_id)
+            if entry is not None and entry.entity_id != source.entity.entity_id:
+                entity = SensorSource(entry.entity_id, registry_id)
+                self._sources[source.id] = replace(source, entity=entity)
                 renamed = True
         return renamed
 
@@ -1110,7 +1183,9 @@ class WaterTracker:
         from homeassistant.components.recorder import history  # noqa: PLC0415
         from homeassistant.helpers.recorder import get_instance  # noqa: PLC0415
 
-        first_day = dt_util.start_of_local_day() - timedelta(days=RAIN_PREVIEW_DAYS - 1)
+        first_day = dt_util.start_of_local_day() - timedelta(
+            days=WATER_PREVIEW_DAYS - 1
+        )
         start = dt_util.as_utc(first_day)
         try:
             states = await get_instance(self._hass).async_add_executor_job(
@@ -1194,7 +1269,7 @@ class WaterTracker:
             if self._soil is not None:
                 self._soil.water_changed(
                     self._plants_reached(source),
-                    since=now - timedelta(days=RAIN_PREVIEW_DAYS + 1),
+                    since=now - timedelta(days=WATER_PREVIEW_DAYS + 1),
                 )
         self._use_source(
             source, old if same and old and reading == old.reading else None
