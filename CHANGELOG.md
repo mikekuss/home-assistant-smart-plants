@@ -13,6 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Plants can share a binary moisture sensor in a tray or pond. Choose an expected
   state or set a wet or dry reminder.
 - The admin action `smart_plants.get_care_history` returns a plant’s care events and their origin.
+- The admin action `smart_plants.get_care_plan` returns all care tasks, schedules and due dates.
 - **Shed or garage** as a placement.
 - **Rain:** choose a rain sensor under **⋮** > **Rain and irrigation** on the overview. A preview shows the rain of
   the last 7 days first. The care history of the plants it reaches then shows rainy days with

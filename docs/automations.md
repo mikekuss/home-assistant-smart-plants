@@ -102,6 +102,7 @@ The triggers set these variables, next to Home Assistant's own `trigger.entity_i
 | `smart_plants.snooze` | Plants, their entities or *All plants* | Snoozes alerts, see [Snooze alerts](#snooze-alerts). |
 | `smart_plants.unsnooze` | Plants, their entities or *All plants* | Ends the snooze now. |
 | `smart_plants.get_care_history` | One plant device | Returns [care history](#read-care-history). Admin only. |
+| `smart_plants.get_care_plan` | One plant device | Returns the [care plan](#read-the-care-plan). Admin only. |
 | `smart_plants.get_report` | Plants, their entities, areas, floors, labels or *All plants* | Returns the [plant report](#plant-report). Changes nothing. |
 
 The first four change plants and need permission to control Smart Plants entities. Members of
@@ -150,6 +151,44 @@ To check for a detected watering, look for
 used it, and `automation` when none did. A script counts as the person who started it. In
 entries from earlier versions, `action` can be an automation too. The log holds up to 256
 events. An empty list means no entries are stored. Older or deleted entries may be absent.
+
+## Read the care plan
+
+**Get care plan** uses the same single-device target and administrator permissions as
+[Get care history](#read-care-history). It includes tasks that are not due yet.
+
+```yaml
+- action: smart_plants.get_care_plan
+  data:
+    device_id: YOUR_PLANT_DEVICE_ID
+  response_variable: plan
+```
+
+The response includes the plant name (`plant`), `paused`, `plant_id`, `device_id`,
+`rest_period` and `tasks` in panel order. Check `paused` before acting on an overdue
+task. An empty list means the plant has no tasks.
+
+Each task includes `task_id`, `task_type` (for example `pests`), a display `name`,
+`instructions`, `schedule`, `is_due`, `next_due`, `baseline_done_on`, `last_done_at`
+and `last_skipped_on`. Dates follow Home Assistant's time zone. When present,
+`last_done_at` includes local time and its UTC offset.
+
+| `status` | Meaning |
+| --- | --- |
+| `scheduled` | Due in `days` days. |
+| `due` | Due now, including an open yearly window or a met reading condition. |
+| `overdue` | Past due by `days` days. |
+| `resting` | Paused for the rest period until `resume_on`, the first growing day. |
+| `done` / `skipped` | The yearly task was completed or skipped for this window. |
+| `missed` | The yearly window closed without completion or a skip. |
+| `watching` | Monitoring a reading until the condition holds for the required duration. |
+| `waiting` | Waiting for the reading to reset after completion. |
+| `no_reading` | No usable reading is available. |
+
+`days` is null except for scheduled and overdue tasks. `window_end` is the last
+day of the current or next yearly window and null for other schedules.
+`resume_on` is null outside resting. Reading tasks have no `next_due` date.
+Check `reading` and the condition in `schedule` instead.
 
 ## Plant report
 

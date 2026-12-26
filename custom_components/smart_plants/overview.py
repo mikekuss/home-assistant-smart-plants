@@ -227,9 +227,10 @@ def _reading_info(manager: SmartPlantsManager, task: CareTask) -> ReadingTaskInf
     return tracker.task_info(task)
 
 
-def _care_view(
+def care_view(
     manager: SmartPlantsManager, plant: PlantRecord, *, tz: tzinfo, today: date
 ) -> list[dict[str, Any]]:
+    """Return the panel's ordered task states, including reading-based tasks."""
     tasks = plant.care_tasks
     states: list[tuple[int, TaskState]] = []
     readings: dict[int, dict[str, Any]] = {}
@@ -316,7 +317,7 @@ def plant_overview(manager: SmartPlantsManager, plant: PlantRecord) -> dict[str,
         "last_watered_at": plant.care_summary()["last_watered_at"],
         "last_irrigation": _last_irrigation(manager, plant.id),
         "image": {"id": plant.image.id} if plant.image is not None else None,
-        "care": _care_view(manager, plant, tz=tz, today=today),
+        "care": care_view(manager, plant, tz=tz, today=today),
         "rest_period": (
             plant.rest_period.as_storage() if plant.rest_period is not None else None
         ),
