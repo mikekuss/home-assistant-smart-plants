@@ -1,14 +1,11 @@
-function e() {
-	return typeof window.matchMedia == "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
-function t(t, n = 180) {
-	t && typeof t.animate == "function" && !e() && t.animate([{ opacity: 0 }, { opacity: 1 }], {
-		duration: n,
+function e(e, t = 180) {
+	e && typeof e.animate == "function" && !(typeof window.matchMedia == "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) && e.animate([{ opacity: 0 }, { opacity: 1 }], {
+		duration: t,
 		easing: "ease-out"
 	});
 }
 // src/card/picker.ts
-var n = {
+var t = {
 	en: {
 		name: "Smart Plants plant card",
 		description: "One plant with its status, soil moisture, readings and a Watered button.",
@@ -25,27 +22,19 @@ var n = {
 		load_error: "Impossibile caricare la scheda della pianta. Nuovo tentativo tra poco."
 	}
 };
-function r(e) {
-	return n[(e ?? "en").toLowerCase().split(/[-_]/)[0] ?? "en"] ?? n.en;
-}
-// src/card/sidebar-icon.ts
-var i = "smart-plants", a = "M7.77 22.18C7.84 20.62 7.91 19.18 7.96 17.67C4.59 17.12 2.48 14.76 2.4 11.34C6.71 11.78 8.65 13.89 8.83 16.54L8.83 15.83C8.83 12.54 11.17 9.74 15.55 8.96Q15.87 9.45 16.04 10.08C15.54 14.01 13.29 16.54 9.67 17.14C9.73 18.85 9.81 20.44 9.89 22.18ZM17.2 2C17.53 4.86 18.74 6.07 21.6 6.41C18.74 6.74 17.53 7.95 17.2 10.81C16.87 7.95 15.66 6.74 12.79 6.41C15.66 6.07 16.87 4.86 17.2 2Z";
-function o(e = window) {
-	let t = e.customIcons ?? (e.customIcons = {});
-	t["smart-plants"] || (t[i] = { getIcon: async (e) => e === "logo" ? {
-		path: a,
-		viewBox: "0 0 24 24"
-	} : { path: "" } });
+function n(e) {
+	return t[(e ?? "en").toLowerCase().split(/[-_]/)[0] ?? "en"] ?? t.en;
 }
 // src/card/loader.ts
-var s;
-o();
-var c = "smart-plants-plant-card", l = "smart-plants-plant-card-content", u = "smart-plants-card-full.js";
-function d(e) {
-	let t = import.meta.url, n = new URL(u, t);
-	return n.search = new URL(t).search, e > 0 && n.searchParams.set("retry", String(e)), n.href;
-}
-var f = class e extends HTMLElement {
+var r;
+(function(e = window) {
+	let t = e.customIcons ?? (e.customIcons = {});
+	t["smart-plants"] || (t["smart-plants"] = { getIcon: async (e) => e === "logo" ? {
+		path: "M7.77 22.18C7.84 20.62 7.91 19.18 7.96 17.67C4.59 17.12 2.48 14.76 2.4 11.34C6.71 11.78 8.65 13.89 8.83 16.54L8.83 15.83C8.83 12.54 11.17 9.74 15.55 8.96Q15.87 9.45 16.04 10.08C15.54 14.01 13.29 16.54 9.67 17.14C9.73 18.85 9.81 20.44 9.89 22.18ZM17.2 2C17.53 4.86 18.74 6.07 21.6 6.41C18.74 6.74 17.53 7.95 17.2 10.81C16.87 7.95 15.66 6.74 12.79 6.41C15.66 6.07 16.87 4.86 17.2 2Z",
+		viewBox: "0 0 24 24"
+	} : { path: "" } });
+})();
+var i = "smart-plants-plant-card", a = "smart-plants-plant-card-content", o = "smart-plants-card-full.js", s = class t extends HTMLElement {
 	constructor(...e) {
 		super(...e), this._config = null, this._content = null, this._retry = null;
 	}
@@ -59,7 +48,7 @@ var f = class e extends HTMLElement {
 	}
 	static async getStubConfig(e) {
 		return {
-			type: `custom:${c}`,
+			type: `custom:${i}`,
 			...(await this.module()).getStubConfig(e)
 		};
 	}
@@ -95,7 +84,7 @@ var f = class e extends HTMLElement {
 	connectedCallback() {
 		if (!this.shadowRoot) {
 			let e = this.attachShadow({ mode: "open" }), t = document.createElement("style");
-			t.textContent = `:host { display: block; height: 100%; } ${l} { display: block; height: 100%; } .error { display: block; padding: 16px; color: var(--error-color, #db4437); } .placeholder { box-sizing: border-box; background: var(--ha-card-background, var(--card-background-color, #fff)); border-radius: var(--ha-card-border-radius, 12px); border: var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color, #e0e0e0)); animation: sp-pulse 1.4s ease-in-out infinite alternate; } @keyframes sp-pulse { from { opacity: 1; } to { opacity: .6; } } @media (prefers-reduced-motion: reduce) { .placeholder { animation: none; } }`, e.append(t);
+			t.textContent = `:host { display: block; height: 100%; } ${a} { display: block; height: 100%; } .error { display: block; padding: 16px; color: var(--error-color, #db4437); } .placeholder { box-sizing: border-box; background: var(--ha-card-background, var(--card-background-color, #fff)); border-radius: var(--ha-card-border-radius, 12px); border: var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color, #e0e0e0)); animation: sp-pulse 1.4s ease-in-out infinite alternate; } @keyframes sp-pulse { from { opacity: 1; } to { opacity: .6; } } @media (prefers-reduced-motion: reduce) { .placeholder { animation: none; } }`, e.append(t);
 		}
 		let e = this.shadowRoot;
 		if (!this._content && !e.querySelector(".placeholder, .error")) {
@@ -108,14 +97,14 @@ var f = class e extends HTMLElement {
 		this._retry && clearTimeout(this._retry), this._retry = null;
 	}
 	_loadContent() {
-		this._content || this._retry || e.module().then(() => {
+		this._content || this._retry || t.module().then(() => {
 			if (this._content || !this.isConnected || !this.shadowRoot) return;
-			let e = document.createElement(l);
-			this._config && e.setConfig(this._config), e.hass = this._hass, this._content = e, this.shadowRoot.querySelector(".error")?.remove(), this.shadowRoot.querySelector(".placeholder")?.remove(), this.shadowRoot.append(e), t(e);
+			let t = document.createElement(a);
+			this._config && t.setConfig(this._config), t.hass = this._hass, this._content = t, this.shadowRoot.querySelector(".error")?.remove(), this.shadowRoot.querySelector(".placeholder")?.remove(), this.shadowRoot.append(t), e(t);
 		}).catch(() => {
 			!this._content && this.isConnected && this.shadowRoot && !this._retry && (this._showError(), this._retry = setTimeout(() => {
 				this._retry = null, this.isConnected && this._loadContent();
-			}, e.retryDelayMs));
+			}, t.retryDelayMs));
 		});
 	}
 	_showError() {
@@ -123,34 +112,36 @@ var f = class e extends HTMLElement {
 		e.querySelector(".placeholder")?.remove();
 		let t = e.querySelector(".error");
 		t || (t = document.createElement("ha-card"), t.className = "error", t.setAttribute("role", "alert"), e.append(t));
-		let n = this._hass?.language ?? document.documentElement.lang;
-		t.textContent = r(n).load_error;
+		let r = this._hass?.language ?? document.documentElement.lang;
+		t.textContent = n(r).load_error;
 	}
 };
-s = f, s.load = (e) => import(
+r = s, r.load = (e) => import(
 	/* @vite-ignore */
-	d(e)
-), s.retryDelayMs = 1e4, s._module = null, s._attempt = 0;
-function p() {
+	function(e) {
+		let t = import.meta.url, n = new URL(o, t);
+		return n.search = new URL(t).search, e > 0 && n.searchParams.set("retry", String(e)), n.href;
+	}(e)
+), r.retryDelayMs = 1e4, r._module = null, r._attempt = 0;
+function c() {
 	if (!window.customElements.get("smart-plants-plant-card")) try {
-		window.customElements.define(c, f);
+		window.customElements.define(i, s);
 	} catch {}
 }
-var m = {
+var l = {
 	intervalMs: 100,
 	timeoutMs: 12e4
 };
-function h() {
+c(), !window.__haScopedRegistryReady && !("CustomElementRegistryPolyfill" in window) && function() {
 	let e = window.customElements, t = Date.now(), n = setInterval(() => {
-		typeof window > "u" ? clearInterval(n) : (window.customElements !== e && p(), (window.customElements !== e || Date.now() - t > m.timeoutMs) && clearInterval(n));
-	}, m.intervalMs);
-}
-p(), !window.__haScopedRegistryReady && !("CustomElementRegistryPolyfill" in window) && h();
-var g = window;
-g.customCards = g.customCards ?? [], g.customCards.some((e) => e.type === "smart-plants-plant-card") || g.customCards.push({
-	type: c,
-	...r(document.documentElement.lang),
+		typeof window > "u" ? clearInterval(n) : (window.customElements !== e && c(), (window.customElements !== e || Date.now() - t > l.timeoutMs) && clearInterval(n));
+	}, l.intervalMs);
+}();
+var u = window;
+u.customCards = u.customCards ?? [], u.customCards.some((e) => e.type === "smart-plants-plant-card") || u.customCards.push({
+	type: i,
+	...n(document.documentElement.lang),
 	preview: !0,
 	documentationURL: "https://github.com/mikekuss/home-assistant-smart-plants/blob/main/docs/dashboard-card.md"
 });
-export { c as CARD_TYPE, m as REGISTRY_WATCH, f as SmartPlantsPlantCard, p as defineCard };
+export { i as CARD_TYPE, l as REGISTRY_WATCH, s as SmartPlantsPlantCard, c as defineCard };
